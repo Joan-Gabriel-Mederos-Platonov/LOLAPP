@@ -26,7 +26,8 @@ async function run(req) {
 
   // Cooldown para visitantes
   const { count: pendingBefore } = await sb.from('match_queue').select('*', { count: 'exact', head: true });
-  if (!privileged && !pendingBefore) {
+    const { count: unresolvedCount } = await sb.from('players').select('*', { count: 'exact', head: true }).is('puuid', null);
+  if (!privileged && !pendingBefore && !unresolvedCount) {
     const { data: m } = await sb.from('meta').select('value').eq('key', 'last_refresh').maybeSingle();
     if (m && Date.now() - Number(m.value) < COOLDOWN_MS) {
       return NextResponse.json({ skipped: true, pending: 0, message: 'Actualizado hace poco.' });
