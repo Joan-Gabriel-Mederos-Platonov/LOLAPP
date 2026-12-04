@@ -24,7 +24,7 @@ export async function GET(req) {
     : [];
 
   const byPuuid = {};
-  for (const p of players) byPuuid[p.puuid] = { id: p.id, name: `${p.game_name}#${p.tag_line}`, ranks: p.ranks || [], modes: {}, champs: {}, games: 0, wins: 0 };
+  for (const p of players.filter((p) => p.puuid)) byPuuid[p.puuid] = { id: p.id, name: `${p.game_name}#${p.tag_line}`, ranks: p.ranks || [], modes: {}, champs: {}, games: 0, wins: 0 };
 
   for (const r of rows) {
     const p = byPuuid[r.puuid];
