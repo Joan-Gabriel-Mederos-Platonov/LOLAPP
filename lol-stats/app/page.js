@@ -56,7 +56,7 @@ export default function Home() {
         if (d.error) throw new Error(d.error);
         if (d.skipped) { setMsg(d.message); break; }
         await load(gid);
-        if (!d.pending) { setMsg('Actualizado.'); break; }
+        if (!d.pending) { setMsg(d.log?.length ? d.log.join(' · ') : 'Actualizado.'); break; }
         setMsg(`Descargando partidas… quedan ${d.pending}`);
       }
     } catch (e) { setMsg(`Error: ${e.message}`); }
