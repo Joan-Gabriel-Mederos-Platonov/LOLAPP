@@ -8,8 +8,8 @@ export const metadata = { title: 'Estadísticas LoL del grupo', description: 'El
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="es">
-      <body className={`${body.variable} ${head.variable}`}>{children}</body>
+    <html lang="es" className={`${body.variable} ${head.variable}`}>
+      <body>{children}</body>
     </html>
   );
 }
