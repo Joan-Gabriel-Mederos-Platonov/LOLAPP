@@ -1,0 +1,114 @@
+import { NextResponse } from 'next/server';
+import { db, fetchAll } from '@/lib/supabase';
+import { getAccount, getLeagueEntries, getMatchIds, getMatch } from '@/lib/riot';
+import { isCron, isAdmin } from '@/lib/auth';
+
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
+const BUDGET_MS = 50_000; // dejamos margen antes del límite de 60 s
+const COOLDOWN_MS = 5 * 60_000; // refrescos públicos: máximo uno cada 5 min (salvo si hay cola pendiente)
+
+const seasonStartSec = () => Math.floor(new Date(process.env.SEASON_START || '2026-01-08').getTime() / 1000);
+
+export async function GET(req) {
+  return run(req);
+}
+export async function POST(req) {
+  return run(req);
+}
+
+async function run(req) {
+  const t0 = Date.now();
+  const timeLeft = () => BUDGET_MS - (Date.now() - t0);
+  const privileged = isCron(req) || isAdmin(req);
+  const sb = db();
+
+  // Cooldown para visitantes
+  const { count: pendingBefore } = await sb.from('match_queue').select('*', { count: 'exact', head: true });
+  if (!privileged && !pendingBefore) {
+    const { data: m } = await sb.from('meta').select('value').eq('key', 'last_refresh').maybeSingle();
+    if (m && Date.now() - Number(m.value) < COOLDOWN_MS) {
+      return NextResponse.json({ skipped: true, pending: 0, message: 'Actualizado hace poco.' });
+    }
+  }
+
+  const { data: players, error } = await sb.from('players').select('*');
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  const log = [];
+
+  // 1) Resolver PUUID de jugadores nuevos
+  for (const p of players.filter((p) => !p.puuid)) {
+    if (timeLeft() < 5000) break;
+    let acc = await getAccount(p.game_name, p.tag_line);
+    const collapsed = p.game_name.replace(/\s+/g, ' ').trim();
+    if (!acc && collapsed !== p.game_name) acc = await getAccount(collapsed, p.tag_line);
+    if (acc) {
+      p.puuid = acc.puuid;
+      await sb.from('players').update({ puuid: acc.puuid, game_name: acc.gameName, tag_line: acc.tagLine }).eq('id', p.id);
+      p.game_name = acc.gameName;
+      p.tag_line = acc.tagLine;
+    } else log.push(`No encontrado: ${p.game_name}#${p.tag_line}`);
+  }
+  const tracked = players.filter((p) => p.puuid);
+  const trackedSet = new Set(tracked.map((p) => p.puuid));
+
+  // 2) Elos (1 llamada por jugador)
+  for (const p of tracked) {
+    if (timeLeft() < 8000) break;
+    const entries = await getLeagueEntries(p.puuid);
+    if (entries) await sb.from('players').update({ ranks: entries, updated_at: new Date().toISOString() }).eq('id', p.id);
+  }
+
+  // 3) IDs de partidas nuevas -> cola
+  const floor = seasonStartSec();
+  for (const p of tracked) {
+    if (timeLeft() < 8000) break;
+    const since = Math.max(floor, (p.ids_synced_at || 0) - 3600);
+    const ids = [];
+    let complete = true;
+    for (let start = 0; ; start += 100) {
+      if (timeLeft() < 6000) { complete = false; break; }
+      const page = await getMatchIds(p.puuid, since, start);
+      if (!page) break;
+      ids.push(...page);
+      if (page.length < 100) break;
+    }
+    if (ids.length) {
+      const have = await fetchAll(() => sb.from('participants').select('match_id').eq('puuid', p.puuid).in('match_id', ids.slice(0, 1000)));
+      const haveSet = new Set(have.map((r) => r.match_id));
+      const fresh = ids.filter((id) => !haveSet.has(id));
+      if (fresh.length) await sb.from('match_queue').upsert(fresh.map((match_id) => ({ match_id })), { onConflict: 'match_id', ignoreDuplicates: true });
+    }
+    if (complete) await sb.from('players').update({ ids_synced_at: Math.floor(Date.now() / 1000) }).eq('id', p.id);
+  }
+
+  // 4) Procesar la cola de partidas con el tiempo que quede
+  let processed = 0;
+  const { data: queue } = await sb.from('match_queue').select('match_id').limit(300);
+  for (const { match_id } of queue || []) {
+    if (timeLeft() < 3000) break;
+    const m = await getMatch(match_id);
+    if (m?.info) {
+      const info = m.info;
+      const remake = info.gameDuration < 300;
+      await sb.from('matches').upsert({ match_id, queue_id: info.queueId, game_start: info.gameStartTimestamp });
+      if (!remake) {
+        const rows = info.participants
+          .filter((x) => trackedSet.has(x.puuid) && !x.gameEndedInEarlySurrender)
+          .map((x) => ({
+            match_id, puuid: x.puuid, team_id: x.teamId, win: x.win, champion: x.championName,
+            queue_id: info.queueId, game_start: info.gameStartTimestamp,
+            kills: x.kills, deaths: x.deaths, assists: x.assists,
+          }));
+        if (rows.length) await sb.from('participants').upsert(rows, { onConflict: 'match_id,puuid' });
+      }
+    }
+    await sb.from('match_queue').delete().eq('match_id', match_id);
+    processed++;
+  }
+
+  const { count: pending } = await sb.from('match_queue').select('*', { count: 'exact', head: true });
+  if (!pending) await sb.from('meta').upsert({ key: 'last_refresh', value: String(Date.now()) });
+  return NextResponse.json({ processed, pending: pending || 0, log });
+}

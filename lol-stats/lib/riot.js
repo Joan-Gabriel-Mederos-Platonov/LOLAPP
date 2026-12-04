@@ -1,0 +1,36 @@
+const KEY = () => process.env.RIOT_API_KEY;
+const PLATFORM = () => process.env.RIOT_PLATFORM || 'euw1';
+const REGION = () => process.env.RIOT_REGION || 'europe';
+
+// Clave de desarrollo: 100 peticiones / 2 min -> una cada 1.25 s
+const SPACING_MS = 1250;
+let last = 0;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function riot(host, path, retries = 2) {
+  const wait = last + SPACING_MS - Date.now();
+  if (wait > 0) await sleep(wait);
+  last = Date.now();
+  const res = await fetch(`https://${host}.api.riotgames.com${path}`, {
+    headers: { 'X-Riot-Token': KEY() },
+    cache: 'no-store',
+  });
+  if (res.status === 429 && retries > 0) {
+    await sleep((Number(res.headers.get('retry-after')) || 5) * 1000);
+    return riot(host, path, retries - 1);
+  }
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Riot ${res.status} en ${path}`);
+  return res.json();
+}
+
+export const getAccount = (name, tag) =>
+  riot(REGION(), `/riot/account/v1/accounts/by-riot-id/${encodeURIComponent(name)}/${encodeURIComponent(tag)}`);
+
+export const getLeagueEntries = (puuid) =>
+  riot(PLATFORM(), `/lol/league/v4/entries/by-puuid/${puuid}`);
+
+export const getMatchIds = (puuid, startTimeSec, start = 0) =>
+  riot(REGION(), `/lol/match/v5/matches/by-puuid/${puuid}/ids?startTime=${startTimeSec}&start=${start}&count=100`);
+
+export const getMatch = (id) => riot(REGION(), `/lol/match/v5/matches/${id}`);

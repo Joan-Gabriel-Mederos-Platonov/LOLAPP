@@ -1,0 +1,69 @@
+import { NextResponse } from 'next/server';
+import { db, fetchAll } from '@/lib/supabase';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET(req) {
+  const sb = db();
+  const gid = Number(new URL(req.url).searchParams.get('group')) || null;
+
+  const { data: groups } = await sb.from('groups').select('id,name').order('id');
+  if (!groups?.length) return NextResponse.json({ groups: [], group: null });
+  const group = groups.find((g) => g.id === gid) || groups[0];
+
+  const { data: links } = await sb.from('group_players').select('player_id').eq('group_id', group.id);
+  const ids = (links || []).map((l) => l.player_id);
+  const { data: players } = ids.length
+    ? await sb.from('players').select('id,game_name,tag_line,puuid,ranks,updated_at').in('id', ids).order('id')
+    : { data: [] };
+
+  const seasonStartMs = new Date(process.env.SEASON_START || '2026-01-08').getTime();
+  const puuids = players.map((p) => p.puuid).filter(Boolean);
+  const rows = puuids.length
+    ? await fetchAll(() => sb.from('participants').select('match_id,puuid,team_id,win,champion,queue_id,game_start').in('puuid', puuids).gte('game_start', seasonStartMs).order('game_start'))
+    : [];
+
+  const byPuuid = {};
+  for (const p of players) byPuuid[p.puuid] = { id: p.id, name: `${p.game_name}#${p.tag_line}`, ranks: p.ranks || [], modes: {}, champs: {}, games: 0, wins: 0 };
+
+  for (const r of rows) {
+    const p = byPuuid[r.puuid];
+    if (!p) continue;
+    p.games++; if (r.win) p.wins++;
+    const m = (p.modes[r.queue_id] ||= { games: 0, wins: 0 });
+    m.games++; if (r.win) m.wins++;
+    const c = (p.champs[r.champion] ||= { games: 0, wins: 0 });
+    c.games++; if (r.win) c.wins++;
+  }
+
+  // Duos: partidas donde dos miembros del grupo estaban en el mismo equipo
+  const teams = {};
+  for (const r of rows) (teams[`${r.match_id}:${r.team_id}`] ||= []).push(r);
+  const duoMap = {}; // 'all' y por cola
+  const add = (key, a, b, win) => {
+    const [x, y] = a < b ? [a, b] : [b, a];
+    const k = `${x}|${y}`;
+    const d = (duoMap[key] ||= {})[k] ||= { a: x, b: y, games: 0, wins: 0 };
+    d.games++; if (win) d.wins++;
+  };
+  for (const team of Object.values(teams)) {
+    if (team.length < 2) continue;
+    for (let i = 0; i < team.length; i++) for (let j = i + 1; j < team.length; j++) {
+      add('all', team[i].puuid, team[j].puuid, team[i].win);
+      add(String(team[i].queue_id), team[i].puuid, team[j].puuid, team[i].win);
+    }
+  }
+  const nameOf = (u) => byPuuid[u]?.name || u;
+  const duos = Object.fromEntries(Object.entries(duoMap).map(([q, m]) => [
+    q, Object.values(m).map((d) => ({ a: nameOf(d.a), b: nameOf(d.b), games: d.games, wins: d.wins })),
+  ]));
+
+  const out = Object.values(byPuuid).map((p) => ({
+    ...p,
+    champs: Object.entries(p.champs).map(([name, v]) => ({ name, ...v })).sort((a, b) => b.games - a.games).slice(0, 5),
+  }));
+  const { count: pending } = await sb.from('match_queue').select('*', { count: 'exact', head: true });
+  const unresolved = players.filter((p) => !p.puuid).map((p) => `${p.game_name}#${p.tag_line}`);
+
+  return NextResponse.json({ groups, group, players: out, duos, pending: pending || 0, unresolved, seasonStart: seasonStartMs });
+}
