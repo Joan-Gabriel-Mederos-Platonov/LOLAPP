@@ -6,7 +6,7 @@ import { isCron, isAdmin } from '@/lib/auth';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-const BUDGET_MS = 50_000; // dejamos margen antes del límite de 60 s
+const BUDGET_MS = 38_000; // dejamos margen antes del límite de 60 s
 const COOLDOWN_MS = 5 * 60_000; // refrescos públicos: máximo uno cada 5 min (salvo si hay cola pendiente)
 
 const seasonStartSec = () => Math.floor(new Date(process.env.SEASON_START || '2026-01-08').getTime() / 1000);
@@ -26,8 +26,7 @@ async function run(req) {
 
   // Cooldown para visitantes
   const { count: pendingBefore } = await sb.from('match_queue').select('*', { count: 'exact', head: true });
-    const { count: unresolvedCount } = await sb.from('players').select('*', { count: 'exact', head: true }).is('puuid', null);
-  if (!privileged && !pendingBefore && !unresolvedCount) {
+  if (!privileged && !pendingBefore) {
     const { data: m } = await sb.from('meta').select('value').eq('key', 'last_refresh').maybeSingle();
     if (m && Date.now() - Number(m.value) < COOLDOWN_MS) {
       return NextResponse.json({ skipped: true, pending: 0, message: 'Actualizado hace poco.' });

@@ -14,9 +14,10 @@ async function riot(host, path, retries = 2) {
   const res = await fetch(`https://${host}.api.riotgames.com${path}`, {
     headers: { 'X-Riot-Token': KEY() },
     cache: 'no-store',
+    signal: AbortSignal.timeout(8000),
   });
   if (res.status === 429 && retries > 0) {
-    await sleep((Number(res.headers.get('retry-after')) || 5) * 1000);
+    await sleep(Math.min(Number(res.headers.get('retry-after')) || 5, 8) * 1000);
     return riot(host, path, retries - 1);
   }
   if (res.status === 404) return null;

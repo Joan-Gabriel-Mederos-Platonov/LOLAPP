@@ -2,22 +2,49 @@
 import { useCallback, useEffect, useState } from 'react';
 import { queueName, eloValue, TIER_ES } from '@/lib/queues';
 
-const pct = (w, g) => (g ? Math.round((w / g) * 100) : 0);
-const eloText = (e) => {
-  if (!e) return 'Sin clasificar';
-  const t = TIER_ES[e.tier] || e.tier;
-  return ['MASTER', 'GRANDMASTER', 'CHALLENGER'].includes(e.tier) ? `${t} ${e.leaguePoints} LP` : `${t} ${e.rank} · ${e.leaguePoints} LP`;
+const TIER_COLOR = {
+  IRON: '#7b7468', BRONZE: '#b0703f', SILVER: '#9fabb8', GOLD: '#c8aa6e', PLATINUM: '#3fb0a8',
+  EMERALD: '#2fb36a', DIAMOND: '#6a82ea', MASTER: '#b36ae0', GRANDMASTER: '#e0525c', CHALLENGER: '#f5d36b',
 };
+const APEX = ['MASTER', 'GRANDMASTER', 'CHALLENGER'];
+const nick = (n) => n.split('#')[0].replace(/^KBT\s+/i, '').trim();
+const pct = (w, g) => (g ? Math.round((w / g) * 100) : 0);
 const entry = (p, type) => p.ranks.find((r) => r.queueType === type);
+const tierName = (e) => (APEX.includes(e.tier) ? TIER_ES[e.tier] : `${TIER_ES[e.tier] || e.tier} ${e.rank}`);
+const iconUrl = (ver, c) => `https://ddragon.leagueoflegends.com/cdn/${ver}/img/champion/${c}.png`;
+const hide = (e) => (e.currentTarget.style.visibility = 'hidden');
+
+function Emblem({ e, size = 54 }) {
+  if (!e) return <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true"><polygon points="32,3 58,18 58,46 32,61 6,46 6,18" fill="#091428" stroke="#3a4656" strokeWidth="3" /></svg>;
+  const c = TIER_COLOR[e.tier] || '#c8aa6e';
+  const label = APEX.includes(e.tier) ? e.tier[0] : e.rank;
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64" role="img" aria-label={tierName(e)}>
+      <polygon points="32,3 58,18 58,46 32,61 6,46 6,18" fill="#091428" stroke={c} strokeWidth="3" />
+      <polygon points="32,12 50,22 50,42 32,52 14,42 14,22" fill={c} fillOpacity=".16" stroke={c} strokeOpacity=".7" strokeWidth="1" />
+      <text x="32" y="38.5" textAnchor="middle" fontSize={label.length > 2 ? 15 : 19} fill={c} fontFamily="Georgia, serif" fontWeight="700">{label}</text>
+    </svg>
+  );
+}
+
+function Avatar({ champ, ver, size = 40, color }) {
+  return (
+    <span className="av" style={{ width: size, height: size, '--ring': color }}>
+      {champ && <img src={iconUrl(ver, champ)} alt="" loading="lazy" onError={hide} />}
+    </span>
+  );
+}
 
 function Wr({ wins, games }) {
   const v = pct(wins, games);
-  return (
-    <span className="wr">
-      <i><b style={{ width: `${v}%` }} /></i>
-      <span>{v}%</span>
-    </span>
-  );
+  return <span className="wr"><i><b style={{ width: `${v}%` }} /></i><span>{v}%</span></span>;
+}
+
+function heatStyle(w, g) {
+  if (!g) return {};
+  const v = (w / g) * 100;
+  const a = Math.min(0.42, 0.06 + (Math.abs(v - 50) / 50) * 0.5);
+  return { background: v >= 50 ? `rgba(10,200,185,${a})` : `rgba(232,64,87,${a})` };
 }
 
 export default function Home() {
@@ -50,13 +77,21 @@ export default function Home() {
   async function refresh() {
     setBusy(true); setMsg('Actualizando…');
     try {
-      for (let i = 0; i < 40; i++) {
-        const r = await fetch('/api/refresh', { method: 'POST', headers: adminOk ? { 'x-admin-password': pw } : {} });
-        const d = await r.json();
+      let fails = 0;
+      for (let i = 0; i < 60; i++) {
+        const r = await fetch('/api/refresh', { method: 'POST', headers: adminOk ? { 'x-admin-password': pw } : {} }).catch(() => null);
+        const text = r ? await r.text() : '';
+        let d;
+        try { d = JSON.parse(text); } catch {
+          // Vercel cortó esta tanda por tiempo: lo ya descargado está guardado, se reintenta
+          if (++fails > 8) throw new Error('El servidor no responde. Inténtalo de nuevo en unos minutos.');
+          setMsg('Tanda lenta, reintentando…');
+          continue;
+        }
         if (d.error) throw new Error(d.error);
         if (d.skipped) { setMsg(d.message); break; }
         await load(gid);
-        if (!d.pending) { setMsg(d.log?.length ? d.log.join(' · ') : 'Actualizado.'); break; }
+        if (!d.pending) { setMsg(d.log?.length ? d.log.join(' · ') : 'Datos al día.'); break; }
         setMsg(`Descargando partidas… quedan ${d.pending}`);
       }
     } catch (e) { setMsg(`Error: ${e.message}`); }
@@ -74,86 +109,136 @@ export default function Home() {
   }
 
   if (!data) return <main><p className="dim">Cargando…</p></main>;
+
   const players = data.players || [];
   const solo = (p) => entry(p, 'RANKED_SOLO_5x5');
   const flex = (p) => entry(p, 'RANKED_FLEX_SR');
   const ranking = [...players].sort((a, b) => eloValue(solo(b)) - eloValue(solo(a)));
+  const top = ranking.slice(0, 3);
+  const podium = top.length === 3 ? [top[1], top[0], top[2]] : top;
+  const byName = Object.fromEntries(players.map((p) => [p.name, p]));
   const queuesInUse = [...new Set(players.flatMap((p) => Object.keys(p.modes)))].sort((a, b) => a - b);
+  const duoQueues = Object.keys(data.duos || {}).filter((q) => q !== 'all');
   const duoList = (data.duos?.[duoQ] || [])
     .filter((d) => duoSort === 'games' || d.games >= 5)
     .sort((a, b) => duoSort === 'games' ? b.games - a.games || pct(b.wins, b.games) - pct(a.wins, a.games) : pct(b.wins, b.games) - pct(a.wins, a.games) || b.games - a.games)
     .slice(0, 15);
-  const duoQueues = Object.keys(data.duos || {}).filter((q) => q !== 'all');
+  const best = duoList[0];
+  const rest = duoList.slice(1);
+  const champOf = (n) => byName[n]?.champs?.[0]?.name;
+  const colorOf = (n) => { const e = byName[n] && solo(byName[n]); return e ? TIER_COLOR[e.tier] : undefined; };
 
   return (
     <main>
-      <h1>Estadísticas del grupo</h1>
-      <p className="sub">Season desde el {new Date(data.seasonStart).toLocaleDateString('es-ES')} · servidor EUW</p>
-
-      <div className="bar">
-        {data.groups.map((g) => (
-          <button key={g.id} className={g.id === gid ? 'on' : ''} onClick={() => load(g.id)}>{g.name}</button>
-        ))}
+      <header className="top">
+        <div>
+          <h1 className="mark">KBT</h1>
+          <p className="tagline">Estadísticas de League of Legends · Season desde el {new Date(data.seasonStart).toLocaleDateString('es-ES')} · EUW</p>
+        </div>
         <span className="spacer" />
-        <button onClick={refresh} disabled={busy}>{busy ? 'Actualizando…' : 'Actualizar datos'}</button>
-      </div>
-      {msg && <div className="notice">{msg}</div>}
-      {data.pending > 0 && !busy && <div className="notice">Hay {data.pending} partidas por descargar. Pulsa «Actualizar datos» para seguir.</div>}
-      {data.unresolved?.length > 0 && <div className="notice">Cuentas aún sin vincular (se resuelven al actualizar): {data.unresolved.join(', ')}</div>}
+        <button className="cta" onClick={refresh} disabled={busy}>{busy ? 'Actualizando…' : 'Actualizar datos'}</button>
+      </header>
 
-      <h2>Clasificación</h2>
-      <div className="wrap"><table>
-        <thead><tr><th>Jugador</th><th>Solo/Dúo</th><th>Flex</th><th className="num">Partidas</th><th className="num">Winrate season</th></tr></thead>
-        <tbody>
-          {ranking.map((p) => (
-            <tr key={p.id}>
-              <td>{p.name}</td>
-              <td className="elo">{eloText(solo(p))}</td>
-              <td className="elo">{eloText(flex(p))}</td>
-              <td className="num">{p.games}</td>
-              <td className="num"><Wr wins={p.wins} games={p.games} /></td>
-            </tr>
+      {data.groups.length > 1 && (
+        <div className="tabs">
+          {data.groups.map((g) => (
+            <button key={g.id} className={g.id === gid ? 'on' : ''} onClick={() => load(g.id)}>{g.name}</button>
           ))}
-          {!players.length && <tr><td colSpan="5" className="dim">Este grupo no tiene jugadores todavía.</td></tr>}
+        </div>
+      )}
+      {msg && <div className="notice">{msg}</div>}
+      {data.pending > 0 && !busy && <div className="notice">Quedan {data.pending} partidas por descargar. Pulsa «Actualizar datos» para continuar.</div>}
+      {data.unresolved?.length > 0 && <div className="notice">Cuentas sin vincular: {data.unresolved.join(', ')}. Revisa que el Riot ID esté bien escrito.</div>}
+
+      {podium.length > 0 && (
+        <section className={`podium ${podium.length < 3 ? 'few' : ''}`} aria-label="Podio de la clasificación Solo/Dúo">
+          {podium.map((p) => {
+            const place = ranking.indexOf(p) + 1;
+            const e = solo(p);
+            const c = p.champs[0]?.name;
+            return (
+              <article key={p.id} className={`pod ${place === 1 ? 'first' : ''}`} style={{ '--d': `${place === 1 ? 0.25 : place === 2 ? 0 : 0.12}s` }}>
+                {c && <img className="art" src={`https://ddragon.leagueoflegends.com/cdn/img/champion/loading/${c}_0.jpg`} alt="" onError={hide} />}
+                <span className="place">{place}</span>
+                <span className="emb"><Emblem e={e} size={place === 1 ? 70 : 58} /></span>
+                <h3 title={p.name}>{nick(p.name)}</h3>
+                <div className="elo">{e ? `${tierName(e)} · ${e.leaguePoints} LP` : 'Sin clasificar'}</div>
+                <div className="meta">{c ? `Más jugado: ${c}` : 'Sin partidas esta season'}</div>
+                {e && <span className="lp"><b style={{ width: `${APEX.includes(e.tier) ? 100 : e.leaguePoints}%` }} /></span>}
+                <div className="sub">
+                  <span><b>{p.games}</b> <span className="dim">partidas</span></span>
+                  <span><b>{pct(p.wins, p.games)}%</b> <span className="dim">winrate</span></span>
+                  {e && <span><b>{e.wins}V {e.losses}D</b> <span className="dim">ranked</span></span>}
+                </div>
+              </article>
+            );
+          })}
+        </section>
+      )}
+
+      <h2 className="sec">Clasificación</h2>
+      <div className="wrap"><table>
+        <thead><tr><th></th><th>Jugador</th><th>Solo/Dúo</th><th>Flex</th><th className="num">Partidas</th><th className="num">Winrate season</th></tr></thead>
+        <tbody>
+          {ranking.map((p, i) => {
+            const s = solo(p), f = flex(p);
+            return (
+              <tr key={p.id}>
+                <td className="pos">{i + 1}</td>
+                <td><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={s && TIER_COLOR[s.tier]} /><span title={p.name}>{nick(p.name)}</span></span></td>
+                {[s, f].map((e, k) => (
+                  <td key={k}>
+                    {e ? <span className="eloc"><Emblem e={e} size={34} /><span className="t">{tierName(e)}<small>{e.leaguePoints} LP · {e.wins}V {e.losses}D</small></span></span> : <span className="dim">Sin clasificar</span>}
+                  </td>
+                ))}
+                <td className="num">{p.games}</td>
+                <td className="num"><Wr wins={p.wins} games={p.games} /></td>
+              </tr>
+            );
+          })}
+          {!players.length && <tr><td colSpan="6" className="dim">Este grupo no tiene jugadores todavía.</td></tr>}
         </tbody>
       </table></div>
 
-      <h2>Winrate por modo de juego</h2>
+      <h2 className="sec">Winrate por modo</h2>
       <div className="wrap"><table>
         <thead><tr><th>Jugador</th>{queuesInUse.map((q) => <th key={q} className="num">{queueName(Number(q))}</th>)}</tr></thead>
         <tbody>
           {players.map((p) => (
             <tr key={p.id}>
-              <td>{p.name}</td>
+              <td><span className="who">{nick(p.name)}</span></td>
               {queuesInUse.map((q) => {
                 const m = p.modes[q];
-                return <td key={q} className="num">{m ? <>{pct(m.wins, m.games)}% <span className="dim">({m.games})</span></> : <span className="dim">–</span>}</td>;
+                return <td key={q} className="heat" style={m ? heatStyle(m.wins, m.games) : {}}>{m ? <>{pct(m.wins, m.games)}% <small>({m.games})</small></> : <span className="dim">–</span>}</td>;
               })}
             </tr>
           ))}
         </tbody>
       </table></div>
 
-      <h2>Campeones más usados</h2>
+      <h2 className="sec">Campeones más usados</h2>
       <div className="cards">
         {players.map((p) => (
-          <div className="card" key={p.id}>
-            <h3>{p.name}</h3>
-            {p.champs.length === 0 && <span className="dim">Sin partidas todavía</span>}
+          <article className="card" key={p.id}>
+            <div className="banner">
+              {p.champs[0] && <img src={`https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${p.champs[0].name}_0.jpg`} alt="" loading="lazy" onError={hide} />}
+              <h3 title={p.name}>{nick(p.name)}</h3>
+            </div>
+            {p.champs.length === 0 && <div className="empty">Sin partidas todavía</div>}
             {p.champs.map((c) => (
               <div className="champ" key={c.name}>
-                <img src={`https://ddragon.leagueoflegends.com/cdn/${ver}/img/champion/${c.name}.png`} alt="" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} />
+                <img src={iconUrl(ver, c.name)} alt="" loading="lazy" onError={hide} />
                 <span className="n">{c.name}</span>
-                <span className="dim">{c.games} part.</span>
+                <span className="dim">{c.games} partidas</span>
                 <Wr wins={c.wins} games={c.games} />
               </div>
             ))}
-          </div>
+          </article>
         ))}
       </div>
 
-      <h2>Ranking de duos</h2>
-      <div className="row" style={{ marginBottom: 12 }}>
+      <h2 className="sec">Ranking de duos</h2>
+      <div className="row" style={{ marginBottom: 16 }}>
         <select value={duoQ} onChange={(e) => setDuoQ(e.target.value)} aria-label="Modo de juego">
           <option value="all">Todos los modos</option>
           {duoQueues.map((q) => <option key={q} value={q}>{queueName(Number(q))}</option>)}
@@ -161,19 +246,39 @@ export default function Home() {
         <button className={duoSort === 'games' ? 'on' : ''} onClick={() => setDuoSort('games')}>Más partidas juntos</button>
         <button className={duoSort === 'wr' ? 'on' : ''} onClick={() => setDuoSort('wr')}>Mejor winrate (mín. 5 partidas)</button>
       </div>
-      <div className="wrap">
-        {duoList.map((d, i) => (
-          <div className="duo" key={d.a + d.b}>
-            <span className="pos">{i + 1}</span>
-            <span>{d.a} <span className="dim">+</span> {d.b}</span>
-            <span className="dim">{d.wins}V {d.games - d.wins}D</span>
-            <Wr wins={d.wins} games={d.games} />
+      {best ? (
+        <>
+          <div className="duo-top">
+            <span className="pair">
+              <Avatar champ={champOf(best.a)} ver={ver} size={84} color={colorOf(best.a)} />
+              <Avatar champ={champOf(best.b)} ver={ver} size={84} color={colorOf(best.b)} />
+            </span>
+            <div>
+              <h3>{nick(best.a)} + {nick(best.b)}</h3>
+              <span className="dim">{duoSort === 'games' ? 'El dúo que más ha jugado junto' : 'El dúo con mejor winrate'} · {best.wins}V {best.games - best.wins}D</span>
+            </div>
+            <div className="big">{pct(best.wins, best.games)}%<small>{best.games} partidas</small></div>
           </div>
-        ))}
-        {!duoList.length && <div className="duo"><span /><span className="dim">Aún no hay duos con partidas suficientes.</span></div>}
-      </div>
+          {rest.length > 0 && (
+            <div className="wrap">
+              {rest.map((d, i) => (
+                <div className="duo" key={d.a + d.b}>
+                  <span className="pos">{i + 2}</span>
+                  <span className="pair">
+                    <Avatar champ={champOf(d.a)} ver={ver} size={38} color={colorOf(d.a)} />
+                    <Avatar champ={champOf(d.b)} ver={ver} size={38} color={colorOf(d.b)} />
+                  </span>
+                  <span className="who">{nick(d.a)} <span className="dim">+</span> {nick(d.b)}</span>
+                  <span className="dim">{d.games} partidas · {d.wins}V {d.games - d.wins}D</span>
+                  <Wr wins={d.wins} games={d.games} />
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      ) : <div className="wrap"><div className="empty">Aún no hay duos con partidas suficientes.</div></div>}
 
-      <p style={{ marginTop: 40 }}>
+      <p className="foot">
         <button onClick={() => setShowAdmin(!showAdmin)}>{showAdmin ? 'Cerrar gestión' : 'Gestionar grupos y jugadores'}</button>
       </p>
       {showAdmin && (
@@ -183,7 +288,7 @@ export default function Home() {
               <input type="password" placeholder="Contraseña de administrador" value={pw} onChange={(e) => setPw(e.target.value)} />
               <button onClick={login}>Entrar</button>
             </div>
-          ) : <AdminPanel data={data} gid={gid} admin={admin} reload={() => load(gid)} setGid={setGid} load={load} />}
+          ) : <AdminPanel data={data} gid={gid} admin={admin} reload={() => load(gid)} load={load} />}
         </div>
       )}
     </main>
@@ -202,7 +307,7 @@ function AdminPanel({ data, gid, admin, reload, load }) {
       <p className="dim" style={{ margin: 0 }}>Después pulsa «Actualizar datos» para vincular la cuenta y descargar sus partidas.</p>
       <div className="row">
         {data.players.map((p) => (
-          <button key={p.id} onClick={async () => { if (confirm(`¿Quitar a ${p.name} de este grupo?`) && await admin({ action: 'remove_player', group_id: gid, player_id: p.id })) reload(); }}>Quitar {p.name}</button>
+          <button key={p.id} onClick={async () => { if (confirm(`¿Quitar a ${p.name} de este grupo?`) && await admin({ action: 'remove_player', group_id: gid, player_id: p.id })) reload(); }}>Quitar {nick(p.name)}</button>
         ))}
       </div>
       <div className="row">
