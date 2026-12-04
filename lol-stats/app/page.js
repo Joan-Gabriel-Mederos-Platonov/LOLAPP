@@ -77,17 +77,9 @@ export default function Home() {
   async function refresh() {
     setBusy(true); setMsg('Actualizando…');
     try {
-      let fails = 0;
-      for (let i = 0; i < 60; i++) {
-        const r = await fetch('/api/refresh', { method: 'POST', headers: adminOk ? { 'x-admin-password': pw } : {} }).catch(() => null);
-        const text = r ? await r.text() : '';
-        let d;
-        try { d = JSON.parse(text); } catch {
-          // Vercel cortó esta tanda por tiempo: lo ya descargado está guardado, se reintenta
-          if (++fails > 8) throw new Error('El servidor no responde. Inténtalo de nuevo en unos minutos.');
-          setMsg('Tanda lenta, reintentando…');
-          continue;
-        }
+      for (let i = 0; i < 40; i++) {
+        const r = await fetch('/api/refresh', { method: 'POST', headers: adminOk ? { 'x-admin-password': pw } : {} });
+        const d = await r.json();
         if (d.error) throw new Error(d.error);
         if (d.skipped) { setMsg(d.message); break; }
         await load(gid);
