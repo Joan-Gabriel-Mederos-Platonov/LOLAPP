@@ -512,7 +512,6 @@ export function WeekRecap({ players, mode }) {
           </div>
         ))}
       </div>
-      <p className="hint" style={{ marginTop: 8 }}>La variación de LP se calcula con las fotos del elo guardadas; si hace menos de 7 días que se guardan, cuenta desde la primera.</p>
     </div>
   );
 }
