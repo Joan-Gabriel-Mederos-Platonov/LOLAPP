@@ -12,8 +12,15 @@ export const TIER_ES = {
   EMERALD: 'Esmeralda', DIAMOND: 'Diamante', MASTER: 'Maestro', GRANDMASTER: 'Gran Maestro', CHALLENGER: 'Aspirante',
 };
 const DIV = { IV: 0, III: 1, II: 2, I: 3 };
-// Valor numérico para ordenar elos
+const APEX_TIERS = ['MASTER', 'GRANDMASTER', 'CHALLENGER'];
+
+// Valor numérico para ordenar elos y calcular distancia real en LP
 export function eloValue(e) {
   if (!e) return -1;
-  return TIERS.indexOf(e.tier) * 1000 + (DIV[e.rank] ?? 0) * 250 + (e.leaguePoints || 0) / 4;
+  const tierIdx = TIERS.indexOf(e.tier);
+  if (tierIdx === -1) return -1;
+  if (APEX_TIERS.includes(e.tier)) {
+    return 2800 + (e.leaguePoints || 0);
+  }
+  return tierIdx * 400 + (DIV[e.rank] ?? 0) * 100 + (e.leaguePoints || 0);
 }
