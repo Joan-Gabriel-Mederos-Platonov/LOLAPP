@@ -113,11 +113,20 @@ export default function Home() {
   const players = data.players || [];
   const solo = (p) => entry(p, 'RANKED_SOLO_5x5');
   const flex = (p) => entry(p, 'RANKED_FLEX_SR');
+  // Solo/Dúo y Flex: recuento oficial de Riot (igual que op.gg). Resto de modos: partidas descargadas.
+  const stat = (p, q) => {
+    if (q === 420 || q === 440) {
+      const e = q === 420 ? solo(p) : flex(p);
+      if (e) return { wins: e.wins, games: e.wins + e.losses };
+    }
+    return p.modes[q];
+  };
+  const totalOf = (p) => ALLOWED_QUEUES.reduce((a, q) => { const m = stat(p, q); if (m) { a.games += m.games; a.wins += m.wins; } return a; }, { games: 0, wins: 0 });
   const ranking = [...players].sort((a, b) => eloValue(solo(b)) - eloValue(solo(a)));
   const top = ranking.slice(0, 3);
   const podium = top.length === 3 ? [top[1], top[0], top[2]] : top;
   const byName = Object.fromEntries(players.map((p) => [p.name, p]));
-  const queuesInUse = ALLOWED_QUEUES.filter((q) => players.some((p) => p.modes[q]));
+  const queuesInUse = ALLOWED_QUEUES.filter((q) => players.some((p) => stat(p, q)));
   const duoQueues = ALLOWED_QUEUES.filter((q) => data.duos?.[String(q)]);
   const duoList = (data.duos?.[duoQ] || [])
     .filter((d) => duoSort === 'games' || d.games >= 5)
@@ -166,8 +175,8 @@ export default function Home() {
                 <div className="meta">{c ? `Más jugado: ${c}` : 'Sin partidas esta season'}</div>
                 {e && <span className="lp"><b style={{ width: `${APEX.includes(e.tier) ? 100 : e.leaguePoints}%` }} /></span>}
                 <div className="sub">
-                  <span><b>{p.games}</b> <span className="dim">partidas</span></span>
-                  <span><b>{pct(p.wins, p.games)}%</b> <span className="dim">winrate</span></span>
+                  <span><b>{totalOf(p).games}</b> <span className="dim">partidas</span></span>
+                  <span><b>{pct(totalOf(p).wins, totalOf(p).games)}%</b> <span className="dim">winrate</span></span>
                   {e && <span><b>{e.wins}V {e.losses}D</b> <span className="dim">ranked</span></span>}
                 </div>
               </article>
@@ -191,8 +200,8 @@ export default function Home() {
                     {e ? <span className="eloc"><Emblem e={e} size={34} /><span className="t">{tierName(e)}<small>{e.leaguePoints} LP · {e.wins}V {e.losses}D</small></span></span> : <span className="dim">Sin clasificar</span>}
                   </td>
                 ))}
-                <td className="num">{p.games}</td>
-                <td className="num"><Wr wins={p.wins} games={p.games} /></td>
+                <td className="num">{totalOf(p).games}</td>
+                <td className="num"><Wr wins={totalOf(p).wins} games={totalOf(p).games} /></td>
               </tr>
             );
           })}
@@ -208,13 +217,15 @@ export default function Home() {
             <tr key={p.id}>
               <td><span className="who">{nick(p.name)}</span></td>
               {queuesInUse.map((q) => {
-                const m = p.modes[q];
+                const m = stat(p, q);
                 return <td key={q} className="heat" style={m ? heatStyle(m.wins, m.games) : {}}>{m ? <>{pct(m.wins, m.games)}% <small>({m.games})</small></> : <span className="dim">–</span>}</td>;
               })}
             </tr>
           ))}
         </tbody>
       </table></div>
+
+      <p className="hint" style={{ marginTop: 10 }}>Solo/Dúo y Flex usan el recuento oficial de Riot. En el resto de modos solo cuentan las partidas que Riot permite descargar.</p>
 
       <h2 className="sec">Campeones más usados</h2>
       <div className="cards">
