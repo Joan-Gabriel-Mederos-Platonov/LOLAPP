@@ -5,6 +5,8 @@ export function db() {
   if (!client) {
     client = createClient(new URL(process.env.SUPABASE_URL.trim()).origin, process.env.SUPABASE_SERVICE_ROLE_KEY.trim(), {
       auth: { persistSession: false },
+      // Next.js guarda en caché las peticiones fetch: aquí lo desactivamos para leer siempre datos frescos
+      global: { fetch: (url, options = {}) => fetch(url, { ...options, cache: 'no-store' }) },
     });
   }
   return client;
