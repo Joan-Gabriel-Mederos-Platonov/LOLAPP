@@ -43,3 +43,7 @@ export const getMatchIdsByQueue = (puuid, startTimeSec, queue, start = 0) =>
 // Top 3 de maestría de campeones
 export const getTopMastery = (puuid) =>
   riot(PLATFORM(), `/lol/champion-mastery/v4/champion-masteries/by-puuid/${puuid}/top?count=3`);
+
+// Partida en vivo (404 = no está jugando)
+export const getActiveGame = (puuid) =>
+  riot(PLATFORM(), `/lol/spectator/v5/active-games/by-summoner/${puuid}`);

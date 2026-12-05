@@ -1,83 +1,11 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { queueName, eloValue, TIER_ES, ALLOWED_QUEUES } from '@/lib/queues';
+import { queueName, eloValue, ALLOWED_QUEUES } from '@/lib/queues';
+import { TIER_COLOR, APEX, nick, pct, entry, tierName, iconUrl, hide, Emblem, Avatar, ago, kdaOf, short, CountUp, Wr, heatStyle } from './ui';
+import { FormDots, LiveBadge, LiveBanner, Awards, LpChart, Hours, RolesGrid, Partners, Compare, Seasons, Profile, shareImage } from './extras';
 
-const TIER_COLOR = {
-  IRON: '#7b7468', BRONZE: '#b0703f', SILVER: '#9fabb8', GOLD: '#c8aa6e', PLATINUM: '#3fb0a8',
-  EMERALD: '#2fb36a', DIAMOND: '#6a82ea', MASTER: '#b36ae0', GRANDMASTER: '#e0525c', CHALLENGER: '#f5d36b',
-};
-const APEX = ['MASTER', 'GRANDMASTER', 'CHALLENGER'];
-const nick = (n) => n.split('#')[0].replace(/^KBT\s+/i, '').trim();
-const pct = (w, g) => (g ? Math.round((w / g) * 100) : 0);
-const entry = (p, type) => p.ranks.find((r) => r.queueType === type);
-const tierName = (e) => (APEX.includes(e.tier) ? TIER_ES[e.tier] : `${TIER_ES[e.tier] || e.tier} ${e.rank}`);
-const iconUrl = (ver, c) => `https://ddragon.leagueoflegends.com/cdn/${ver}/img/champion/${c}.png`;
-const hide = (e) => (e.currentTarget.style.visibility = 'hidden');
-
-function Emblem({ e, size = 54 }) {
-  if (!e) return <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true"><polygon points="32,3 58,18 58,46 32,61 6,46 6,18" fill="#091428" stroke="#3a4656" strokeWidth="3" /></svg>;
-  const c = TIER_COLOR[e.tier] || '#c8aa6e';
-  const label = APEX.includes(e.tier) ? e.tier[0] : e.rank;
-  return (
-    <svg width={size} height={size} viewBox="0 0 64 64" role="img" aria-label={tierName(e)}>
-      <polygon points="32,3 58,18 58,46 32,61 6,46 6,18" fill="#091428" stroke={c} strokeWidth="3" />
-      <polygon points="32,12 50,22 50,42 32,52 14,42 14,22" fill={c} fillOpacity=".16" stroke={c} strokeOpacity=".7" strokeWidth="1" />
-      <text x="32" y="38.5" textAnchor="middle" fontSize={label.length > 2 ? 15 : 19} fill={c} fontFamily="Georgia, serif" fontWeight="700">{label}</text>
-    </svg>
-  );
-}
-
-function Avatar({ champ, ver, size = 40, color }) {
-  return (
-    <span className="av" style={{ width: size, height: size, '--ring': color }}>
-      {champ && <img src={iconUrl(ver, champ)} alt="" loading="lazy" onError={hide} />}
-    </span>
-  );
-}
-
-function ago(ms) {
-  const m = Math.max(0, Math.round(ms / 60000));
-  if (m < 1) return 'hace menos de 1 minuto';
-  if (m < 60) return `hace ${m} min`;
-  const h = Math.floor(m / 60);
-  return h < 24 ? `hace ${h} h` : `hace ${Math.floor(h / 24)} d`;
-}
-const kdaOf = (k, d, a) => ((k + a) / Math.max(d, 1)).toFixed(2);
-const short = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n));
-
-function CountUp({ to }) {
-  const ref = useRef(null);
-  const [v, setV] = useState(0);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { setV(to); return; }
-    const io = new IntersectionObserver(([e]) => {
-      if (!e.isIntersecting) return;
-      io.disconnect();
-      const t0 = performance.now();
-      const step = (t) => { const k = Math.min(1, (t - t0) / 1400); setV(Math.round(to * (1 - Math.pow(1 - k, 3)))); if (k < 1) requestAnimationFrame(step); };
-      requestAnimationFrame(step);
-    });
-    io.observe(el);
-    return () => io.disconnect();
-  }, [to]);
-  return <span ref={ref}>{v.toLocaleString('es-ES')}</span>;
-}
-
-const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['duos', 'Duos'], ['kbt', 'KBT']];
-
-function Wr({ wins, games }) {
-  const v = pct(wins, games);
-  return <span className="wr"><i><b style={{ width: `${v}%` }} /></i><span>{v}%</span></span>;
-}
-
-function heatStyle(w, g) {
-  if (!g) return {};
-  const v = (w / g) * 100;
-  const a = Math.min(0.42, 0.06 + (Math.abs(v - 50) / 50) * 0.5);
-  return { background: v >= 50 ? `rgba(10,200,185,${a})` : `rgba(232,64,87,${a})` };
-}
+const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['roles', 'Roles'], ['duos', 'Duos'], ['premios', 'Premios'], ['evolucion', 'Evolución'], ['horarios', 'Horarios'], ['comparador', 'Comparar'], ['temporadas', 'Temporadas'], ['kbt', 'KBT']];
+const TV_IDS = ['top', 'ranking', 'winrates', 'maestrias', 'campeones', 'roles', 'duos', 'premios', 'evolucion', 'horarios', 'comparador', 'kbt'];
 
 export default function Home() {
   const [data, setData] = useState(null);
@@ -96,6 +24,11 @@ export default function Home() {
   const [pw, setPw] = useState('');
   const [adminOk, setAdminOk] = useState(false);
   const [showAdmin, setShowAdmin] = useState(false);
+  const [live, setLive] = useState({});
+  const [profile, setProfile] = useState(null);
+  const [theme, setTheme] = useState('dark');
+  const [themeReady, setThemeReady] = useState(false);
+  const [tv, setTv] = useState(false);
 
   const load = useCallback(async (g) => {
     const r = await fetch(`/api/stats${g ? `?group=${g}` : ''}`, { cache: 'no-store' });
@@ -156,6 +89,11 @@ export default function Home() {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
   useEffect(() => {
+    const a = document.querySelector('.nav .links a.cur');
+    if (a && a.parentElement) a.parentElement.scrollTo({ left: a.offsetLeft - a.parentElement.clientWidth / 2 + a.clientWidth / 2, behavior: 'smooth' });
+  }, [active]);
+
+  useEffect(() => {
     if (!data) return;
     const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) setActive(e.target.id); }), { rootMargin: '-35% 0px -60% 0px' });
     SECTIONS.forEach(([id]) => { const el = document.getElementById(id); if (el) io.observe(el); });
@@ -179,10 +117,52 @@ export default function Home() {
     return () => { window.removeEventListener('scroll', onScroll); if (raf) cancelAnimationFrame(raf); };
   }, []);
 
+  // Quién está en partida (se comparte y se cachea en el servidor 2,5 min)
+  useEffect(() => {
+    let stop = false;
+    const go = async () => {
+      if (document.hidden) return;
+      try { const r = await fetch('/api/live', { cache: 'no-store' }); const d = await r.json(); if (!stop) setLive(d.live || {}); } catch {}
+    };
+    go();
+    const t = setInterval(go, 180000);
+    return () => { stop = true; clearInterval(t); };
+  }, []);
+
+  // Tema claro / oscuro (se recuerda en el navegador)
+  useEffect(() => { try { const t = localStorage.getItem('kbt-theme'); if (t === 'light' || t === 'dark') setTheme(t); } catch {} setThemeReady(true); }, []);
+  useEffect(() => { if (!themeReady) return; document.documentElement.dataset.theme = theme; try { localStorage.setItem('kbt-theme', theme); } catch {} }, [theme, themeReady]);
+
+  // Modo TV: pantalla completa + rotación automática por secciones
+  useEffect(() => {
+    document.documentElement.classList.toggle('tv', tv);
+    if (!tv) return;
+    let i = 0, timer;
+    const next = () => {
+      i = (i + 1) % TV_IDS.length;
+      const el = document.getElementById(TV_IDS[i]);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: i === 0 ? 'start' : 'start' });
+    };
+    const stopAuto = () => clearInterval(timer);
+    timer = setInterval(next, 14000);
+    const onFs = () => { if (!document.fullscreenElement) setTv(false); };
+    document.addEventListener('fullscreenchange', onFs);
+    ['wheel', 'keydown', 'pointerdown', 'touchstart'].forEach((ev) => window.addEventListener(ev, stopAuto, { once: true, passive: true }));
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('fullscreenchange', onFs);
+      ['wheel', 'keydown', 'pointerdown', 'touchstart'].forEach((ev) => window.removeEventListener(ev, stopAuto));
+    };
+  }, [tv]);
+  function toggleTv() {
+    if (!tv) { document.documentElement.requestFullscreen?.().catch(() => {}); setTv(true); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+    else { if (document.fullscreenElement) document.exitFullscreen?.(); setTv(false); }
+  }
+
   useEffect(() => {
     if (!data || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: 0.08 });
-    document.querySelectorAll('.sec,.card,.wrap,.mastery,.duo-top,.rec,.about,.story').forEach((el) => {
+    document.querySelectorAll('.sec,.card,.wrap,.mastery,.duo-top,.rec,.about,.story,.chartbox,.hours,.aw,.cmp,.livebar').forEach((el) => {
       if (el.classList.contains('in')) return;
       if (!el.classList.contains('rv')) {
         if (el.getBoundingClientRect().top <= window.innerHeight) return;
@@ -239,6 +219,9 @@ export default function Home() {
   };
   const colorOf = (n) => { const e = byName[n] && solo(byName[n]); return e ? TIER_COLOR[e.tier] : undefined; };
 
+  const liveOf = (m) => live[m.id] || (m.alt && live[m.alt.id]) || null;
+  async function doShare() { setMsg('Generando imagen…'); const r = await shareImage(podium.length === 3 ? [top[0], top[1], top[2]] : top, modeName, ranking, modeEntry).catch(() => null); setMsg(r === 'downloaded' ? 'Imagen del podio descargada.' : r === 'shared' ? '' : 'No se pudo crear la imagen.'); }
+
   const founder = players.find((p) => /nikpau16/i.test(p.name));
   const totalRanked = players.reduce((a, p) => a + (stat(p, 420)?.games || 0) + (stat(p, 440)?.games || 0), 0);
   const bestSolo = [...players].filter((p) => solo(p)).sort((a, b) => eloValue(solo(b)) - eloValue(solo(a)))[0];
@@ -254,11 +237,15 @@ export default function Home() {
         <i className="progress" aria-hidden="true" />
         <a className="brand" href="#top">KBT</a>
         <div className="links">
-          {SECTIONS.map(([id, label]) => <a key={id} href={`#${id}`} className={active === id ? 'cur' : ''}>{label}</a>)}
+          {SECTIONS.filter(([id]) => id !== 'temporadas' || data.seasons?.length).map(([id, label]) => <a key={id} href={`#${id}`} className={active === id ? 'cur' : ''}>{label}</a>)}
         </div>
         <div className="seg" role="group" aria-label="Modo de clasificación">
           <button className={mode === 420 ? 'on' : ''} onClick={() => setMode(420)}>Solo/Dúo</button>
           <button className={mode === 440 ? 'on' : ''} onClick={() => setMode(440)}>Flex</button>
+        </div>
+        <div className="tools">
+          <button className="ico-btn" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} title={theme === 'dark' ? 'Modo claro' : 'Modo oscuro'} aria-label="Cambiar tema">{theme === 'dark' ? '☀' : '☾'}</button>
+          <button className={`ico-btn ${tv ? 'on' : ''}`} onClick={toggleTv} title="Modo TV: pantalla completa que recorre las secciones" aria-label="Modo TV">▣</button>
         </div>
         <button className="cta" onClick={refresh} disabled={busy}>{busy ? 'Actualizando…' : 'Actualizar'}</button>
       </nav>
@@ -282,8 +269,9 @@ export default function Home() {
       {data.pending > 0 && !busy && <div className="notice">Quedan {data.pending} partidas por descargar. Pulsa «Actualizar datos» para continuar.</div>}
       {data.unresolved?.length > 0 && <div className="notice">Cuentas sin vincular: {data.unresolved.join(', ')}. Revisa que el Riot ID esté bien escrito.</div>}
 
+      <LiveBanner live={live} players={players} champById={champById} />
       <span id="ranking" className="anchor" />
-      <p className="podium-cap">Podio · {modeName}</p>
+      <p className="podium-cap">Podio · {modeName} {podium.length > 0 && <button className="mini" onClick={doShare}>Compartir imagen</button>}</p>
       {podium.length === 0 && <div className="notice">Nadie del grupo tiene rango en {modeName} todavía.</div>}
       {podium.length > 0 && (
         <section className={`podium ${podium.length < 3 ? 'few' : ''}`} aria-label="Podio de la clasificación Solo/Dúo">
@@ -302,6 +290,7 @@ export default function Home() {
                 <h3 title={p.name}>{nick(p.name)}{acc(p, main)}</h3>
                 <div className="elo">{e ? `${tierName(e)} · ${e.leaguePoints} LP` : 'Sin clasificar'}</div>
                 <div className="meta">{c ? `Más jugado: ${c}` : 'Sin partidas esta season'}</div>
+                {liveOf(main) && <LiveBadge info={liveOf(main)} champById={champById} />}
                 {e && <span className="lp"><b style={{ width: `${APEX.includes(e.tier) ? 100 : e.leaguePoints}%` }} /></span>}
                 <div className="sub">
                   <span><b>{ms.games}</b> <span className="dim">partidas {modeName}</span></span>
@@ -316,7 +305,7 @@ export default function Home() {
 
       <h2 className="sec">Clasificación</h2>
       <div className="wrap"><table>
-        <thead><tr><th></th><th>Jugador</th><th>Solo/Dúo</th><th>Flex</th><th className="num">Partidas {modeName}</th><th className="num">Winrate {modeName}</th></tr></thead>
+        <thead><tr><th></th><th>Jugador</th><th>Solo/Dúo</th><th>Flex</th><th>Forma</th><th className="num">Partidas {modeName}</th><th className="num">Winrate {modeName}</th></tr></thead>
         <tbody>
           {ranking.map((main, i) => {
             const p = pick('ranking', main);
@@ -324,18 +313,19 @@ export default function Home() {
             return (
               <tr key={main.id}>
                 <td className="pos">{i + 1}</td>
-                <td><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={s && TIER_COLOR[s.tier]} /><span title={p.name}>{nick(p.name)}{acc(p, main)}</span>{altSwitch('ranking', main)}</span></td>
+                <td><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={s && TIER_COLOR[s.tier]} /><button className="plink" title={`Ver ficha de ${nick(main.name)}`} onClick={() => setProfile(main.id)}>{nick(p.name)}{acc(p, main)}</button>{altSwitch('ranking', main)}<LiveBadge info={liveOf(main)} champById={champById} /></span></td>
                 {[s, f].map((e, k) => (
                   <td key={k}>
                     {e ? <span className="eloc"><Emblem e={e} size={34} /><span className="t">{tierName(e)}<small>{e.leaguePoints} LP · {e.wins}V {e.losses}D</small></span></span> : <span className="dim">Sin clasificar</span>}
                   </td>
                 ))}
+                <td><FormDots p={p} /></td>
                 <td className="num">{(stat(p, mode) || { games: 0 }).games}</td>
                 <td className="num"><Wr wins={(stat(p, mode) || { wins: 0 }).wins} games={(stat(p, mode) || { games: 0 }).games} /></td>
               </tr>
             );
           })}
-          {!players.length && <tr><td colSpan="6" className="dim">Este grupo no tiene jugadores todavía.</td></tr>}
+          {!players.length && <tr><td colSpan="7" className="dim">Este grupo no tiene jugadores todavía.</td></tr>}
         </tbody>
       </table></div>
 
@@ -404,6 +394,10 @@ export default function Home() {
         ); })}
       </div>
 
+      <h2 className="sec" id="roles">Roles favoritos</h2>
+      <p className="hint">Posición en la que juega cada uno (suma principal y secundaria). Se rellena con las partidas descargadas a partir de ahora.</p>
+      <RolesGrid players={players} ver={ver} />
+
       <h2 className="sec" id="duos">Ranking de duos</h2>
       <p className="hint">Calculado con las partidas que Riot permite descargar; puede que no estén todas.</p>
       <div className="row" style={{ marginBottom: 16 }}>
@@ -446,6 +440,30 @@ export default function Home() {
         </>
       ) : <div className="wrap"><div className="empty">Aún no hay duos con partidas suficientes.</div></div>}
 
+      <h3 className="subsec">Mejor y peor compañero de cada jugador</h3>
+      <Partners players={players} duos={data.duos} />
+
+      <h2 className="sec" id="premios">Premios del grupo</h2>
+      <Awards players={players} totalOf={totalOf} champById={champById} ver={ver} />
+
+      <h2 className="sec" id="evolucion">Evolución de LP · {modeName}</h2>
+      <p className="hint">Se guarda una foto del elo cada vez que cambia (cada 30 min con el cron). Pulsa un nombre para ocultarlo o mostrarlo.</p>
+      <LpChart players={players} mode={mode} />
+
+      <h2 className="sec" id="horarios">¿Cuándo juega KBT?</h2>
+      <p className="hint">Partidas clasificatorias por día y hora (hora de Canarias). Cuanto más brillante, más partidas.</p>
+      <Hours players={players} />
+
+      <h2 className="sec" id="comparador">Comparador 1 vs 1</h2>
+      <Compare players={players} mode={mode} duos={data.duos} totalOf={totalOf} champById={champById} />
+
+      {data.seasons?.length > 0 && (
+        <>
+          <h2 className="sec" id="temporadas">Temporadas anteriores</h2>
+          <Seasons seasons={data.seasons} />
+        </>
+      )}
+
       <h2 className="sec" id="kbt">La historia de KBT</h2>
       <section className="story">
         <div className="story-hero">
@@ -486,6 +504,9 @@ export default function Home() {
           ) : <AdminPanel data={data} gid={gid} admin={admin} reload={() => load(gid)} load={load} />}
         </div>
       )}
+      {profile && players.find((m) => m.id === profile) && (
+        <Profile main={players.find((m) => m.id === profile)} mode={mode} ver={ver} champById={champById} duos={data.duos} stat={stat} onClose={() => setProfile(null)} />
+      )}
     </main>
     </>
   );
@@ -496,6 +517,7 @@ function AdminPanel({ data, gid, admin, reload, load }) {
   const [gname, setGname] = useState('');
   const [altOf, setAltOf] = useState('');
   const [altRid, setAltRid] = useState('');
+  const [slabel, setSlabel] = useState('');
   return (
     <>
       <div className="row">
@@ -525,6 +547,15 @@ function AdminPanel({ data, gid, admin, reload, load }) {
         <input placeholder="Nombre del nuevo grupo" value={gname} onChange={(e) => setGname(e.target.value)} />
         <button onClick={async () => { const d = await admin({ action: 'add_group', name: gname }); if (d) { setGname(''); load(d.id); } }}>Crear grupo</button>
         <button onClick={async () => { if (confirm('¿Borrar este grupo? Los jugadores y partidas guardadas no se pierden.') && await admin({ action: 'delete_group', id: gid })) load(null); }}>Borrar este grupo</button>
+      </div>
+      <div className="row">
+        <input placeholder="Nombre de la temporada (ej. Season 2026)" value={slabel} onChange={(e) => setSlabel(e.target.value)} />
+        <button onClick={async () => { const r = await admin({ action: 'save_season', label: slabel }); if (r) { setSlabel(''); reload(); } }}>Guardar elos actuales como temporada</button>
+      </div>
+      <div className="row">
+        {(data.seasons || []).map((t) => (
+          <button key={t.label} onClick={async () => { if (confirm(`¿Borrar la temporada guardada "${t.label}"?`) && await admin({ action: 'delete_season', label: t.label })) reload(); }}>Borrar «{t.label}»</button>
+        ))}
       </div>
     </>
   );

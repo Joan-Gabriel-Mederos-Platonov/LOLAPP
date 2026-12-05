@@ -2,13 +2,38 @@ import { NextResponse } from 'next/server';
 import { db, fetchAll } from '@/lib/supabase';
 import { getAccount, getLeagueEntries, getMatchIds, getMatchIdsByQueue, getMatch, getTopMastery } from '@/lib/riot';
 import { isCron, isAdmin } from '@/lib/auth';
-import { ALLOWED_QUEUES } from '@/lib/queues';
+import { ALLOWED_QUEUES, eloValue, TIER_ES } from '@/lib/queues';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 const BUDGET_MS = 38_000; // dejamos margen antes del límite de 60 s
 const COOLDOWN_MS = 5 * 60_000; // refrescos públicos: máximo uno cada 5 min (salvo si hay cola pendiente)
+
+// Historial de LP + aviso a Discord cuando alguien sube de división o liga
+const QT = ['RANKED_SOLO_5x5', 'RANKED_FLEX_SR'];
+const QN = { RANKED_SOLO_5x5: 'Solo/Dúo', RANKED_FLEX_SR: 'Flex' };
+const division = (e) => Math.floor(eloValue(e) / 250);
+async function trackElo(sb, p, entries) {
+  try {
+    const prevRanks = Array.isArray(p.ranks) ? p.ranks : [];
+    const rows = [];
+    for (const qt of QT) {
+      const now = entries.find((e) => e.queueType === qt);
+      if (!now) continue;
+      const before = prevRanks.find((e) => e.queueType === qt);
+      const same = before && before.tier === now.tier && before.rank === now.rank && before.leaguePoints === now.leaguePoints;
+      if (same) continue;
+      rows.push({ player_id: p.id, queue_type: qt, tier: now.tier, rank: now.rank, lp: now.leaguePoints, wins: now.wins, losses: now.losses, at: Math.floor(Date.now() / 1000) });
+      if (before && process.env.DISCORD_WEBHOOK_URL && division(now) > division(before)) {
+        const nm = `${p.game_name}#${p.tag_line}`;
+        const txt = `🔥 **${nm}** ha subido a **${TIER_ES[now.tier] || now.tier} ${now.rank}** en ${QN[qt]} (${now.leaguePoints} LP)`;
+        await fetch(process.env.DISCORD_WEBHOOK_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: txt }), signal: AbortSignal.timeout(5000) }).catch(() => {});
+      }
+    }
+    if (rows.length) await sb.from('lp_history').insert(rows);
+  } catch (e) { console.error('trackElo', e?.message || e); }
+}
 
 const seasonStartSec = () => Math.floor(new Date(process.env.SEASON_START || '2026-01-08').getTime() / 1000);
 
@@ -73,7 +98,10 @@ async function runInner(req) {
     if (eloFresh && mastFresh) continue;
     if (!eloFresh) {
       const entries = await getLeagueEntries(p.puuid);
-      if (entries) await sb.from('players').update({ ranks: entries, updated_at: new Date().toISOString() }).eq('id', p.id);
+      if (entries) {
+        await sb.from('players').update({ ranks: entries, updated_at: new Date().toISOString() }).eq('id', p.id);
+        await trackElo(sb, p, entries);
+      }
     }
     if (!mastFresh) {
       const top = await getTopMastery(p.puuid);
@@ -136,10 +164,12 @@ async function runInner(req) {
           .map((x) => ({
             match_id, puuid: x.puuid, team_id: x.teamId, win: x.win, champion: x.championName,
             queue_id: info.queueId, game_start: info.gameStartTimestamp,
-            kills: x.kills, deaths: x.deaths, assists: x.assists,
+            kills: x.kills, deaths: x.deaths, assists: x.assists, position: x.teamPosition || x.individualPosition || null,
           }));
         if (rows.length) {
-          const { error: e2 } = await sb.from('participants').upsert(rows, { onConflict: 'match_id,puuid' });
+          let { error: e2 } = await sb.from('participants').upsert(rows, { onConflict: 'match_id,puuid' });
+          // Si aún no se ejecutó mejoras-3.sql (columna position), se guarda sin rol
+          if (e2 && /position/i.test(e2.message)) ({ error: e2 } = await sb.from('participants').upsert(rows.map(({ position, ...r }) => r), { onConflict: 'match_id,puuid' }));
           if (e2) throw new Error(`Guardando jugadores de ${match_id}: ${e2.message}`);
         }
       }

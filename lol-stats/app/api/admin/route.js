@@ -47,6 +47,24 @@ export async function POST(req) {
     return NextResponse.json({ ok: true });
   }
 
+  if (b.action === 'save_season') {
+    const label = String(b.label || '').trim();
+    if (!label) return NextResponse.json({ error: 'Pon un nombre a la temporada (ej. Season 2026)' }, { status: 400 });
+    const { data: ps } = await sb.from('players').select('id,game_name,tag_line,ranks');
+    const now = Math.floor(Date.now() / 1000);
+    const rows = (ps || []).filter((p) => Array.isArray(p.ranks) && p.ranks.length).map((p) => ({ label, player_id: p.id, player_name: `${p.game_name}#${p.tag_line}`, ranks: p.ranks, saved_at: now }));
+    if (!rows.length) return NextResponse.json({ error: 'No hay elos que guardar todavía' }, { status: 400 });
+    await sb.from('season_snapshots').delete().eq('label', label);
+    const { error } = await sb.from('season_snapshots').insert(rows);
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ ok: true, saved: rows.length });
+  }
+
+  if (b.action === 'delete_season') {
+    await sb.from('season_snapshots').delete().eq('label', String(b.label || ''));
+    return NextResponse.json({ ok: true });
+  }
+
   if (b.action === 'add_alt') {
     const raw = String(b.riot_id || '');
     const i = raw.lastIndexOf('#');

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db, fetchAll } from '@/lib/supabase';
-import { ALLOWED_QUEUES } from '@/lib/queues';
+import { ALLOWED_QUEUES, eloValue } from '@/lib/queues';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -14,6 +14,16 @@ export async function GET(req) {
   }
 }
 
+// Franja semanal (lunes 0 ... domingo 6) x hora, en hora de Canarias
+const TZ = process.env.APP_TZ || 'Atlantic/Canary';
+const fmtSlot = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, weekday: 'short', hour: 'numeric', hourCycle: 'h23' });
+const DAYS = { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 };
+const hourSlot = (ms) => {
+  const parts = fmtSlot.formatToParts(new Date(ms));
+  const wd = parts.find((x) => x.type === 'weekday')?.value;
+  const h = Number(parts.find((x) => x.type === 'hour')?.value) % 24;
+  return (DAYS[wd] ?? 0) * 24 + h;
+};
 const top5 = (m) => Object.entries(m).map(([name, v]) => ({ name, ...v })).sort((a, b) => b.games - a.games).slice(0, 5);
 
 async function compute(req) {
@@ -39,17 +49,23 @@ async function compute(req) {
 
   const seasonStartMs = new Date(process.env.SEASON_START || '2026-01-08').getTime();
   const puuids = players.map((p) => p.puuid).filter(Boolean);
-  const rows = puuids.length
-    ? await fetchAll(() => sb.from('participants').select('match_id,puuid,team_id,win,champion,queue_id,game_start,kills,deaths,assists').in('puuid', puuids).in('queue_id', ALLOWED_QUEUES).gte('game_start', seasonStartMs).order('match_id').order('puuid'))
-    : [];
+  const BASE = 'match_id,puuid,team_id,win,champion,queue_id,game_start,kills,deaths,assists';
+  const loadRows = (cols) => fetchAll(() => sb.from('participants').select(cols).in('puuid', puuids).in('queue_id', ALLOWED_QUEUES).gte('game_start', seasonStartMs).order('match_id').order('puuid'));
+  let rows = [];
+  if (puuids.length) {
+    try { rows = await loadRows(`${BASE},position`); } catch { rows = await loadRows(BASE); } // sin mejoras-3.sql aún no existe "position"
+  }
 
   const byPuuid = {};
-  for (const p of players.filter((p) => p.puuid)) byPuuid[p.puuid] = { id: p.id, name: `${p.game_name}#${p.tag_line}`, ranks: p.ranks || [], mastery: p.mastery || [], parent: p.parent_id || null, modes: {}, champs: {}, champsQ: {}, games: 0, wins: 0, k: 0, d: 0, a: 0 };
+  for (const p of players.filter((p) => p.puuid)) byPuuid[p.puuid] = { id: p.id, name: `${p.game_name}#${p.tag_line}`, ranks: p.ranks || [], mastery: p.mastery || [], parent: p.parent_id || null, _g: [], roles: {}, hg: new Array(168).fill(0), hw: new Array(168).fill(0), modes: {}, champs: {}, champsQ: {}, games: 0, wins: 0, k: 0, d: 0, a: 0 };
 
   for (const r of rows) {
     const p = byPuuid[r.puuid];
     if (!p) continue;
     p.games++; if (r.win) p.wins++;
+    p._g.push({ t: Number(r.game_start), w: !!r.win, c: r.champion, k: r.kills || 0, d: r.deaths || 0, a: r.assists || 0, q: r.queue_id });
+    if (r.position) p.roles[r.position] = (p.roles[r.position] || 0) + 1;
+    const hk = hourSlot(Number(r.game_start)); p.hg[hk]++; if (r.win) p.hw[hk]++;
     p.k += r.kills || 0; p.d += r.deaths || 0; p.a += r.assists || 0;
     const m = (p.modes[r.queue_id] ||= { games: 0, wins: 0 });
     m.games++; if (r.win) m.wins++;
@@ -82,18 +98,55 @@ async function compute(req) {
     q, Object.values(m).map((d) => ({ a: nameOf(d.a), b: nameOf(d.b), games: d.games, wins: d.wins })),
   ]));
 
-  const built = Object.values(byPuuid).map((p) => ({
-    ...p,
-    champs: top5(p.champs),
-    champsQ: Object.fromEntries(Object.entries(p.champsQ).map(([q, m]) => [q, top5(m)])),
-  }));
+  const extras = (p) => {
+    const g = [...p._g].sort((x, y) => y.t - x.t); // más recientes primero
+    const recent = g.slice(0, 10).map((x) => ({ w: x.w, c: x.c, k: x.k, d: x.d, a: x.a, q: x.q, t: x.t }));
+    let cur = 0; const curType = g[0] ? g[0].w : null;
+    for (const x of g) { if (x.w === curType) cur++; else break; }
+    let best = 0, run = 0;
+    for (const x of [...g].reverse()) { if (x.w) { run++; if (run > best) best = run; } else run = 0; }
+    return { recent, streak: g.length ? { win: curType, n: cur } : null, bestStreak: best };
+  };
+  const built = Object.values(byPuuid).map((p) => {
+    const { _g, ...rest } = p;
+    return {
+      ...rest,
+      ...extras(p),
+      champs: top5(p.champs),
+      champsQ: Object.fromEntries(Object.entries(p.champsQ).map(([q, m]) => [q, top5(m)])),
+    };
+  });
   // Cada principal lleva su secundaria dentro (campo "alt")
   const altByParent = Object.fromEntries(built.filter((p) => p.parent).map((p) => [p.parent, p]));
   const out = built.filter((p) => !p.parent).map((p) => ({ ...p, alt: altByParent[p.id] || null }));
+  // Historial de LP (por jugador y cola) y temporadas guardadas
+  const pidAll = players.map((p) => p.id);
+  const lp = {};
+  let seasons = [];
+  if (pidAll.length) {
+    const { data: hist, error: he } = await sb.from('lp_history').select('player_id,queue_type,tier,rank,lp,at').in('player_id', pidAll).order('at');
+    if (!he) for (const h of hist || []) {
+      const q = h.queue_type === 'RANKED_SOLO_5x5' ? 420 : 440;
+      const pl = (lp[h.player_id] ||= { 420: [], 440: [] });
+      pl[q].push([h.at, eloValue({ tier: h.tier, rank: h.rank, leaguePoints: h.lp }), h.tier, h.rank, h.lp]);
+    }
+    const { data: snaps, error: se } = await sb.from('season_snapshots').select('label,player_id,player_name,ranks,saved_at').in('player_id', pidAll).order('saved_at', { ascending: false });
+    if (!se) {
+      const by = {};
+      for (const r of snaps || []) {
+        const e = (by[r.label] ||= { label: r.label, saved_at: r.saved_at, rows: [] });
+        const f = (qt) => (r.ranks || []).find((x) => x.queueType === qt) || null;
+        e.rows.push({ name: r.player_name, solo: f('RANKED_SOLO_5x5'), flex: f('RANKED_FLEX_SR') });
+      }
+      seasons = Object.values(by).sort((a, b) => b.saved_at - a.saved_at);
+    }
+  }
+  const withLp = (p) => ({ ...p, lp: lp[p.id] || { 420: [], 440: [] } });
+  const out2 = out.map((p) => ({ ...withLp(p), alt: p.alt ? withLp(p.alt) : null }));
   const { count: pending } = await sb.from('match_queue').select('*', { count: 'exact', head: true });
   const unresolved = players.filter((p) => !p.puuid).map((p) => `${p.game_name}#${p.tag_line}`);
 
   const { data: lr } = await sb.from('meta').select('value').eq('key', 'last_refresh').maybeSingle();
   const lastRefresh = lr ? Number(lr.value) : null;
-  return NextResponse.json({ groups, group, players: out, duos, pending: pending || 0, unresolved, seasonStart: seasonStartMs, lastRefresh });
+  return NextResponse.json({ groups, group, players: out2, duos, seasons, pending: pending || 0, unresolved, seasonStart: seasonStartMs, lastRefresh });
 }
