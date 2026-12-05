@@ -12,8 +12,8 @@ const CRON_BUDGET_MS = 22_000; // cron-job.org corta a los 30 s y desactiva el j
 const COOLDOWN_MS = 5 * 60_000; // refrescos públicos: máximo uno cada 5 min (salvo si hay cola pendiente)
 
 // Historial de LP + aviso a Discord cuando alguien sube de división o liga
-const QT = ['RANKED_SOLO_5x5', 'RANKED_FLEX_SR'];
-const QN = { RANKED_SOLO_5x5: 'Solo/Dúo', RANKED_FLEX_SR: 'Flex' };
+const QT = ['RANKED_SOLO_5x5', 'RANKED_FLEX_SR', 'RANKED_PREMADE_5x5'];
+const QN = { RANKED_SOLO_5x5: 'Solo/Dúo', RANKED_FLEX_SR: 'Flex', RANKED_PREMADE_5x5: 'Ranked 5s' };
 const division = (e) => Math.floor(eloValue(e) / 250);
 async function trackElo(sb, p, entries) {
   try {
