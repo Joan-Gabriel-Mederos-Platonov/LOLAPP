@@ -212,3 +212,22 @@ main.top-pad { padding-top: 10px; }
   .story { padding: 28px 20px; }
 }
 .kpis b span { color: inherit; }
+
+/* Cuentas secundarias */
+.altsw { display: inline-flex; border: 1px solid var(--goldline); vertical-align: middle; margin-left: 10px; font-weight: 400; }
+.altsw button { padding: 2px 9px; border: 0; border-radius: 0; font-size: .72rem; color: var(--muted); background: transparent; }
+.altsw button + button { border-left: 1px solid var(--goldline); }
+.altsw button.on { background: var(--gold); color: #1a1405; font-weight: 600; }
+.altsw button:not(.on):hover { color: var(--gold-hi); }
+.altsw-pod { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); z-index: 3; }
+.altsw-pod .altsw { margin: 0; background: rgba(1, 10, 19, .6); }
+.altsw-ban { position: absolute; top: 10px; right: 12px; z-index: 2; }
+.altsw-ban .altsw { margin: 0; background: rgba(1, 10, 19, .6); }
+.who .altsw { margin-left: 6px; }
+@media (max-width: 860px) { .altsw-pod { top: 56px; } }
+
+.acc { display: block; font-family: var(--body); font-size: .72rem; font-weight: 400; letter-spacing: 0; color: var(--cyan); line-height: 1.2; margin-top: 2px; }
+.who .acc, td .acc { display: inline; margin: 0 0 0 8px; }
+.mastery h3 .acc { display: inline; margin: 0; }
+.altsw button { font-family: var(--body); }
+.mastery h3 { flex-wrap: wrap; row-gap: 6px; }

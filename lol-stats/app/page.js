@@ -86,6 +86,7 @@ export default function Home() {
   const [champById, setChampById] = useState({});
   const [now, setNow] = useState(Date.now());
   const [mode, setMode] = useState(420);
+  const [views, setViews] = useState({});
   const [active, setActive] = useState('');
   const [scrolled, setScrolled] = useState(false);
   const [duoQ, setDuoQ] = useState('all');
@@ -164,8 +165,13 @@ export default function Home() {
   useEffect(() => {
     if (!data || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: 0.08 });
-    document.querySelectorAll('.sec,.card,.wrap,.mastery,.duo-top,.rec,.about').forEach((el) => {
-      if (!el.classList.contains('rv') && el.getBoundingClientRect().top > window.innerHeight) { el.classList.add('rv'); io.observe(el); }
+    document.querySelectorAll('.sec,.card,.wrap,.mastery,.duo-top,.rec,.about,.story').forEach((el) => {
+      if (el.classList.contains('in')) return;
+      if (!el.classList.contains('rv')) {
+        if (el.getBoundingClientRect().top <= window.innerHeight) return;
+        el.classList.add('rv');
+      }
+      io.observe(el); // también los que ya tenían rv (el efecto se repite al recargar datos)
     });
     return () => io.disconnect();
   }, [data]);
@@ -200,6 +206,20 @@ export default function Home() {
   const best = duoList[0];
   const rest = duoList.slice(1);
   const champOf = (n) => byName[n]?.champs?.[0]?.name;
+  // Cuentas secundarias: cada sección recuerda por separado qué cuenta se está viendo
+  const pick = (sec, main) => (main.alt && views[`${sec}:${main.id}`] === 'alt' ? main.alt : main);
+  const acc = (p, main) => (p !== main ? <small className="acc">{p.name}</small> : null);
+  const altSwitch = (sec, main) => {
+    if (!main.alt) return null;
+    const on = views[`${sec}:${main.id}`] === 'alt';
+    const set = (v) => setViews((o) => ({ ...o, [`${sec}:${main.id}`]: v }));
+    return (
+      <span className="altsw" role="group" aria-label="Cuenta a mostrar">
+        <button className={!on ? 'on' : ''} onClick={() => set('main')} title={main.name}>Principal</button>
+        <button className={on ? 'on' : ''} onClick={() => set('alt')} title={main.alt.name}>Secundaria</button>
+      </span>
+    );
+  };
   const colorOf = (n) => { const e = byName[n] && solo(byName[n]); return e ? TIER_COLOR[e.tier] : undefined; };
 
   const founder = players.find((p) => /nikpau16/i.test(p.name));
@@ -244,17 +264,19 @@ export default function Home() {
       {podium.length === 0 && <div className="notice">Nadie del grupo tiene rango en {modeName} todavía.</div>}
       {podium.length > 0 && (
         <section className={`podium ${podium.length < 3 ? 'few' : ''}`} aria-label="Podio de la clasificación Solo/Dúo">
-          {podium.map((p) => {
-            const place = ranking.indexOf(p) + 1;
+          {podium.map((main) => {
+            const p = pick('podio', main);
+            const place = ranking.indexOf(main) + 1;
             const e = modeEntry(p);
             const ms = stat(p, mode) || { games: 0, wins: 0 };
             const c = (champsOf(p)[0] || p.champs[0])?.name;
             return (
-              <article key={p.id} className={`pod ${place === 1 ? 'first' : ''}`} style={{ '--d': `${place === 1 ? 0.25 : place === 2 ? 0 : 0.12}s` }}>
+              <article key={main.id} className={`pod ${place === 1 ? 'first' : ''}`} style={{ '--d': `${place === 1 ? 0.25 : place === 2 ? 0 : 0.12}s` }}>
                 {c && <img className="art" src={`https://ddragon.leagueoflegends.com/cdn/img/champion/loading/${c}_0.jpg`} alt="" onError={hide} />}
                 <span className="place">{place}</span>
+                {main.alt && <span className="altsw-pod">{altSwitch('podio', main)}</span>}
                 <span className="emb"><Emblem e={e} size={place === 1 ? 70 : 58} /></span>
-                <h3 title={p.name}>{nick(p.name)}</h3>
+                <h3 title={p.name}>{nick(p.name)}{acc(p, main)}</h3>
                 <div className="elo">{e ? `${tierName(e)} · ${e.leaguePoints} LP` : 'Sin clasificar'}</div>
                 <div className="meta">{c ? `Más jugado: ${c}` : 'Sin partidas esta season'}</div>
                 {e && <span className="lp"><b style={{ width: `${APEX.includes(e.tier) ? 100 : e.leaguePoints}%` }} /></span>}
@@ -273,12 +295,13 @@ export default function Home() {
       <div className="wrap"><table>
         <thead><tr><th></th><th>Jugador</th><th>Solo/Dúo</th><th>Flex</th><th className="num">Partidas {modeName}</th><th className="num">Winrate {modeName}</th></tr></thead>
         <tbody>
-          {ranking.map((p, i) => {
+          {ranking.map((main, i) => {
+            const p = pick('ranking', main);
             const s = solo(p), f = flex(p);
             return (
-              <tr key={p.id}>
+              <tr key={main.id}>
                 <td className="pos">{i + 1}</td>
-                <td><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={s && TIER_COLOR[s.tier]} /><span title={p.name}>{nick(p.name)}</span></span></td>
+                <td><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={s && TIER_COLOR[s.tier]} /><span title={p.name}>{nick(p.name)}{acc(p, main)}</span>{altSwitch('ranking', main)}</span></td>
                 {[s, f].map((e, k) => (
                   <td key={k}>
                     {e ? <span className="eloc"><Emblem e={e} size={34} /><span className="t">{tierName(e)}<small>{e.leaguePoints} LP · {e.wins}V {e.losses}D</small></span></span> : <span className="dim">Sin clasificar</span>}
@@ -297,15 +320,15 @@ export default function Home() {
       <div className="wrap"><table>
         <thead><tr><th>Jugador</th>{queuesInUse.map((q) => <th key={q} className="num">{queueName(Number(q))}</th>)}</tr></thead>
         <tbody>
-          {players.map((p) => (
-            <tr key={p.id}>
-              <td><span className="who">{nick(p.name)}</span></td>
+          {players.map((main) => { const p = pick('winrates', main); return (
+            <tr key={main.id}>
+              <td><span className="who">{nick(p.name)}{acc(p, main)}{altSwitch('winrates', main)}</span></td>
               {queuesInUse.map((q) => {
                 const m = stat(p, q);
                 return <td key={q} className="heat" style={m ? heatStyle(m.wins, m.games) : {}}>{m ? <>{pct(m.wins, m.games)}% <small>({m.games})</small></> : <span className="dim">–</span>}</td>;
               })}
             </tr>
-          ))}
+          ); })}
         </tbody>
       </table></div>
 
@@ -313,9 +336,9 @@ export default function Home() {
 
       <h2 className="sec" id="maestrias">Maestrías</h2>
       <div className="cards">
-        {players.map((p) => (
-          <article className="card mastery" key={p.id}>
-            <h3 title={p.name}>{nick(p.name)}{/nikpau16/i.test(p.name) && <span className="badge">Fundador</span>}</h3>
+        {players.map((main) => { const p = pick('maestrias', main); return (
+          <article className="card mastery" key={main.id}>
+            <h3 title={p.name}>{nick(p.name)}{acc(p, main)}{/nikpau16/i.test(main.name) && <span className="badge">Fundador</span>}{altSwitch('maestrias', main)}</h3>
             <div className="mrow">
               {p.mastery.length === 0 && <span className="dim">Sin datos todavía</span>}
               {p.mastery.map((m, i) => {
@@ -331,17 +354,18 @@ export default function Home() {
               })}
             </div>
           </article>
-        ))}
+        ); })}
       </div>
 
       <h2 className="sec" id="campeones">Campeones más usados · {modeName}</h2>
       <p className="hint">Calculado con las partidas que Riot permite descargar; puede que no estén todas.</p>
       <div className="cards">
-        {players.map((p) => (
-          <article className="card" key={p.id}>
+        {players.map((main) => { const p = pick('campeones', main); return (
+          <article className="card" key={main.id}>
             <div className="banner">
               {champsOf(p)[0] && <img src={`https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${champsOf(p)[0].name}_0.jpg`} alt="" loading="lazy" onError={hide} />}
-              <h3 title={p.name}>{nick(p.name)}</h3>
+              <h3 title={p.name}>{nick(p.name)}{acc(p, main)}</h3>
+              <span className="altsw-ban">{altSwitch('campeones', main)}</span>
             </div>
             {champsOf(p).length === 0 && <div className="empty">Sin partidas descargadas en {modeName}</div>}
             {champsOf(p).map((c) => (
@@ -354,7 +378,7 @@ export default function Home() {
               </div>
             ))}
           </article>
-        ))}
+        ); })}
       </div>
 
       <h2 className="sec" id="duos">Ranking de duos</h2>
@@ -447,6 +471,8 @@ export default function Home() {
 function AdminPanel({ data, gid, admin, reload, load }) {
   const [rid, setRid] = useState('');
   const [gname, setGname] = useState('');
+  const [altOf, setAltOf] = useState('');
+  const [altRid, setAltRid] = useState('');
   return (
     <>
       <div className="row">
@@ -457,6 +483,19 @@ function AdminPanel({ data, gid, admin, reload, load }) {
       <div className="row">
         {data.players.map((p) => (
           <button key={p.id} onClick={async () => { if (confirm(`¿Quitar a ${p.name} de este grupo?`) && await admin({ action: 'remove_player', group_id: gid, player_id: p.id })) reload(); }}>Quitar {nick(p.name)}</button>
+        ))}
+      </div>
+      <div className="row">
+        <select value={altOf} onChange={(e) => setAltOf(e.target.value)} aria-label="Cuenta principal">
+          <option value="">Secundaria de…</option>
+          {data.players.filter((p) => !p.alt).map((p) => <option key={p.id} value={p.id}>{nick(p.name)}</option>)}
+        </select>
+        <input placeholder="Nombre#TAG de la secundaria" value={altRid} onChange={(e) => setAltRid(e.target.value)} />
+        <button onClick={async () => { if (await admin({ action: 'add_alt', parent_id: Number(altOf), riot_id: altRid })) { setAltRid(''); setAltOf(''); reload(); } }}>Añadir cuenta secundaria</button>
+      </div>
+      <div className="row">
+        {data.players.filter((p) => p.alt).map((p) => (
+          <button key={p.alt.id} onClick={async () => { if (confirm(`¿Quitar la secundaria ${p.alt.name} de ${p.name}?`) && await admin({ action: 'remove_alt', id: p.alt.id })) reload(); }}>Quitar secundaria de {nick(p.name)}</button>
         ))}
       </div>
       <div className="row">

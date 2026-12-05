@@ -47,5 +47,31 @@ export async function POST(req) {
     return NextResponse.json({ ok: true });
   }
 
+  if (b.action === 'add_alt') {
+    const raw = String(b.riot_id || '');
+    const i = raw.lastIndexOf('#');
+    if (i < 1) return NextResponse.json({ error: 'Usa el formato Nombre#TAG' }, { status: 400 });
+    const game_name = raw.slice(0, i).trim();
+    const tag_line = raw.slice(i + 1).trim();
+    const parent_id = Number(b.parent_id);
+    if (!parent_id) return NextResponse.json({ error: 'Elige de qué jugador es secundaria' }, { status: 400 });
+    const { data: has } = await sb.from('players').select('id').eq('parent_id', parent_id).limit(1);
+    if (has?.length) return NextResponse.json({ error: 'Ese jugador ya tiene una cuenta secundaria' }, { status: 400 });
+    const { data: existing } = await sb.from('players').select('id').eq('game_name', game_name).eq('tag_line', tag_line).maybeSingle();
+    if (existing) {
+      await sb.from('players').update({ parent_id }).eq('id', existing.id);
+      await sb.from('group_players').delete().eq('player_id', existing.id); // una secundaria no sale como principal
+    } else {
+      const { error } = await sb.from('players').insert({ game_name, tag_line, parent_id });
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    return NextResponse.json({ ok: true });
+  }
+
+  if (b.action === 'remove_alt') {
+    await sb.from('players').delete().eq('id', b.id).not('parent_id', 'is', null);
+    return NextResponse.json({ ok: true });
+  }
+
   return NextResponse.json({ error: 'Acción desconocida' }, { status: 400 });
 }

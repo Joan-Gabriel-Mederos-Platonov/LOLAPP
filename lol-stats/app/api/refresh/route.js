@@ -30,7 +30,8 @@ async function run(req) {
 
 async function runInner(req) {
   const t0 = Date.now();
-  const timeLeft = () => BUDGET_MS - (Date.now() - t0);
+  const elapsed = () => Date.now() - t0;
+  const timeLeft = () => BUDGET_MS - elapsed();
   const privileged = isCron(req) || isAdmin(req);
   const sb = db();
 
@@ -63,12 +64,18 @@ async function runInner(req) {
   const tracked = players.filter((p) => p.puuid);
   const trackedSet = new Set(tracked.map((p) => p.puuid));
 
-  // 2) Elos (1 llamada por jugador)
-  for (const p of tracked) {
-    if (timeLeft() < 8000) break;
-    const entries = await getLeagueEntries(p.puuid);
-    if (entries) await sb.from('players').update({ ranks: entries, updated_at: new Date().toISOString() }).eq('id', p.id);
-    if (!p.mastery_at || Date.now() / 1000 - p.mastery_at > 6 * 3600) {
+  // 2) Elos y maestrías: primero las cuentas más antiguas, y solo si hace falta (así todas se van turnando)
+  const staleFirst = (x, y) => new Date(x.updated_at || 0) - new Date(y.updated_at || 0);
+  for (const p of [...tracked].sort(staleFirst)) {
+    if (elapsed() > 12000) break;
+    const eloFresh = p.updated_at && Date.now() - new Date(p.updated_at).getTime() < 10 * 60000;
+    const mastFresh = p.mastery_at && Date.now() / 1000 - p.mastery_at < 6 * 3600;
+    if (eloFresh && mastFresh) continue;
+    if (!eloFresh) {
+      const entries = await getLeagueEntries(p.puuid);
+      if (entries) await sb.from('players').update({ ranks: entries, updated_at: new Date().toISOString() }).eq('id', p.id);
+    }
+    if (!mastFresh) {
       const top = await getTopMastery(p.puuid);
       if (top) await sb.from('players').update({ mastery: top.map((m) => ({ id: m.championId, level: m.championLevel, points: m.championPoints })), mastery_at: Math.floor(Date.now() / 1000) }).eq('id', p.id);
     }
@@ -76,8 +83,10 @@ async function runInner(req) {
 
   // 3) IDs de partidas nuevas -> cola
   const floor = seasonStartSec();
-  for (const p of tracked) {
-    if (timeLeft() < 8000) break;
+  const syncedFirst = (x, y) => (x.ids_synced_at || 0) - (y.ids_synced_at || 0);
+  for (const p of [...tracked].sort(syncedFirst)) {
+    if (elapsed() > 22000 || timeLeft() < 8000) break;
+    if (p.ids_synced_at && Date.now() / 1000 - p.ids_synced_at < 120) continue;
     const backfill = !p.ids_synced_at;
     const since = backfill ? floor : Math.max(floor, p.ids_synced_at - 3600);
     const ids = [];
