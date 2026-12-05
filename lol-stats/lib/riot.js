@@ -39,3 +39,7 @@ export const getMatch = (id) => riot(REGION(), `/lol/match/v5/matches/${id}`);
 // Solo para diagnóstico: ids de partidas de un modo concreto
 export const getMatchIdsByQueue = (puuid, startTimeSec, queue, start = 0) =>
   riot(REGION(), `/lol/match/v5/matches/by-puuid/${puuid}/ids?startTime=${startTimeSec}&queue=${queue}&start=${start}&count=100`);
+
+// Top 3 de maestría de campeones
+export const getTopMastery = (puuid) =>
+  riot(PLATFORM(), `/lol/champion-mastery/v4/champion-masteries/by-puuid/${puuid}/top?count=3`);

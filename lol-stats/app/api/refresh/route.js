@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db, fetchAll } from '@/lib/supabase';
-import { getAccount, getLeagueEntries, getMatchIds, getMatchIdsByQueue, getMatch } from '@/lib/riot';
+import { getAccount, getLeagueEntries, getMatchIds, getMatchIdsByQueue, getMatch, getTopMastery } from '@/lib/riot';
 import { isCron, isAdmin } from '@/lib/auth';
 import { ALLOWED_QUEUES } from '@/lib/queues';
 
@@ -68,6 +68,10 @@ async function runInner(req) {
     if (timeLeft() < 8000) break;
     const entries = await getLeagueEntries(p.puuid);
     if (entries) await sb.from('players').update({ ranks: entries, updated_at: new Date().toISOString() }).eq('id', p.id);
+    if (!p.mastery_at || Date.now() / 1000 - p.mastery_at > 6 * 3600) {
+      const top = await getTopMastery(p.puuid);
+      if (top) await sb.from('players').update({ mastery: top.map((m) => ({ id: m.championId, level: m.championLevel, points: m.championPoints })), mastery_at: Math.floor(Date.now() / 1000) }).eq('id', p.id);
+    }
   }
 
   // 3) IDs de partidas nuevas -> cola

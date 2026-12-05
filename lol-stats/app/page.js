@@ -35,6 +35,16 @@ function Avatar({ champ, ver, size = 40, color }) {
   );
 }
 
+function ago(ms) {
+  const m = Math.max(0, Math.round(ms / 60000));
+  if (m < 1) return 'hace menos de 1 minuto';
+  if (m < 60) return `hace ${m} min`;
+  const h = Math.floor(m / 60);
+  return h < 24 ? `hace ${h} h` : `hace ${Math.floor(h / 24)} d`;
+}
+const kdaOf = (k, d, a) => ((k + a) / Math.max(d, 1)).toFixed(2);
+const short = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n));
+
 function Wr({ wins, games }) {
   const v = pct(wins, games);
   return <span className="wr"><i><b style={{ width: `${v}%` }} /></i><span>{v}%</span></span>;
@@ -51,6 +61,8 @@ export default function Home() {
   const [data, setData] = useState(null);
   const [gid, setGid] = useState(null);
   const [ver, setVer] = useState('14.24.1');
+  const [champById, setChampById] = useState({});
+  const [now, setNow] = useState(Date.now());
   const [duoQ, setDuoQ] = useState('all');
   const [duoSort, setDuoSort] = useState('games');
   const [busy, setBusy] = useState(false);
@@ -69,9 +81,12 @@ export default function Home() {
 
   useEffect(() => {
     load(null);
-    fetch('https://ddragon.leagueoflegends.com/api/versions.json').then((r) => r.json()).then((v) => setVer(v[0])).catch(() => {});
+    fetch('https://ddragon.leagueoflegends.com/api/versions.json').then((r) => r.json()).then((v) => { setVer(v[0]); return fetch(`https://ddragon.leagueoflegends.com/cdn/${v[0]}/data/en_US/champion.json`); })
+      .then((r) => r.json()).then((j) => setChampById(Object.fromEntries(Object.values(j.data).map((c) => [Number(c.key), c.id])))).catch(() => {});
+    const tick = setInterval(() => setNow(Date.now()), 30000);
     const saved = sessionStorage.getItem('adminpw');
     if (saved) { setPw(saved); setAdminOk(true); }
+    return () => clearInterval(tick);
   }, [load]);
 
   async function refresh() {
@@ -108,6 +123,15 @@ export default function Home() {
     if (await admin({ action: 'check' })) { setAdminOk(true); sessionStorage.setItem('adminpw', pw); setMsg(''); }
   }
 
+  useEffect(() => {
+    if (!data || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: 0.08 });
+    document.querySelectorAll('.sec,.card,.wrap,.mastery,.duo-top,.rec,.about').forEach((el) => {
+      if (!el.classList.contains('rv') && el.getBoundingClientRect().top > window.innerHeight) { el.classList.add('rv'); io.observe(el); }
+    });
+    return () => io.disconnect();
+  }, [data]);
+
   if (!data) return <main><p className="dim">Cargando…</p></main>;
 
   const players = data.players || [];
@@ -143,6 +167,7 @@ export default function Home() {
         <div>
           <h1 className="mark">KBT</h1>
           <p className="tagline">Estadísticas de League of Legends · Season desde el {new Date(data.seasonStart).toLocaleDateString('es-ES')} · EUW</p>
+          {data.lastRefresh && <p className="fresh"><span className="dot" />Datos actualizados {ago(now - data.lastRefresh)}</p>}
         </div>
         <span className="spacer" />
         <button className="cta" onClick={refresh} disabled={busy}>{busy ? 'Actualizando…' : 'Actualizar datos'}</button>
@@ -227,6 +252,29 @@ export default function Home() {
 
       <p className="hint" style={{ marginTop: 10 }}>Recuento oficial de Riot (el mismo que muestran op.gg y Porofessor).</p>
 
+      <h2 className="sec">Maestrías</h2>
+      <div className="cards">
+        {players.map((p) => (
+          <article className="card mastery" key={p.id}>
+            <h3 title={p.name}>{nick(p.name)}{/nikpau16/i.test(p.name) && <span className="badge">Fundador</span>}</h3>
+            <div className="mrow">
+              {p.mastery.length === 0 && <span className="dim">Sin datos todavía</span>}
+              {p.mastery.map((m, i) => {
+                const n = champById[m.id];
+                return (
+                  <div className={`mtile ${i === 0 ? 'top1' : ''}`} key={m.id}>
+                    {n && <img src={`https://ddragon.leagueoflegends.com/cdn/img/champion/loading/${n}_0.jpg`} alt="" loading="lazy" onError={hide} />}
+                    <span className="lvl">M{m.level}</span>
+                    <span className="mn">{n || '…'}</span>
+                    <span className="mp">{short(m.points)} pts</span>
+                  </div>
+                );
+              })}
+            </div>
+          </article>
+        ))}
+      </div>
+
       <h2 className="sec">Campeones más usados</h2>
       <p className="hint">Calculado con las partidas que Riot permite descargar; puede que no estén todas.</p>
       <div className="cards">
@@ -241,7 +289,8 @@ export default function Home() {
               <div className="champ" key={c.name}>
                 <img src={iconUrl(ver, c.name)} alt="" loading="lazy" onError={hide} />
                 <span className="n">{c.name}</span>
-                <span className="dim">{c.games} partidas</span>
+                <span className="dim">{c.games} part.</span>
+                <span className="kda" title={`${(c.k / c.games).toFixed(1)} / ${(c.d / c.games).toFixed(1)} / ${(c.a / c.games).toFixed(1)}`}>{kdaOf(c.k, c.d, c.a)} <small>KDA</small></span>
                 <Wr wins={c.wins} games={c.games} />
               </div>
             ))}
@@ -290,6 +339,12 @@ export default function Home() {
           )}
         </>
       ) : <div className="wrap"><div className="empty">Aún no hay duos con partidas suficientes.</div></div>}
+
+      <h2 className="sec">Sobre KBT</h2>
+      <section className="about">
+        <p>KBT es un equipo fundado por <b>Nikpau16</b> a partir de la unión de dos antiguos equipos que jugaban a League of Legends de forma amateur en <b>Las Palmas de Gran Canaria</b>.</p>
+        <p className="dim">Esta web recoge las estadísticas del grupo en EUW: elo y recuento oficial de Solo/Dúo y Flex, maestrías, campeones más usados con su KDA y los duos que más juegan juntos. Se actualiza sola varias veces al día.</p>
+      </section>
 
       <p className="foot">
         <button onClick={() => setShowAdmin(!showAdmin)}>{showAdmin ? 'Cerrar gestión' : 'Gestionar grupos y jugadores'}</button>

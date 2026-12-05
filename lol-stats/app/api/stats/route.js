@@ -25,25 +25,27 @@ async function compute(req) {
   const { data: links } = await sb.from('group_players').select('player_id').eq('group_id', group.id);
   const ids = (links || []).map((l) => l.player_id);
   const { data: players } = ids.length
-    ? await sb.from('players').select('id,game_name,tag_line,puuid,ranks,updated_at').in('id', ids).order('id')
+    ? await sb.from('players').select('id,game_name,tag_line,puuid,ranks,updated_at,mastery').in('id', ids).order('id')
     : { data: [] };
 
   const seasonStartMs = new Date(process.env.SEASON_START || '2026-01-08').getTime();
   const puuids = players.map((p) => p.puuid).filter(Boolean);
   const rows = puuids.length
-    ? await fetchAll(() => sb.from('participants').select('match_id,puuid,team_id,win,champion,queue_id,game_start').in('puuid', puuids).in('queue_id', ALLOWED_QUEUES).gte('game_start', seasonStartMs).order('match_id').order('puuid'))
+    ? await fetchAll(() => sb.from('participants').select('match_id,puuid,team_id,win,champion,queue_id,game_start,kills,deaths,assists').in('puuid', puuids).in('queue_id', ALLOWED_QUEUES).gte('game_start', seasonStartMs).order('match_id').order('puuid'))
     : [];
 
   const byPuuid = {};
-  for (const p of players.filter((p) => p.puuid)) byPuuid[p.puuid] = { id: p.id, name: `${p.game_name}#${p.tag_line}`, ranks: p.ranks || [], modes: {}, champs: {}, games: 0, wins: 0 };
+  for (const p of players.filter((p) => p.puuid)) byPuuid[p.puuid] = { id: p.id, name: `${p.game_name}#${p.tag_line}`, ranks: p.ranks || [], mastery: p.mastery || [], modes: {}, champs: {}, games: 0, wins: 0, k: 0, d: 0, a: 0 };
 
   for (const r of rows) {
     const p = byPuuid[r.puuid];
     if (!p) continue;
     p.games++; if (r.win) p.wins++;
+    p.k += r.kills || 0; p.d += r.deaths || 0; p.a += r.assists || 0;
     const m = (p.modes[r.queue_id] ||= { games: 0, wins: 0 });
     m.games++; if (r.win) m.wins++;
-    const c = (p.champs[r.champion] ||= { games: 0, wins: 0 });
+    const c = (p.champs[r.champion] ||= { games: 0, wins: 0, k: 0, d: 0, a: 0 });
+    c.k += r.kills || 0; c.d += r.deaths || 0; c.a += r.assists || 0;
     c.games++; if (r.win) c.wins++;
   }
 
@@ -76,5 +78,7 @@ async function compute(req) {
   const { count: pending } = await sb.from('match_queue').select('*', { count: 'exact', head: true });
   const unresolved = players.filter((p) => !p.puuid).map((p) => `${p.game_name}#${p.tag_line}`);
 
-  return NextResponse.json({ groups, group, players: out, duos, pending: pending || 0, unresolved, seasonStart: seasonStartMs });
+  const { data: lr } = await sb.from('meta').select('value').eq('key', 'last_refresh').maybeSingle();
+  const lastRefresh = lr ? Number(lr.value) : null;
+  return NextResponse.json({ groups, group, players: out, duos, pending: pending || 0, unresolved, seasonStart: seasonStartMs, lastRefresh });
 }
