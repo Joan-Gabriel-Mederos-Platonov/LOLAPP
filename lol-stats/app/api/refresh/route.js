@@ -7,7 +7,8 @@ import { ALLOWED_QUEUES, eloValue, TIER_ES } from '@/lib/queues';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-const BUDGET_MS = 38_000; // dejamos margen antes del límite de 60 s
+const BUDGET_MS = 38_000; // visitantes y admin: margen antes del límite de la función
+const CRON_BUDGET_MS = 22_000; // cron-job.org corta a los 30 s y desactiva el job tras 25 fallos seguidos
 const COOLDOWN_MS = 5 * 60_000; // refrescos públicos: máximo uno cada 5 min (salvo si hay cola pendiente)
 
 // Historial de LP + aviso a Discord cuando alguien sube de división o liga
@@ -49,15 +50,17 @@ async function run(req) {
     return await runInner(req);
   } catch (e) {
     console.error('refresh error', e);
-    return NextResponse.json({ error: String(e?.message || e) }, { status: 500 });
+    // Para el cron siempre respondemos 200 (p. ej. clave de Riot caducada), así cron-job.org no cuenta fallos ni se desactiva
+    return NextResponse.json({ error: String(e?.message || e) }, { status: isCron(req) ? 200 : 500 });
   }
 }
 
 async function runInner(req) {
   const t0 = Date.now();
   const elapsed = () => Date.now() - t0;
-  const timeLeft = () => BUDGET_MS - elapsed();
   const privileged = isCron(req) || isAdmin(req);
+  const budget = isCron(req) ? CRON_BUDGET_MS : BUDGET_MS;
+  const timeLeft = () => budget - elapsed();
   const sb = db();
 
   // Cooldown para visitantes
