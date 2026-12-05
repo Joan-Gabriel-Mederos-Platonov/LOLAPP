@@ -654,3 +654,7 @@ th[aria-sort="descending"] .thsort i, th[aria-sort="ascending"] .thsort i { opac
 }
 @media (min-width: 861px) { .nav .links { flex: 0 1 auto; } .more { margin-right: auto; } }
 [data-theme="light"] .pod .lp b { background: linear-gradient(90deg, #785a28, #c8aa6e, #f3dc9b); }
+.moremenu .instbtn { margin-top: 4px; padding: 9px 12px; text-align: left; background: none; border: 0; border-top: 1px solid rgba(200,170,110,.2); color: var(--gold-hi); font: inherit; cursor: pointer; white-space: nowrap; }
+.moremenu .instbtn:hover { background: rgba(200,170,110,.1); }
+.moremenu .insthint { display: block; max-width: 230px; padding: 6px 12px 10px; color: var(--muted); line-height: 1.35; white-space: normal; }
+@media (max-width: 860px) { .moremenu .instbtn, .moremenu .insthint { display: none; } }

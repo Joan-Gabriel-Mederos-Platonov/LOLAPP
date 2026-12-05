@@ -31,6 +31,21 @@ export default function Home() {
   const [themeReady, setThemeReady] = useState(false);
   const [tv, setTv] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [installEv, setInstallEv] = useState(null);
+  const [standalone, setStandalone] = useState(false);
+  const [installHint, setInstallHint] = useState(false);
+  useEffect(() => {
+    try { setStandalone(window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true); } catch {}
+    const onPrompt = (e) => { e.preventDefault(); setInstallEv(e); };
+    const onDone = () => { setInstallEv(null); setStandalone(true); };
+    window.addEventListener('beforeinstallprompt', onPrompt);
+    window.addEventListener('appinstalled', onDone);
+    return () => { window.removeEventListener('beforeinstallprompt', onPrompt); window.removeEventListener('appinstalled', onDone); };
+  }, []);
+  const installApp = async () => {
+    if (installEv) { installEv.prompt(); try { await installEv.userChoice; } catch {} setInstallEv(null); setMoreOpen(false); }
+    else setInstallHint((v) => !v);
+  };
   const [sort, setSort] = useState(null); // { k, dir } de la tabla de clasificación
 
   const load = useCallback(async (g) => {
@@ -274,6 +289,12 @@ export default function Home() {
           {moreOpen && (
             <div className="moremenu" role="menu">
               {SECTIONS.filter(([id]) => MORE_IDS.includes(id) && (id !== 'temporadas' || data.seasons?.length)).map(([id, label]) => <a key={id} href={`#${id}`} role="menuitem" className={active === id ? 'cur' : ''} onClick={() => setMoreOpen(false)}>{label}</a>)}
+              {!standalone && (
+                <>
+                  <button type="button" role="menuitem" className="instbtn" onClick={installApp}>⤓ Instalar app</button>
+                  {installHint && !installEv && <small className="insthint">En Chrome/Edge: menú ⋮ → «Instalar KBT Stats». En iPhone: Compartir → «Añadir a pantalla de inicio».</small>}
+                </>
+              )}
             </div>
           )}
         </div>
