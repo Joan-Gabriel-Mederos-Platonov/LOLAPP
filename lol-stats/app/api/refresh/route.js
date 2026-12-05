@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db, fetchAll } from '@/lib/supabase';
-import { getAccount, getLeagueEntries, getMatchIds, getMatch } from '@/lib/riot';
+import { getAccount, getLeagueEntries, getMatchIds, getMatchIdsByQueue, getMatch } from '@/lib/riot';
 import { isCron, isAdmin } from '@/lib/auth';
 import { ALLOWED_QUEUES } from '@/lib/queues';
 
@@ -74,21 +74,34 @@ async function runInner(req) {
   const floor = seasonStartSec();
   for (const p of tracked) {
     if (timeLeft() < 8000) break;
-    const since = Math.max(floor, (p.ids_synced_at || 0) - 3600);
+    const backfill = !p.ids_synced_at;
+    const since = backfill ? floor : Math.max(floor, p.ids_synced_at - 3600);
     const ids = [];
     let complete = true;
-    for (let start = 0; ; start += 100) {
-      if (timeLeft() < 6000) { complete = false; break; }
-      const page = await getMatchIds(p.puuid, since, start);
-      if (!page) break;
-      ids.push(...page);
-      if (page.length < 100) break;
+    // Primera vez (o resincronización): se piden solo los modos permitidos, para no descargar partidas que luego se descartan
+    const modes = backfill ? ALLOWED_QUEUES : [null];
+    outer: for (const q of modes) {
+      for (let start = 0; ; start += 100) {
+        if (timeLeft() < 6000) { complete = false; break outer; }
+        const page = q ? await getMatchIdsByQueue(p.puuid, since, q, start) : await getMatchIds(p.puuid, since, start);
+        if (!page) break;
+        ids.push(...page);
+        if (page.length < 100) break;
+      }
     }
     if (ids.length) {
-      const have = await fetchAll(() => sb.from('participants').select('match_id').eq('puuid', p.puuid).in('match_id', ids.slice(0, 1000)));
-      const haveSet = new Set(have.map((r) => r.match_id));
-      const fresh = ids.filter((id) => !haveSet.has(id));
-      if (fresh.length) await sb.from('match_queue').upsert(fresh.map((match_id) => ({ match_id })), { onConflict: 'match_id', ignoreDuplicates: true });
+      // Consultas en trozos de 100 para no pasar el límite de longitud de la URL
+      const haveSet = new Set();
+      for (let i = 0; i < ids.length; i += 100) {
+        const { data, error } = await sb.from('participants').select('match_id').eq('puuid', p.puuid).in('match_id', ids.slice(i, i + 100));
+        if (error) throw new Error(`Comprobando partidas guardadas: ${error.message}`);
+        data.forEach((r) => haveSet.add(r.match_id));
+      }
+      const fresh = [...new Set(ids)].filter((id) => !haveSet.has(id));
+      if (fresh.length) {
+        const { error } = await sb.from('match_queue').upsert(fresh.map((match_id) => ({ match_id })), { onConflict: 'match_id', ignoreDuplicates: true });
+        if (error) throw new Error(`Guardando cola: ${error.message}`);
+      }
     }
     if (complete) await sb.from('players').update({ ids_synced_at: Math.floor(Date.now() / 1000) }).eq('id', p.id);
   }
