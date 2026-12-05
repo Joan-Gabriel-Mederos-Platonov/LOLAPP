@@ -2,10 +2,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { queueName, eloValue, ALLOWED_QUEUES } from '@/lib/queues';
 import { TIER_COLOR, APEX, nick, pct, entry, tierName, iconUrl, hide, Emblem, Avatar, ago, kdaOf, short, CountUp, Wr, heatStyle } from './ui';
-import { FormDots, LiveBadge, LiveBanner, Awards, LpChart, Hours, RolesGrid, Partners, Compare, Seasons, Profile, shareImage } from './extras';
+import { Distance, WeekRecap, TeamChamps, FormDots, LiveBadge, LiveBanner, Awards, LpChart, Hours, RolesGrid, Partners, Compare, Seasons, Profile, shareImage } from './extras';
 
 const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['roles', 'Roles'], ['duos', 'Duos'], ['premios', 'Premios'], ['evolucion', 'Evolución'], ['horarios', 'Horarios'], ['comparador', 'Comparar'], ['temporadas', 'Temporadas'], ['kbt', 'KBT']];
-const TV_IDS = ['top', 'ranking', 'winrates', 'maestrias', 'campeones', 'roles', 'duos', 'premios', 'evolucion', 'horarios', 'comparador', 'kbt'];
+const TV_IDS = ['top', 'semana', 'ranking', 'winrates', 'maestrias', 'campeones', 'roles', 'duos', 'premios', 'evolucion', 'horarios', 'comparador', 'kbt'];
 
 export default function Home() {
   const [data, setData] = useState(null);
@@ -29,6 +29,7 @@ export default function Home() {
   const [theme, setTheme] = useState('dark');
   const [themeReady, setThemeReady] = useState(false);
   const [tv, setTv] = useState(false);
+  const [sort, setSort] = useState(null); // { k, dir } de la tabla de clasificación
 
   const load = useCallback(async (g) => {
     const r = await fetch(`/api/stats${g ? `?group=${g}` : ''}`, { cache: 'no-store' });
@@ -219,6 +220,22 @@ export default function Home() {
   };
   const colorOf = (n) => { const e = byName[n] && solo(byName[n]); return e ? TIER_COLOR[e.tier] : undefined; };
 
+  const sortVal = (p, k) => {
+    const a = p;
+    if (k === 'solo') return eloValue(solo(a));
+    if (k === 'flex') return eloValue(flex(a));
+    if (k === 'games') return (stat(a, mode) || { games: 0 }).games;
+    if (k === 'wr') { const m = stat(a, mode); return m && m.games ? m.wins / m.games : -1; }
+    if (k === 'kda') return a.games ? (a.k + a.a) / Math.max(a.d, 1) : -1;
+    return 0;
+  };
+  const tableRows = sort ? [...ranking].sort((x, y) => (sortVal(pick('ranking', y), sort.k) - sortVal(pick('ranking', x), sort.k)) * (sort.dir === 'asc' ? -1 : 1)) : ranking;
+  const toggleSort = (k) => setSort((o) => (!o || o.k !== k ? { k, dir: 'desc' } : o.dir === 'desc' ? { k, dir: 'asc' } : null));
+  const SortTh = ({ k, children, num }) => (
+    <th className={num ? 'num' : ''} aria-sort={sort?.k === k ? (sort.dir === 'desc' ? 'descending' : 'ascending') : 'none'}>
+      <button className="thsort" onClick={() => toggleSort(k)} title="Ordenar">{children}<i>{sort?.k === k ? (sort.dir === 'desc' ? '▼' : '▲') : '↕'}</i></button>
+    </th>
+  );
   const liveOf = (m) => live[m.id] || (m.alt && live[m.alt.id]) || null;
   async function doShare() { setMsg('Generando imagen…'); const r = await shareImage(podium.length === 3 ? [top[0], top[1], top[2]] : top, modeName, ranking, modeEntry).catch(() => null); setMsg(r === 'downloaded' ? 'Imagen del podio descargada.' : r === 'shared' ? '' : 'No se pudo crear la imagen.'); }
 
@@ -303,29 +320,36 @@ export default function Home() {
         </section>
       )}
 
-      <h2 className="sec">Clasificación</h2>
-      <div className="wrap"><table>
-        <thead><tr><th></th><th>Jugador</th><th>Solo/Dúo</th><th>Flex</th><th>Forma</th><th className="num">Partidas {modeName}</th><th className="num">Winrate {modeName}</th></tr></thead>
+      <h2 className="sec" id="semana">Resumen de la semana</h2>
+      <WeekRecap players={players} mode={mode} />
+
+      <h2 className="sec" id="clasificacion">Clasificación</h2>
+      <div className="wrap"><table className="rank">
+        <thead><tr><th></th><th>Jugador</th><SortTh k="solo">Solo/Dúo</SortTh><SortTh k="flex">Flex</SortTh><th title={`Distancia en ${modeName}`}>Distancia</th><th>Forma</th><SortTh k="games" num>Partidas</SortTh><SortTh k="wr" num>Winrate</SortTh><SortTh k="kda" num>KDA</SortTh></tr></thead>
         <tbody>
-          {ranking.map((main, i) => {
+          {tableRows.map((main, i) => {
             const p = pick('ranking', main);
+            const eloPos = ranking.indexOf(main);
+            const aboveM = eloPos > 0 ? ranking[eloPos - 1] : null;
             const s = solo(p), f = flex(p);
             return (
               <tr key={main.id}>
-                <td className="pos">{i + 1}</td>
+                <td className="pos">{sort ? i + 1 : eloPos + 1}</td>
                 <td><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={s && TIER_COLOR[s.tier]} /><button className="plink" title={`Ver ficha de ${nick(main.name)}`} onClick={() => setProfile(main.id)}>{nick(p.name)}{acc(p, main)}</button>{altSwitch('ranking', main)}<LiveBadge info={liveOf(main)} champById={champById} /></span></td>
                 {[s, f].map((e, k) => (
                   <td key={k}>
                     {e ? <span className="eloc"><Emblem e={e} size={34} /><span className="t">{tierName(e)}<small>{e.leaguePoints} LP · {e.wins}V {e.losses}D</small></span></span> : <span className="dim">Sin clasificar</span>}
                   </td>
                 ))}
+                <td><Distance e={modeEntry(p)} above={aboveM ? modeEntry(aboveM) : null} aboveName={aboveM ? nick(aboveM.name) : ''} /></td>
                 <td><FormDots p={p} /></td>
                 <td className="num">{(stat(p, mode) || { games: 0 }).games}</td>
                 <td className="num"><Wr wins={(stat(p, mode) || { wins: 0 }).wins} games={(stat(p, mode) || { games: 0 }).games} /></td>
+                <td className="num kdacell">{p.games ? kdaOf(p.k, p.d, p.a) : <span className="dim">–</span>}</td>
               </tr>
             );
           })}
-          {!players.length && <tr><td colSpan="7" className="dim">Este grupo no tiene jugadores todavía.</td></tr>}
+          {!players.length && <tr><td colSpan="9" className="dim">Este grupo no tiene jugadores todavía.</td></tr>}
         </tbody>
       </table></div>
 
@@ -393,6 +417,9 @@ export default function Home() {
           </article>
         ); })}
       </div>
+
+      <h3 className="subsec">Campeones del equipo · {modeName}</h3>
+      <TeamChamps list={data.teamChamps?.[mode]} ver={ver} modeName={modeName} />
 
       <h2 className="sec" id="roles">Roles favoritos</h2>
       <p className="hint">Posición en la que juega cada uno (suma principal y secundaria). Se rellena con las partidas descargadas a partir de ahora.</p>

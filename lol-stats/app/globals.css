@@ -468,3 +468,46 @@ html.tv .sec { margin-top: 90px; }
 .mark { font-family: var(--brand); font-weight: 900; letter-spacing: .09em; line-height: .95; padding-right: .06em; }
 .nav .brand { font-family: var(--brand); font-weight: 900; letter-spacing: .12em; font-size: 1.5rem; }
 .story::before { font-family: var(--brand); font-weight: 900; }
+
+/* Tabla ordenable, distancia, resumen semanal, campeones del equipo */
+.thsort { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.thsort:hover, .thsort:focus-visible { color: var(--gold-hi); }
+.thsort i { font-style: normal; font-size: .7rem; opacity: .55; }
+th[aria-sort="descending"] .thsort i, th[aria-sort="ascending"] .thsort i { opacity: 1; color: var(--neon-c); }
+.dist { display: inline-flex; flex-direction: column; line-height: 1.25; font-size: .88rem; }
+.dist b { color: var(--gold-hi); }
+.dist small { color: var(--muted); font-size: .76rem; }
+.lead-tag { color: var(--gold) !important; letter-spacing: .04em; }
+.kdacell { font-weight: 600; color: var(--gold-hi); }
+.wk-tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; margin-bottom: 14px; }
+.wk-tiles > div { padding: 14px 16px; border: 1px solid var(--goldline); background: rgba(9, 20, 40, .72); }
+.wk-tiles b { display: block; font-family: var(--head); font-weight: 400; font-size: 1.7rem; color: var(--gold); line-height: 1.15; }
+.wk-tiles span { color: var(--muted); font-size: .84rem; }
+.wk-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 11px 18px; border-bottom: 1px solid var(--line); }
+.wk-row:last-child { border-bottom: 0; }
+.wk-row .who { min-width: 130px; }
+.wk-row .dim { flex: 1; min-width: 180px; }
+.wk-elo { color: var(--gold); min-width: 120px; }
+.delta { min-width: 96px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.promo { font-size: .78rem; font-weight: 600; padding: 1px 8px; border: 1px solid; }
+.promo.up { color: var(--win); border-color: rgba(10, 200, 185, .5); } .promo.down { color: var(--loss); border-color: rgba(232, 64, 87, .5); }
+.tc-h { padding: 14px 16px 10px; font-size: 1.2rem; color: var(--gold-hi); }
+.teamc { margin-bottom: 8px; }
+@media (max-width: 960px) { .wk-tiles { grid-template-columns: 1fr 1fr; } }
+
+/* Tabla de clasificación compacta: cabe en 1240 px sin desplazarse */
+.rank { min-width: 0; }
+.rank th, .rank td { padding: 10px 8px; }
+.rank th:first-child, .rank td:first-child { padding-left: 12px; }
+.rank .pos { width: 30px; }
+.rank .who { gap: 8px; }
+.rank .eloc { gap: 7px; }
+.rank .form { gap: 3px; }
+.rank .form i { width: 8px; height: 8px; }
+.rank .streak { margin-left: 5px; padding: 0 5px; }
+.rank .wr i { width: 44px; }
+.rank .dist { font-size: .82rem; }
+.rank .altsw button { padding: 2px 6px; }
+.rank td .who { flex-wrap: wrap; max-width: 250px; white-space: normal; row-gap: 4px; }
+.rank .live { margin-left: 0; }
+.rank .plink { white-space: nowrap; }

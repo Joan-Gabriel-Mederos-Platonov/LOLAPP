@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
 import { eloValue, TIERS, TIER_ES } from '@/lib/queues';
-import { TIER_COLOR, nick, pct, entry, tierName, Emblem, Avatar, Wr, kdaOf, short, iconUrl, hide } from './ui';
+import { TIER_COLOR, APEX, nick, pct, entry, tierName, Emblem, Avatar, Wr, kdaOf, short, iconUrl, hide } from './ui';
 
 const ROLE = { TOP: 'Top', JUNGLE: 'Jungla', MIDDLE: 'Mid', BOTTOM: 'ADC', UTILITY: 'Soporte' };
 const ROLE_KEYS = Object.keys(ROLE);
@@ -441,4 +441,112 @@ export async function shareImage(podium, modeName, ranking, modeEntry) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'kbt-podio.png'; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   return 'downloaded';
+}
+
+/* ---------- Distancia: LP para subir de división ---------- */
+export function nextRank(e) {
+  if (!e || APEX.includes(e.tier)) return null;
+  const di = DIVN.indexOf(e.rank);
+  const left = Math.max(0, 100 - (e.leaguePoints || 0));
+  if (di >= 0 && di < 3) return { label: `${TIER_ES[e.tier]} ${DIVN[di + 1]}`, lp: left };
+  const nt = TIERS[TIERS.indexOf(e.tier) + 1];
+  if (!nt) return null;
+  return { label: APEX.includes(nt) ? TIER_ES[nt] : `${TIER_ES[nt]} IV`, lp: left };
+}
+
+export function Distance({ e, above, aboveName }) {
+  if (!e) return <span className="dim">–</span>;
+  const nx = nextRank(e);
+  const gap = above ? Math.round((eloValue(above) - eloValue(e)) * 4) : null;
+  return (
+    <span className="dist">
+      {above == null ? <b className="lead-tag">Líder</b> : <span>a <b>{Math.max(gap, 0)} LP</b> de {aboveName}</span>}
+      {nx && <small>{nx.lp} LP para {nx.label}</small>}
+    </span>
+  );
+}
+
+/* ---------- Resumen de la semana ---------- */
+export function WeekRecap({ players, mode }) {
+  const key = mode === 420 ? 'RANKED_SOLO_5x5' : 'RANKED_FLEX_SR';
+  const weekAgo = Math.floor(Date.now() / 1000) - 7 * 86400;
+  const rows = players.map((m) => {
+    const g = (m.week?.games || 0) + (m.alt?.week?.games || 0);
+    const w = (m.week?.wins || 0) + (m.alt?.week?.wins || 0);
+    const cur = entry(m, key);
+    const ser = m.lp?.[mode] || [];
+    let delta = null, moved = 0;
+    if (cur && ser.length) {
+      const before = [...ser].reverse().find((x) => x[0] <= weekAgo) || ser[0];
+      const cv = eloValue(cur);
+      delta = Math.round((cv - before[1]) * 4);
+      moved = Math.floor(cv / 250) - Math.floor(before[1] / 250);
+    }
+    return { m, g, w, cur, delta, moved };
+  });
+  const totalG = rows.reduce((a, r) => a + r.g, 0), totalW = rows.reduce((a, r) => a + r.w, 0);
+  const withDelta = rows.filter((r) => r.delta != null && r.delta !== 0);
+  const up = [...withDelta].sort((a, b) => b.delta - a.delta)[0];
+  const down = [...withDelta].sort((a, b) => a.delta - b.delta)[0];
+  const busiest = [...rows].sort((a, b) => b.g - a.g)[0];
+  if (!totalG && !withDelta.length) return <div className="wrap"><div className="empty">Aún no hay movimientos en los últimos 7 días. Aparecerán con las próximas partidas.</div></div>;
+  const list = [...rows].sort((a, b) => (b.delta ?? -1e9) - (a.delta ?? -1e9) || b.g - a.g);
+  return (
+    <div className="week">
+      <div className="wk-tiles">
+        <div><b>{totalG}</b><span>Partidas esta semana</span></div>
+        <div><b>{totalG ? `${pct(totalW, totalG)}%` : '–'}</b><span>Winrate del equipo</span></div>
+        <div><b className={up && up.delta > 0 ? 'good' : ''}>{up && up.delta > 0 ? `+${up.delta} LP` : '–'}</b><span>{up && up.delta > 0 ? `Mayor subida · ${nick(up.m.name)}` : 'Mayor subida'}</span></div>
+        <div><b className={down && down.delta < 0 ? 'bad' : ''}>{down && down.delta < 0 ? `${down.delta} LP` : '–'}</b><span>{down && down.delta < 0 ? `Mayor bajada · ${nick(down.m.name)}` : 'Mayor bajada'}</span></div>
+        <div><b>{busiest && busiest.g ? nick(busiest.m.name) : '–'}</b><span>{busiest && busiest.g ? `Más activo · ${busiest.g} partidas` : 'Más activo'}</span></div>
+      </div>
+      <div className="wrap">
+        {list.map(({ m, g, w, cur, delta, moved }) => (
+          <div className="wk-row" key={m.id}>
+            <span className="who">{nick(m.name)}</span>
+            <span className="dim">{g ? `${g} partidas · ${pct(w, g)}% de victorias` : 'Sin partidas'}</span>
+            <span className="wk-elo">{cur ? tierName(cur) : '–'}</span>
+            {moved > 0 && <span className="promo up">⬆ Subió de división</span>}
+            {moved < 0 && <span className="promo down">⬇ Bajó de división</span>}
+            <span className={`delta ${delta > 0 ? 'good' : delta < 0 ? 'bad' : 'dim'}`}>{delta == null ? '–' : delta > 0 ? `▲ +${delta} LP` : delta < 0 ? `▼ ${delta} LP` : '= 0 LP'}</span>
+          </div>
+        ))}
+      </div>
+      <p className="hint" style={{ marginTop: 8 }}>La variación de LP se calcula con las fotos del elo guardadas; si hace menos de 7 días que se guardan, cuenta desde la primera.</p>
+    </div>
+  );
+}
+
+/* ---------- Campeones del equipo ---------- */
+export function TeamChamps({ list, ver, modeName }) {
+  const all = list || [];
+  if (!all.length) return <div className="wrap"><div className="empty">Aún no hay campeones suficientes en {modeName} (mín. 3 partidas).</div></div>;
+  let min = 15;
+  if (all.filter((c) => c.games >= min).length < 3) min = 8;
+  if (all.filter((c) => c.games >= min).length < 3) min = 3;
+  const eligible = all.filter((c) => c.games >= min);
+  const wr = (c) => c.wins / c.games;
+  const cols = [
+    ['Los más jugados', [...all].sort((a, b) => b.games - a.games).slice(0, 6)],
+    [`Mejor winrate (mín. ${min})`, [...eligible].sort((a, b) => wr(b) - wr(a) || b.games - a.games).slice(0, 6)],
+    [`Peor winrate (mín. ${min})`, [...eligible].sort((a, b) => wr(a) - wr(b) || b.games - a.games).slice(0, 6)],
+  ];
+  return (
+    <div className="cards teamc">
+      {cols.map(([title, rows]) => (
+        <article className="card" key={title}>
+          <h3 className="tc-h">{title}</h3>
+          {rows.map((c) => (
+            <div className="champ" key={c.name}>
+              <img src={iconUrl(ver, c.name)} alt="" loading="lazy" onError={hide} />
+              <span className="n">{c.name}</span>
+              <span className="dim">{c.games} part.</span>
+              <span className="kda">{kdaOf(c.k, c.d, c.a)}</span>
+              <Wr wins={c.wins} games={c.games} />
+            </div>
+          ))}
+        </article>
+      ))}
+    </div>
+  );
 }

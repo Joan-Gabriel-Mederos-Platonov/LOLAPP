@@ -56,6 +56,7 @@ async function compute(req) {
     try { rows = await loadRows(`${BASE},position`); } catch { rows = await loadRows(BASE); } // sin mejoras-3.sql aún no existe "position"
   }
 
+  const teamC = {};
   const byPuuid = {};
   for (const p of players.filter((p) => p.puuid)) byPuuid[p.puuid] = { id: p.id, name: `${p.game_name}#${p.tag_line}`, ranks: p.ranks || [], mastery: p.mastery || [], parent: p.parent_id || null, _g: [], roles: {}, hg: new Array(168).fill(0), hw: new Array(168).fill(0), modes: {}, champs: {}, champsQ: {}, games: 0, wins: 0, k: 0, d: 0, a: 0 };
 
@@ -63,6 +64,7 @@ async function compute(req) {
     const p = byPuuid[r.puuid];
     if (!p) continue;
     p.games++; if (r.win) p.wins++;
+    { const tc = ((teamC[r.queue_id] ||= {})[r.champion] ||= { games: 0, wins: 0, k: 0, d: 0, a: 0 }); tc.games++; if (r.win) tc.wins++; tc.k += r.kills || 0; tc.d += r.deaths || 0; tc.a += r.assists || 0; }
     p._g.push({ t: Number(r.game_start), w: !!r.win, c: r.champion, k: r.kills || 0, d: r.deaths || 0, a: r.assists || 0, q: r.queue_id });
     if (r.position) p.roles[r.position] = (p.roles[r.position] || 0) + 1;
     const hk = hourSlot(Number(r.game_start)); p.hg[hk]++; if (r.win) p.hw[hk]++;
@@ -105,7 +107,8 @@ async function compute(req) {
     for (const x of g) { if (x.w === curType) cur++; else break; }
     let best = 0, run = 0;
     for (const x of [...g].reverse()) { if (x.w) { run++; if (run > best) best = run; } else run = 0; }
-    return { recent, streak: g.length ? { win: curType, n: cur } : null, bestStreak: best };
+    const wk = g.filter((x) => x.t >= Date.now() - 7 * 86400000);
+    return { recent, streak: g.length ? { win: curType, n: cur } : null, bestStreak: best, week: { games: wk.length, wins: wk.filter((x) => x.w).length } };
   };
   const built = Object.values(byPuuid).map((p) => {
     const { _g, ...rest } = p;
@@ -141,6 +144,7 @@ async function compute(req) {
       seasons = Object.values(by).sort((a, b) => b.saved_at - a.saved_at);
     }
   }
+  const teamChamps = Object.fromEntries(Object.entries(teamC).map(([q, m]) => [q, Object.entries(m).map(([name, v]) => ({ name, ...v })).filter((c) => c.games >= 3).sort((a, b) => b.games - a.games).slice(0, 80)]));
   const withLp = (p) => ({ ...p, lp: lp[p.id] || { 420: [], 440: [] } });
   const out2 = out.map((p) => ({ ...withLp(p), alt: p.alt ? withLp(p.alt) : null }));
   const { count: pending } = await sb.from('match_queue').select('*', { count: 'exact', head: true });
@@ -148,5 +152,5 @@ async function compute(req) {
 
   const { data: lr } = await sb.from('meta').select('value').eq('key', 'last_refresh').maybeSingle();
   const lastRefresh = lr ? Number(lr.value) : null;
-  return NextResponse.json({ groups, group, players: out2, duos, seasons, pending: pending || 0, unresolved, seasonStart: seasonStartMs, lastRefresh });
+  return NextResponse.json({ groups, group, players: out2, duos, seasons, teamChamps, pending: pending || 0, unresolved, seasonStart: seasonStartMs, lastRefresh });
 }
