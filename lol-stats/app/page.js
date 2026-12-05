@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { queueName, eloValue, TIER_ES, ALLOWED_QUEUES } from '@/lib/queues';
 
 const TIER_COLOR = {
@@ -45,6 +45,28 @@ function ago(ms) {
 const kdaOf = (k, d, a) => ((k + a) / Math.max(d, 1)).toFixed(2);
 const short = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n));
 
+function CountUp({ to }) {
+  const ref = useRef(null);
+  const [v, setV] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { setV(to); return; }
+    const io = new IntersectionObserver(([e]) => {
+      if (!e.isIntersecting) return;
+      io.disconnect();
+      const t0 = performance.now();
+      const step = (t) => { const k = Math.min(1, (t - t0) / 1400); setV(Math.round(to * (1 - Math.pow(1 - k, 3)))); if (k < 1) requestAnimationFrame(step); };
+      requestAnimationFrame(step);
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [to]);
+  return <span ref={ref}>{v.toLocaleString('es-ES')}</span>;
+}
+
+const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['duos', 'Duos'], ['kbt', 'KBT']];
+
 function Wr({ wins, games }) {
   const v = pct(wins, games);
   return <span className="wr"><i><b style={{ width: `${v}%` }} /></i><span>{v}%</span></span>;
@@ -63,6 +85,9 @@ export default function Home() {
   const [ver, setVer] = useState('14.24.1');
   const [champById, setChampById] = useState({});
   const [now, setNow] = useState(Date.now());
+  const [mode, setMode] = useState(420);
+  const [active, setActive] = useState('');
+  const [scrolled, setScrolled] = useState(false);
   const [duoQ, setDuoQ] = useState('all');
   const [duoSort, setDuoSort] = useState('games');
   const [busy, setBusy] = useState(false);
@@ -124,6 +149,19 @@ export default function Home() {
   }
 
   useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 40);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+  useEffect(() => {
+    if (!data) return;
+    const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) setActive(e.target.id); }), { rootMargin: '-35% 0px -60% 0px' });
+    SECTIONS.forEach(([id]) => { const el = document.getElementById(id); if (el) io.observe(el); });
+    return () => io.disconnect();
+  }, [data]);
+
+  useEffect(() => {
     if (!data || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: 0.08 });
     document.querySelectorAll('.sec,.card,.wrap,.mastery,.duo-top,.rec,.about').forEach((el) => {
@@ -146,8 +184,11 @@ export default function Home() {
     return p.modes[q];
   };
   const totalOf = (p) => ALLOWED_QUEUES.reduce((a, q) => { const m = stat(p, q); if (m) { a.games += m.games; a.wins += m.wins; } return a; }, { games: 0, wins: 0 });
-  const ranking = [...players].sort((a, b) => eloValue(solo(b)) - eloValue(solo(a)));
-  const top = ranking.slice(0, 3);
+  const modeEntry = (p) => (mode === 420 ? solo(p) : flex(p));
+  const modeName = queueName(mode);
+  const champsOf = (p) => p.champsQ?.[mode] || [];
+  const ranking = [...players].sort((a, b) => eloValue(modeEntry(b)) - eloValue(modeEntry(a)));
+  const top = ranking.filter((p) => modeEntry(p)).slice(0, 3);
   const podium = top.length === 3 ? [top[1], top[0], top[2]] : top;
   const byName = Object.fromEntries(players.map((p) => [p.name, p]));
   const queuesInUse = ALLOWED_QUEUES.filter((q) => players.some((p) => stat(p, q)));
@@ -161,16 +202,30 @@ export default function Home() {
   const champOf = (n) => byName[n]?.champs?.[0]?.name;
   const colorOf = (n) => { const e = byName[n] && solo(byName[n]); return e ? TIER_COLOR[e.tier] : undefined; };
 
+  const founder = players.find((p) => /nikpau16/i.test(p.name));
+  const totalRanked = players.reduce((a, p) => a + (stat(p, 420)?.games || 0) + (stat(p, 440)?.games || 0), 0);
+  const bestSolo = [...players].filter((p) => solo(p)).sort((a, b) => eloValue(solo(b)) - eloValue(solo(a)))[0];
+
   return (
-    <main>
+    <>
+      <nav className={`nav ${scrolled ? 'solid' : ''}`} aria-label="Secciones">
+        <a className="brand" href="#top">KBT</a>
+        <div className="links">
+          {SECTIONS.map(([id, label]) => <a key={id} href={`#${id}`} className={active === id ? 'cur' : ''}>{label}</a>)}
+        </div>
+        <div className="seg" role="group" aria-label="Modo de clasificación">
+          <button className={mode === 420 ? 'on' : ''} onClick={() => setMode(420)}>Solo/Dúo</button>
+          <button className={mode === 440 ? 'on' : ''} onClick={() => setMode(440)}>Flex</button>
+        </div>
+        <button className="cta" onClick={refresh} disabled={busy}>{busy ? 'Actualizando…' : 'Actualizar'}</button>
+      </nav>
+    <main id="top">
       <header className="top">
         <div>
           <h1 className="mark">KBT</h1>
           <p className="tagline">Estadísticas de League of Legends · Season desde el {new Date(data.seasonStart).toLocaleDateString('es-ES')} · EUW</p>
           {data.lastRefresh && <p className="fresh"><span className="dot" />Datos actualizados {ago(now - data.lastRefresh)}</p>}
         </div>
-        <span className="spacer" />
-        <button className="cta" onClick={refresh} disabled={busy}>{busy ? 'Actualizando…' : 'Actualizar datos'}</button>
       </header>
 
       {data.groups.length > 1 && (
@@ -184,12 +239,16 @@ export default function Home() {
       {data.pending > 0 && !busy && <div className="notice">Quedan {data.pending} partidas por descargar. Pulsa «Actualizar datos» para continuar.</div>}
       {data.unresolved?.length > 0 && <div className="notice">Cuentas sin vincular: {data.unresolved.join(', ')}. Revisa que el Riot ID esté bien escrito.</div>}
 
+      <span id="ranking" className="anchor" />
+      <p className="podium-cap">Podio · {modeName}</p>
+      {podium.length === 0 && <div className="notice">Nadie del grupo tiene rango en {modeName} todavía.</div>}
       {podium.length > 0 && (
         <section className={`podium ${podium.length < 3 ? 'few' : ''}`} aria-label="Podio de la clasificación Solo/Dúo">
           {podium.map((p) => {
             const place = ranking.indexOf(p) + 1;
-            const e = solo(p);
-            const c = p.champs[0]?.name;
+            const e = modeEntry(p);
+            const ms = stat(p, mode) || { games: 0, wins: 0 };
+            const c = (champsOf(p)[0] || p.champs[0])?.name;
             return (
               <article key={p.id} className={`pod ${place === 1 ? 'first' : ''}`} style={{ '--d': `${place === 1 ? 0.25 : place === 2 ? 0 : 0.12}s` }}>
                 {c && <img className="art" src={`https://ddragon.leagueoflegends.com/cdn/img/champion/loading/${c}_0.jpg`} alt="" onError={hide} />}
@@ -200,9 +259,9 @@ export default function Home() {
                 <div className="meta">{c ? `Más jugado: ${c}` : 'Sin partidas esta season'}</div>
                 {e && <span className="lp"><b style={{ width: `${APEX.includes(e.tier) ? 100 : e.leaguePoints}%` }} /></span>}
                 <div className="sub">
-                  <span><b>{totalOf(p).games}</b> <span className="dim">partidas</span></span>
-                  <span><b>{pct(totalOf(p).wins, totalOf(p).games)}%</b> <span className="dim">winrate</span></span>
-                  {e && <span><b>{e.wins}V {e.losses}D</b> <span className="dim">ranked</span></span>}
+                  <span><b>{ms.games}</b> <span className="dim">partidas {modeName}</span></span>
+                  <span><b>{pct(ms.wins, ms.games)}%</b> <span className="dim">winrate</span></span>
+                  <span><b>{ms.wins}V {ms.games - ms.wins}D</b></span>
                 </div>
               </article>
             );
@@ -212,7 +271,7 @@ export default function Home() {
 
       <h2 className="sec">Clasificación</h2>
       <div className="wrap"><table>
-        <thead><tr><th></th><th>Jugador</th><th>Solo/Dúo</th><th>Flex</th><th className="num">Partidas</th><th className="num">Winrate season</th></tr></thead>
+        <thead><tr><th></th><th>Jugador</th><th>Solo/Dúo</th><th>Flex</th><th className="num">Partidas {modeName}</th><th className="num">Winrate {modeName}</th></tr></thead>
         <tbody>
           {ranking.map((p, i) => {
             const s = solo(p), f = flex(p);
@@ -225,8 +284,8 @@ export default function Home() {
                     {e ? <span className="eloc"><Emblem e={e} size={34} /><span className="t">{tierName(e)}<small>{e.leaguePoints} LP · {e.wins}V {e.losses}D</small></span></span> : <span className="dim">Sin clasificar</span>}
                   </td>
                 ))}
-                <td className="num">{totalOf(p).games}</td>
-                <td className="num"><Wr wins={totalOf(p).wins} games={totalOf(p).games} /></td>
+                <td className="num">{(stat(p, mode) || { games: 0 }).games}</td>
+                <td className="num"><Wr wins={(stat(p, mode) || { wins: 0 }).wins} games={(stat(p, mode) || { games: 0 }).games} /></td>
               </tr>
             );
           })}
@@ -234,7 +293,7 @@ export default function Home() {
         </tbody>
       </table></div>
 
-      <h2 className="sec">Winrate por modo</h2>
+      <h2 className="sec" id="winrates">Winrate por modo</h2>
       <div className="wrap"><table>
         <thead><tr><th>Jugador</th>{queuesInUse.map((q) => <th key={q} className="num">{queueName(Number(q))}</th>)}</tr></thead>
         <tbody>
@@ -252,7 +311,7 @@ export default function Home() {
 
       <p className="hint" style={{ marginTop: 10 }}>Recuento oficial de Riot (el mismo que muestran op.gg y Porofessor).</p>
 
-      <h2 className="sec">Maestrías</h2>
+      <h2 className="sec" id="maestrias">Maestrías</h2>
       <div className="cards">
         {players.map((p) => (
           <article className="card mastery" key={p.id}>
@@ -275,17 +334,17 @@ export default function Home() {
         ))}
       </div>
 
-      <h2 className="sec">Campeones más usados</h2>
+      <h2 className="sec" id="campeones">Campeones más usados · {modeName}</h2>
       <p className="hint">Calculado con las partidas que Riot permite descargar; puede que no estén todas.</p>
       <div className="cards">
         {players.map((p) => (
           <article className="card" key={p.id}>
             <div className="banner">
-              {p.champs[0] && <img src={`https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${p.champs[0].name}_0.jpg`} alt="" loading="lazy" onError={hide} />}
+              {champsOf(p)[0] && <img src={`https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${champsOf(p)[0].name}_0.jpg`} alt="" loading="lazy" onError={hide} />}
               <h3 title={p.name}>{nick(p.name)}</h3>
             </div>
-            {p.champs.length === 0 && <div className="empty">Sin partidas todavía</div>}
-            {p.champs.map((c) => (
+            {champsOf(p).length === 0 && <div className="empty">Sin partidas descargadas en {modeName}</div>}
+            {champsOf(p).map((c) => (
               <div className="champ" key={c.name}>
                 <img src={iconUrl(ver, c.name)} alt="" loading="lazy" onError={hide} />
                 <span className="n">{c.name}</span>
@@ -298,7 +357,7 @@ export default function Home() {
         ))}
       </div>
 
-      <h2 className="sec">Ranking de duos</h2>
+      <h2 className="sec" id="duos">Ranking de duos</h2>
       <p className="hint">Calculado con las partidas que Riot permite descargar; puede que no estén todas.</p>
       <div className="row" style={{ marginBottom: 16 }}>
         <select value={duoQ} onChange={(e) => setDuoQ(e.target.value)} aria-label="Modo de juego">
@@ -340,10 +399,31 @@ export default function Home() {
         </>
       ) : <div className="wrap"><div className="empty">Aún no hay duos con partidas suficientes.</div></div>}
 
-      <h2 className="sec">Sobre KBT</h2>
-      <section className="about">
-        <p>KBT es un equipo fundado por <b>Nikpau16</b> a partir de la unión de dos antiguos equipos que jugaban a League of Legends de forma amateur en <b>Las Palmas de Gran Canaria</b>.</p>
-        <p className="dim">Esta web recoge las estadísticas del grupo en EUW: elo y recuento oficial de Solo/Dúo y Flex, maestrías, campeones más usados con su KDA y los duos que más juegan juntos. Se actualiza sola varias veces al día.</p>
+      <h2 className="sec" id="kbt">La historia de KBT</h2>
+      <section className="story">
+        <div className="story-hero">
+          <span className="kicker">Las Palmas de Gran Canaria</span>
+          <h3>Dos equipos. Una sola bandera.</h3>
+          <p className="lead">KBT es un equipo fundado por <b>Nikpau16</b> con la unión de dos antiguos equipos que jugaban a League of Legends de manera amateur en Las Palmas de Gran Canaria.</p>
+        </div>
+        <div className="timeline">
+          <div className="tl"><b>01</b><h4>Los orígenes</h4><p>Dos equipos amateur de la misma ciudad, con las mismas ganas de jugar, mejorar y pasarlo bien en la Grieta del Invocador. Cada uno con su historia, sus rachas y sus partidas inolvidables.</p></div>
+          <div className="tl"><b>02</b><h4>La unión</h4><p>Con Nikpau16 al frente, los dos grupos decidieron dejar de ir cada uno por su lado y juntar lo mejor de ambos. De esa fusión nació KBT.</p></div>
+          <div className="tl"><b>03</b><h4>Hoy</h4><p>Un equipo de amigos que sube de rango juntos, comparte duos y no se pierde una noche de clasificatoria. Aquí queda todo registrado: elos, maestrías, campeones y las mejores parejas.</p></div>
+        </div>
+        <div className="founder">
+          {founder && <Avatar champ={(founder.champs[0] || {}).name} ver={ver} size={64} color="var(--gold)" />}
+          <div>
+            <span className="badge">Fundador</span>
+            <h3>Nikpau16</h3>
+            <p className="dim">Fundó KBT y reunió a dos equipos de Las Palmas de Gran Canaria bajo un mismo nombre.</p>
+          </div>
+        </div>
+        <div className="kpis">
+          <div><b><CountUp to={players.length} /></b><span>Miembros</span></div>
+          <div><b><CountUp to={totalRanked} /></b><span>Partidas clasificatorias</span></div>
+          <div><b>{bestSolo ? tierName(solo(bestSolo)) : '—'}</b><span>Mejor rango del equipo{bestSolo ? ` · ${nick(bestSolo.name)}` : ''}</span></div>
+        </div>
       </section>
 
       <p className="foot">
@@ -360,6 +440,7 @@ export default function Home() {
         </div>
       )}
     </main>
+    </>
   );
 }
 

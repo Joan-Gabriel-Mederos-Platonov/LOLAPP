@@ -14,6 +14,8 @@ export async function GET(req) {
   }
 }
 
+const top5 = (m) => Object.entries(m).map(([name, v]) => ({ name, ...v })).sort((a, b) => b.games - a.games).slice(0, 5);
+
 async function compute(req) {
   const sb = db();
   const gid = Number(new URL(req.url).searchParams.get('group')) || null;
@@ -35,7 +37,7 @@ async function compute(req) {
     : [];
 
   const byPuuid = {};
-  for (const p of players.filter((p) => p.puuid)) byPuuid[p.puuid] = { id: p.id, name: `${p.game_name}#${p.tag_line}`, ranks: p.ranks || [], mastery: p.mastery || [], modes: {}, champs: {}, games: 0, wins: 0, k: 0, d: 0, a: 0 };
+  for (const p of players.filter((p) => p.puuid)) byPuuid[p.puuid] = { id: p.id, name: `${p.game_name}#${p.tag_line}`, ranks: p.ranks || [], mastery: p.mastery || [], modes: {}, champs: {}, champsQ: {}, games: 0, wins: 0, k: 0, d: 0, a: 0 };
 
   for (const r of rows) {
     const p = byPuuid[r.puuid];
@@ -46,6 +48,8 @@ async function compute(req) {
     m.games++; if (r.win) m.wins++;
     const c = (p.champs[r.champion] ||= { games: 0, wins: 0, k: 0, d: 0, a: 0 });
     c.k += r.kills || 0; c.d += r.deaths || 0; c.a += r.assists || 0;
+    const cq = ((p.champsQ[r.queue_id] ||= {})[r.champion] ||= { games: 0, wins: 0, k: 0, d: 0, a: 0 });
+    cq.games++; if (r.win) cq.wins++; cq.k += r.kills || 0; cq.d += r.deaths || 0; cq.a += r.assists || 0;
     c.games++; if (r.win) c.wins++;
   }
 
@@ -73,7 +77,8 @@ async function compute(req) {
 
   const out = Object.values(byPuuid).map((p) => ({
     ...p,
-    champs: Object.entries(p.champs).map(([name, v]) => ({ name, ...v })).sort((a, b) => b.games - a.games).slice(0, 5),
+    champs: top5(p.champs),
+    champsQ: Object.fromEntries(Object.entries(p.champsQ).map(([q, m]) => [q, top5(m)])),
   }));
   const { count: pending } = await sb.from('match_queue').select('*', { count: 'exact', head: true });
   const unresolved = players.filter((p) => !p.puuid).map((p) => `${p.game_name}#${p.tag_line}`);
