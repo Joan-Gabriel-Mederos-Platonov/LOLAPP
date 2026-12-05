@@ -24,7 +24,7 @@ export async function GET(req) {
   const rows = puuids.length
     ? await fetchAll(() => sb.from('participants').select('match_id,puuid,team_id,win,champion,queue_id,game_start').in('puuid', puuids).gte('game_start', seasonStartMs))
     : [];
-
+  
   const byPuuid = {};
   for (const p of players.filter((p) => p.puuid)) byPuuid[p.puuid] = { id: p.id, name: `${p.game_name}#${p.tag_line}`, ranks: p.ranks || [], modes: {}, champs: {}, games: 0, wins: 0 };
 
