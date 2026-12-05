@@ -5,7 +5,7 @@ import { TIER_COLOR, APEX, nick, pct, entry, tierName, iconUrl, hide, Emblem, Av
 import { Distance, WeekRecap, TeamChamps, FormDots, LiveBadge, LiveBanner, Awards, LpChart, Hours, RolesGrid, Partners, Compare, Seasons, Profile, shareImage } from './extras';
 
 const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['ranked5s', 'Ranked 5s'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['roles', 'Roles'], ['duos', 'Duos'], ['premios', 'Premios'], ['evolucion', 'Evolución'], ['horarios', 'Horarios'], ['comparador', 'Comparar'], ['temporadas', 'Temporadas'], ['kbt', 'KBT']];
-const MORE_IDS = ['roles', 'horarios', 'temporadas', 'ranked5s']; // en escritorio van dentro de «Más»
+const MORE_IDS = ['roles', 'horarios', 'temporadas', 'kbt']; // en escritorio van dentro de «Más»
 const TV_IDS = ['top', 'semana', 'ranking', 'winrates', 'ranked5s', 'maestrias', 'campeones', 'roles', 'duos', 'premios', 'evolucion', 'horarios', 'comparador', 'kbt'];
 
 export default function Home() {
