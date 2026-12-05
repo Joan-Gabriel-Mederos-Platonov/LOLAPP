@@ -163,6 +163,48 @@ export default function Home() {
   }, [data]);
 
   useEffect(() => {
+    // Efectos ligeros: barra de progreso, foco de luz y tilt siguiendo el cursor (solo ratón)
+    const root = document.documentElement;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const fine = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+    let raf = 0;
+    const onScroll = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        const h = root.scrollHeight - window.innerHeight;
+        root.style.setProperty('--sp', h > 0 ? String(window.scrollY / h) : '0');
+      });
+    };
+    let cur = null;
+    const SEL = '.card,.pod,.mtile,.duo-top,.tl,.founder,.kpis > div';
+    const clear = () => { if (cur) { cur.style.removeProperty('--rx'); cur.style.removeProperty('--ry'); } };
+    const onMove = (ev) => {
+      const el = ev.target.closest && ev.target.closest(SEL);
+      if (cur && cur !== el) clear();
+      cur = el;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const x = (ev.clientX - r.left) / r.width, y = (ev.clientY - r.top) / r.height;
+      el.style.setProperty('--mx', `${(x * 100).toFixed(1)}%`);
+      el.style.setProperty('--my', `${(y * 100).toFixed(1)}%`);
+      if (!reduce && el.matches('.pod,.card,.duo-top')) {
+        el.style.setProperty('--rx', `${((0.5 - y) * 5).toFixed(2)}deg`);
+        el.style.setProperty('--ry', `${((x - 0.5) * 6).toFixed(2)}deg`);
+      }
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    if (fine) { document.addEventListener('pointermove', onMove, { passive: true }); document.addEventListener('pointerleave', clear); }
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerleave', clear);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!data || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: 0.08 });
     document.querySelectorAll('.sec,.card,.wrap,.mastery,.duo-top,.rec,.about,.story').forEach((el) => {
@@ -228,7 +270,9 @@ export default function Home() {
 
   return (
     <>
+      <div className="aurora" aria-hidden="true" />
       <nav className={`nav ${scrolled ? 'solid' : ''}`} aria-label="Secciones">
+        <i className="progress" aria-hidden="true" />
         <a className="brand" href="#top">KBT</a>
         <div className="links">
           {SECTIONS.map(([id, label]) => <a key={id} href={`#${id}`} className={active === id ? 'cur' : ''}>{label}</a>)}
