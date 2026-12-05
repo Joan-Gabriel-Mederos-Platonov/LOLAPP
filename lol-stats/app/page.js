@@ -451,12 +451,10 @@ export default function Home() {
         </tbody>
       </table></div>
 
-      <p className="hint" style={{ marginTop: 10 }}>Recuento oficial de Riot (el mismo que muestran op.gg y Porofessor).</p>
 
       {r5List.length > 0 && (
         <>
           <h2 className="sec" id="ranked5s">Ranked 5s</h2>
-          <p className="hint">Cola experimental de equipos de cinco premade, solo en fin de semana. Tiene su propia clasificación, aparte de Solo/Dúo y Flex.</p>
           <div className="wrap"><table className="rank">
             <thead><tr><th></th><th>Jugador</th><th>Ranked 5s</th><th>Distancia</th><th className="num">Partidas</th><th className="num">Winrate</th></tr></thead>
             <tbody>
@@ -508,7 +506,6 @@ export default function Home() {
       </div>
 
       <h2 className="sec" id="campeones">Campeones más usados · {modeName}</h2>
-      <p className="hint">Cada fila: partidas · KDA · winrate. Calculado con las partidas que Riot permite descargar; puede que no estén todas.</p>
       <div className="cards">
         {players.map((main) => { const p = pick('campeones', main); return (
           <article className="card" key={main.id}>
@@ -535,11 +532,9 @@ export default function Home() {
       <TeamChamps list={data.teamChamps?.[mode]} ver={ver} modeName={modeName} />
 
       <h2 className="sec" id="roles">Roles favoritos</h2>
-      <p className="hint">Posición en la que juega cada uno (suma principal y secundaria). Se rellena con las partidas descargadas a partir de ahora.</p>
       <RolesGrid players={players} ver={ver} />
 
       <h2 className="sec" id="duos">Ranking de duos</h2>
-      <p className="hint">Calculado con las partidas que Riot permite descargar; puede que no estén todas.</p>
       <div className="row" style={{ marginBottom: 16 }}>
         <select value={duoQ} onChange={(e) => setDuoQ(e.target.value)} aria-label="Modo de juego">
           <option value="all">Todos los modos</option>
@@ -587,11 +582,9 @@ export default function Home() {
       <Awards players={players} totalOf={totalOf} champById={champById} ver={ver} />
 
       <h2 className="sec" id="evolucion">Evolución de LP · {modeName}</h2>
-      <p className="hint">Se guarda una foto del elo cada vez que cambia (cada 30 min con el cron). Pulsa un nombre para ocultarlo o mostrarlo.</p>
       <LpChart players={players} mode={mode} />
 
       <h2 className="sec" id="horarios">¿Cuándo juega KBT?</h2>
-      <p className="hint">Partidas clasificatorias por día y hora (hora de Canarias). Cuanto más brillante, más partidas.</p>
       <Hours players={players} />
 
       <h2 className="sec" id="comparador">Comparador 1 vs 1</h2>
