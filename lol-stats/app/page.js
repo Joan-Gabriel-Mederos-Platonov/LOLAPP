@@ -5,6 +5,7 @@ import { TIER_COLOR, APEX, nick, pct, entry, tierName, iconUrl, hide, Emblem, Av
 import { Distance, WeekRecap, TeamChamps, FormDots, LiveBadge, LiveBanner, Awards, LpChart, Hours, RolesGrid, Partners, Compare, Seasons, Profile, shareImage } from './extras';
 
 const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['roles', 'Roles'], ['duos', 'Duos'], ['premios', 'Premios'], ['evolucion', 'Evolución'], ['horarios', 'Horarios'], ['comparador', 'Comparar'], ['temporadas', 'Temporadas'], ['kbt', 'KBT']];
+const MORE_IDS = ['roles', 'horarios', 'temporadas']; // en escritorio van dentro de «Más»
 const TV_IDS = ['top', 'semana', 'ranking', 'winrates', 'maestrias', 'campeones', 'roles', 'duos', 'premios', 'evolucion', 'horarios', 'comparador', 'kbt'];
 
 export default function Home() {
@@ -29,6 +30,7 @@ export default function Home() {
   const [theme, setTheme] = useState('dark');
   const [themeReady, setThemeReady] = useState(false);
   const [tv, setTv] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [sort, setSort] = useState(null); // { k, dir } de la tabla de clasificación
 
   const load = useCallback(async (g) => {
@@ -91,7 +93,11 @@ export default function Home() {
   }, []);
   useEffect(() => {
     const a = document.querySelector('.nav .links a.cur');
-    if (a && a.parentElement) a.parentElement.scrollTo({ left: a.offsetLeft - a.parentElement.clientWidth / 2 + a.clientWidth / 2, behavior: 'smooth' });
+    const c = a && a.parentElement;
+    if (!c) return;
+    const l = a.offsetLeft, r = l + a.offsetWidth, pad = 28;
+    if (l < c.scrollLeft + pad) c.scrollTo({ left: Math.max(0, l - pad), behavior: 'smooth' });
+    else if (r > c.scrollLeft + c.clientWidth - pad) c.scrollTo({ left: r - c.clientWidth + pad, behavior: 'smooth' });
   }, [active]);
 
   useEffect(() => {
@@ -129,6 +135,13 @@ export default function Home() {
     const t = setInterval(go, 180000);
     return () => { stop = true; clearInterval(t); };
   }, []);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const close = (e) => { if (e.type === 'keydown' ? e.key === 'Escape' : !e.target.closest?.('.more')) setMoreOpen(false); };
+    document.addEventListener('click', close); document.addEventListener('keydown', close);
+    return () => { document.removeEventListener('click', close); document.removeEventListener('keydown', close); };
+  }, [moreOpen]);
 
   // Tema claro / oscuro (se recuerda en el navegador)
   useEffect(() => { try { const t = localStorage.getItem('kbt-theme'); if (t === 'light' || t === 'dark') setTheme(t); } catch {} setThemeReady(true); }, []);
@@ -254,7 +267,15 @@ export default function Home() {
         <i className="progress" aria-hidden="true" />
         <a className="brand" href="#top">KBT</a>
         <div className="links">
-          {SECTIONS.filter(([id]) => id !== 'temporadas' || data.seasons?.length).map(([id, label]) => <a key={id} href={`#${id}`} className={active === id ? 'cur' : ''}>{label}</a>)}
+          {SECTIONS.filter(([id]) => id !== 'temporadas' || data.seasons?.length).map(([id, label]) => <a key={id} href={`#${id}`} className={`${active === id ? 'cur' : ''} ${MORE_IDS.includes(id) ? 'extra' : ''}`}>{label}</a>)}
+        </div>
+        <div className="more">
+          <button className={`morebtn ${MORE_IDS.includes(active) ? 'cur' : ''}`} onClick={() => setMoreOpen(!moreOpen)} aria-expanded={moreOpen} aria-haspopup="true">Más <i>▾</i></button>
+          {moreOpen && (
+            <div className="moremenu" role="menu">
+              {SECTIONS.filter(([id]) => MORE_IDS.includes(id) && (id !== 'temporadas' || data.seasons?.length)).map(([id, label]) => <a key={id} href={`#${id}`} role="menuitem" className={active === id ? 'cur' : ''} onClick={() => setMoreOpen(false)}>{label}</a>)}
+            </div>
+          )}
         </div>
         <div className="seg" role="group" aria-label="Modo de clasificación">
           <button className={mode === 420 ? 'on' : ''} onClick={() => setMode(420)}>Solo/Dúo</button>
@@ -262,9 +283,9 @@ export default function Home() {
         </div>
         <div className="tools">
           <button className="ico-btn" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} title={theme === 'dark' ? 'Modo claro' : 'Modo oscuro'} aria-label="Cambiar tema">{theme === 'dark' ? '☀' : '☾'}</button>
-          <button className={`ico-btn ${tv ? 'on' : ''}`} onClick={toggleTv} title="Modo TV: pantalla completa que recorre las secciones" aria-label="Modo TV">▣</button>
+          <button className={`ico-btn tvbtn ${tv ? 'on' : ''}`} onClick={toggleTv} title="Modo TV: pantalla completa que recorre las secciones" aria-label="Modo TV">▣</button>
         </div>
-        <button className="cta" onClick={refresh} disabled={busy}>{busy ? 'Actualizando…' : 'Actualizar'}</button>
+        <button className={`cta ${busy ? 'busy' : ''}`} onClick={refresh} disabled={busy} aria-label={busy ? 'Actualizando datos' : 'Actualizar datos'}><span className="lbl">{busy ? 'Actualizando…' : 'Actualizar'}</span><span className="ric" aria-hidden="true">⟳</span></button>
       </nav>
     <main id="top">
       <header className="top">
@@ -335,17 +356,17 @@ export default function Home() {
             return (
               <tr key={main.id}>
                 <td className="pos">{sort ? i + 1 : eloPos + 1}</td>
-                <td><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={s && TIER_COLOR[s.tier]} /><button className="plink" title={`Ver ficha de ${nick(main.name)}`} onClick={() => setProfile(main.id)}>{nick(p.name)}{acc(p, main)}</button>{altSwitch('ranking', main)}</span>{liveOf(main) && <div className="rank-live"><LiveBadge info={liveOf(main)} champById={champById} /></div>}</td>
+                <td className="c-who"><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={s && TIER_COLOR[s.tier]} /><button className="plink" title={`Ver ficha de ${nick(main.name)}`} onClick={() => setProfile(main.id)}>{nick(p.name)}{acc(p, main)}</button>{altSwitch('ranking', main)}</span>{liveOf(main) && <div className="rank-live"><LiveBadge info={liveOf(main)} champById={champById} /></div>}</td>
                 {[s, f].map((e, k) => (
-                  <td key={k}>
+                  <td key={k} className={k === 0 ? 'c-solo' : 'c-flex'} data-l={k === 0 ? 'Solo/Dúo' : 'Flex'}>
                     {e ? <span className="eloc"><Emblem e={e} size={34} /><span className="t">{tierName(e)}<small>{e.leaguePoints} LP · {e.wins}V {e.losses}D</small></span></span> : <span className="dim">Sin clasificar</span>}
                   </td>
                 ))}
-                <td><Distance e={modeEntry(p)} above={aboveM ? modeEntry(aboveM) : null} aboveName={aboveM ? nick(aboveM.name) : ''} /></td>
-                <td><FormDots p={p} /></td>
-                <td className="num">{(stat(p, mode) || { games: 0 }).games}</td>
-                <td className="num"><Wr wins={(stat(p, mode) || { wins: 0 }).wins} games={(stat(p, mode) || { games: 0 }).games} /></td>
-                <td className="num kdacell">{p.games ? kdaOf(p.k, p.d, p.a) : <span className="dim">–</span>}</td>
+                <td className="c-dist"><Distance e={modeEntry(p)} above={aboveM ? modeEntry(aboveM) : null} aboveName={aboveM ? nick(aboveM.name) : ''} /></td>
+                <td className="c-form"><FormDots p={p} /></td>
+                <td className="num c-g" data-l="Partidas">{(stat(p, mode) || { games: 0 }).games}</td>
+                <td className="num c-wr" data-l="Winrate"><Wr wins={(stat(p, mode) || { wins: 0 }).wins} games={(stat(p, mode) || { games: 0 }).games} /></td>
+                <td className="num kdacell c-kda" data-l="KDA">{p.games ? kdaOf(p.k, p.d, p.a) : <span className="dim">–</span>}</td>
               </tr>
             );
           })}
