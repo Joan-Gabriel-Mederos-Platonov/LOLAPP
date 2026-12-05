@@ -288,6 +288,34 @@ export default function Home() {
         {Array.from({ length: 16 }, (_, i) => <b key={i} className={`pt p${i % 4}`} style={{ left: `${(i * 37 + 8) % 100}%`, animationDelay: `${-(i * 2.7) % 22}s`, animationDuration: `${18 + (i % 5) * 4}s` }} />)}
         {[0, 1, 2].map((i) => <u key={i} className={`rune r${i}`} />)}
       </div>
+      <style>{`
+.rails{position:fixed;inset:0;pointer-events:none;z-index:0}
+.rail{position:absolute;top:0;bottom:0;width:1px;--rx:650px;
+  background:linear-gradient(to bottom,transparent,rgba(200,170,110,.34) 14%,rgba(200,170,110,.34) 86%,transparent)}
+.rail.l{left:calc(50% - var(--rx))}
+.rail.r{left:calc(50% + var(--rx))}
+/* rombos repartidos a lo largo de la línea */
+.rail::before{content:"";position:absolute;top:0;bottom:0;left:-6px;width:13px;
+  background:var(--gold,#c8aa6e);opacity:.6;
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='260'%3E%3Cpath d='M6.5 124.5l5 5-5 5-5-5z'/%3E%3C/svg%3E") repeat-y center top/13px 260px,linear-gradient(to bottom,transparent,#000 14%,#000 86%,transparent);
+  -webkit-mask-composite:source-in;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='260'%3E%3Cpath d='M6.5 124.5l5 5-5 5-5-5z'/%3E%3C/svg%3E") repeat-y center top/13px 260px,linear-gradient(to bottom,transparent,#000 14%,#000 86%,transparent);
+  mask-composite:intersect}
+/* segunda línea fina, hacia dentro, a modo de marco doble */
+.rail::after{content:"";position:absolute;top:9%;bottom:9%;width:1px;background:linear-gradient(to bottom,transparent,rgba(200,170,110,.16) 20%,rgba(200,170,110,.16) 80%,transparent)}
+.rail.l::after{left:11px}
+.rail.r::after{right:11px}
+/* tramo recorrido: crece con el scroll (solo transform, sin repintar) */
+.rail .fill{position:absolute;left:-1px;top:0;bottom:0;width:3px;transform-origin:top;transform:scaleY(var(--sp,0));
+  background:linear-gradient(to bottom,transparent,var(--gold,#c8aa6e));opacity:.75;will-change:transform}
+.rail .gem{position:absolute;left:-4px;top:0;width:9px;height:9px;margin-top:-5px;background:var(--gold,#c8aa6e);
+  box-shadow:0 0 10px var(--gold,#c8aa6e);transform:translateY(calc(var(--sp,0)*(100vh - 9px))) rotate(45deg);will-change:transform}
+@media (max-width:1380px){.rails{display:none}}
+`}</style>
+      <div className="rails" aria-hidden="true">
+        <div className="rail l"><i className="fill" /><b className="gem" /></div>
+        <div className="rail r"><i className="fill" /><b className="gem" /></div>
+      </div>
       <nav className={`nav ${scrolled ? 'solid' : ''}`} aria-label="Secciones">
         <i className="progress" aria-hidden="true" />
         <a className="brand" href="#top">KBT</a>
