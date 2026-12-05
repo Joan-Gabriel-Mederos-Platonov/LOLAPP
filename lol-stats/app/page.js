@@ -335,7 +335,7 @@ export default function Home() {
             return (
               <tr key={main.id}>
                 <td className="pos">{sort ? i + 1 : eloPos + 1}</td>
-                <td><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={s && TIER_COLOR[s.tier]} /><button className="plink" title={`Ver ficha de ${nick(main.name)}`} onClick={() => setProfile(main.id)}>{nick(p.name)}{acc(p, main)}</button>{altSwitch('ranking', main)}<LiveBadge info={liveOf(main)} champById={champById} /></span></td>
+                <td><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={s && TIER_COLOR[s.tier]} /><button className="plink" title={`Ver ficha de ${nick(main.name)}`} onClick={() => setProfile(main.id)}>{nick(p.name)}{acc(p, main)}</button>{altSwitch('ranking', main)}</span>{liveOf(main) && <div className="rank-live"><LiveBadge info={liveOf(main)} champById={champById} /></div>}</td>
                 {[s, f].map((e, k) => (
                   <td key={k}>
                     {e ? <span className="eloc"><Emblem e={e} size={34} /><span className="t">{tierName(e)}<small>{e.leaguePoints} LP · {e.wins}V {e.losses}D</small></span></span> : <span className="dim">Sin clasificar</span>}

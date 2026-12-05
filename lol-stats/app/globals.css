@@ -508,6 +508,10 @@ th[aria-sort="descending"] .thsort i, th[aria-sort="ascending"] .thsort i { opac
 .rank .wr i { width: 44px; }
 .rank .dist { font-size: .82rem; }
 .rank .altsw button { padding: 2px 6px; }
-.rank td .who { flex-wrap: wrap; max-width: 250px; white-space: normal; row-gap: 4px; }
-.rank .live { margin-left: 0; }
+.rank td .who { flex-wrap: nowrap; white-space: nowrap; }
 .rank .plink { white-space: nowrap; }
+.rank-live { margin: 4px 0 0 44px; }
+.rank .live { margin-left: 0; }
+.rank th, .rank td { padding: 10px 6px; }
+.rank .wr i { width: 36px; }
+.rank .eloc .t small { font-size: .76rem; }
