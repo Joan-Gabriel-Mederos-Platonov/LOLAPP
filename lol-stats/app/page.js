@@ -4,9 +4,9 @@ import { queueName, eloValue, ALLOWED_QUEUES } from '@/lib/queues';
 import { TIER_COLOR, APEX, nick, pct, entry, tierName, iconUrl, hide, Emblem, Avatar, ago, kdaOf, short, CountUp, Wr, heatStyle } from './ui';
 import { Distance, WeekRecap, TeamChamps, FormDots, LiveBadge, LiveBanner, Awards, LpChart, Hours, RolesGrid, Partners, Compare, Seasons, Profile, shareImage } from './extras';
 
-const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['roles', 'Roles'], ['duos', 'Duos'], ['premios', 'Premios'], ['evolucion', 'Evolución'], ['horarios', 'Horarios'], ['comparador', 'Comparar'], ['temporadas', 'Temporadas'], ['kbt', 'KBT']];
-const MORE_IDS = ['roles', 'horarios', 'temporadas']; // en escritorio van dentro de «Más»
-const TV_IDS = ['top', 'semana', 'ranking', 'winrates', 'maestrias', 'campeones', 'roles', 'duos', 'premios', 'evolucion', 'horarios', 'comparador', 'kbt'];
+const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['ranked5s', 'Ranked 5s'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['roles', 'Roles'], ['duos', 'Duos'], ['premios', 'Premios'], ['evolucion', 'Evolución'], ['horarios', 'Horarios'], ['comparador', 'Comparar'], ['temporadas', 'Temporadas'], ['kbt', 'KBT']];
+const MORE_IDS = ['roles', 'horarios', 'temporadas', 'ranked5s']; // en escritorio van dentro de «Más»
+const TV_IDS = ['top', 'semana', 'ranking', 'winrates', 'ranked5s', 'maestrias', 'campeones', 'roles', 'duos', 'premios', 'evolucion', 'horarios', 'comparador', 'kbt'];
 
 export default function Home() {
   const [data, setData] = useState(null);
@@ -222,6 +222,10 @@ export default function Home() {
     return p.modes[q];
   };
   const totalOf = (p) => ALLOWED_QUEUES.reduce((a, q) => { const m = stat(p, q); if (m) { a.games += m.games; a.wins += m.wins; } return a; }, { games: 0, wins: 0 });
+  // Ranked 5s: cola experimental de equipos de 5 (en Riot es RANKED_PREMADE_5x5). Tiene su propia clasificación.
+  const r5 = (p) => entry(p, 'RANKED_PREMADE_5x5');
+  const r5Best = (m) => Math.max(eloValue(r5(m)), m.alt ? eloValue(r5(m.alt)) : -1);
+  const r5List = players.filter((m) => r5(m) || (m.alt && r5(m.alt))).sort((a, b) => r5Best(b) - r5Best(a));
   const modeEntry = (p) => (mode === 420 ? solo(p) : flex(p));
   const modeName = queueName(mode);
   const champsOf = (p) => p.champsQ?.[mode] || [];
@@ -288,14 +292,14 @@ export default function Home() {
         <i className="progress" aria-hidden="true" />
         <a className="brand" href="#top">KBT</a>
         <div className="links">
-          {SECTIONS.filter(([id]) => id !== 'temporadas' || data.seasons?.length).map(([id, label]) => <a key={id} href={`#${id}`} className={`${active === id ? 'cur' : ''} ${MORE_IDS.includes(id) ? 'extra' : ''}`}>{label}</a>)}
+          {SECTIONS.filter(([id]) => (id !== 'temporadas' || data.seasons?.length) && (id !== 'ranked5s' || r5List.length)).map(([id, label]) => <a key={id} href={`#${id}`} className={`${active === id ? 'cur' : ''} ${MORE_IDS.includes(id) ? 'extra' : ''}`}>{label}</a>)}
           <a href="#admin" className="extra" onClick={(e) => { e.preventDefault(); openAdmin(); }}>Gestionar</a>
         </div>
         <div className="more">
           <button className={`morebtn ${MORE_IDS.includes(active) ? 'cur' : ''}`} onClick={() => setMoreOpen(!moreOpen)} aria-expanded={moreOpen} aria-haspopup="true">Más <i>▾</i></button>
           {moreOpen && (
             <div className="moremenu" role="menu">
-              {SECTIONS.filter(([id]) => MORE_IDS.includes(id) && (id !== 'temporadas' || data.seasons?.length)).map(([id, label]) => <a key={id} href={`#${id}`} role="menuitem" className={active === id ? 'cur' : ''} onClick={() => setMoreOpen(false)}>{label}</a>)}
+              {SECTIONS.filter(([id]) => MORE_IDS.includes(id) && (id !== 'temporadas' || data.seasons?.length) && (id !== 'ranked5s' || r5List.length)).map(([id, label]) => <a key={id} href={`#${id}`} role="menuitem" className={active === id ? 'cur' : ''} onClick={() => setMoreOpen(false)}>{label}</a>)}
               <button type="button" role="menuitem" className="instbtn admbtn" onClick={openAdmin}>{showAdmin ? '⚙ Cerrar gestión' : '⚙ Gestionar grupos'}</button>
               {!standalone && (
                 <>
@@ -420,6 +424,37 @@ export default function Home() {
       </table></div>
 
       <p className="hint" style={{ marginTop: 10 }}>Recuento oficial de Riot (el mismo que muestran op.gg y Porofessor).</p>
+
+      {r5List.length > 0 && (
+        <>
+          <h2 className="sec" id="ranked5s">Ranked 5s</h2>
+          <p className="hint">Cola experimental de equipos de cinco premade, solo en fin de semana. Tiene su propia clasificación, aparte de Solo/Dúo y Flex.</p>
+          <div className="wrap"><table className="rank">
+            <thead><tr><th></th><th>Jugador</th><th>Ranked 5s</th><th>Distancia</th><th className="num">Partidas</th><th className="num">Winrate</th></tr></thead>
+            <tbody>
+              {r5List.map((main, i) => {
+                const p = pick('ranked5s', main);
+                const e = r5(p);
+                const prev = i > 0 ? r5List[i - 1] : null;
+                const above = prev ? r5(pick('ranked5s', prev)) : null;
+                const games = e ? e.wins + e.losses : 0;
+                return (
+                  <tr key={main.id}>
+                    <td className="pos">{i + 1}</td>
+                    <td className="c-who"><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={e && TIER_COLOR[e.tier]} /><button className="plink" title={`Ver ficha de ${nick(main.name)}`} onClick={() => setProfile(main.id)}>{nick(p.name)}{acc(p, main)}</button>{altSwitch('ranked5s', main)}</span></td>
+                    <td data-l="Ranked 5s">
+                      {e ? <span className="eloc"><Emblem e={e} size={34} /><span className="t">{tierName(e)}<small>{e.leaguePoints} LP · {e.wins}V {e.losses}D</small></span></span> : <span className="dim">Sin clasificar en esta cuenta</span>}
+                    </td>
+                    <td className="c-dist"><Distance e={e} above={above} aboveName={prev ? nick(prev.name) : ''} /></td>
+                    <td className="num c-g" data-l="Partidas">{games}</td>
+                    <td className="num c-wr" data-l="Winrate"><Wr wins={e ? e.wins : 0} games={games} /></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table></div>
+        </>
+      )}
 
       <h2 className="sec" id="maestrias">Maestrías</h2>
       <div className="cards">
