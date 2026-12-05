@@ -42,6 +42,12 @@ export default function Home() {
     window.addEventListener('appinstalled', onDone);
     return () => { window.removeEventListener('beforeinstallprompt', onPrompt); window.removeEventListener('appinstalled', onDone); };
   }, []);
+  const openAdmin = () => {
+    setMoreOpen(false);
+    if (showAdmin) { setShowAdmin(false); return; }
+    setShowAdmin(true);
+    setTimeout(() => document.getElementById('admin')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
+  };
   const installApp = async () => {
     if (installEv) { installEv.prompt(); try { await installEv.userChoice; } catch {} setInstallEv(null); setMoreOpen(false); }
     else setInstallHint((v) => !v);
@@ -283,12 +289,14 @@ export default function Home() {
         <a className="brand" href="#top">KBT</a>
         <div className="links">
           {SECTIONS.filter(([id]) => id !== 'temporadas' || data.seasons?.length).map(([id, label]) => <a key={id} href={`#${id}`} className={`${active === id ? 'cur' : ''} ${MORE_IDS.includes(id) ? 'extra' : ''}`}>{label}</a>)}
+          <a href="#admin" className="extra" onClick={(e) => { e.preventDefault(); openAdmin(); }}>Gestionar</a>
         </div>
         <div className="more">
           <button className={`morebtn ${MORE_IDS.includes(active) ? 'cur' : ''}`} onClick={() => setMoreOpen(!moreOpen)} aria-expanded={moreOpen} aria-haspopup="true">Más <i>▾</i></button>
           {moreOpen && (
             <div className="moremenu" role="menu">
               {SECTIONS.filter(([id]) => MORE_IDS.includes(id) && (id !== 'temporadas' || data.seasons?.length)).map(([id, label]) => <a key={id} href={`#${id}`} role="menuitem" className={active === id ? 'cur' : ''} onClick={() => setMoreOpen(false)}>{label}</a>)}
+              <button type="button" role="menuitem" className="instbtn admbtn" onClick={openAdmin}>{showAdmin ? '⚙ Cerrar gestión' : '⚙ Gestionar grupos'}</button>
               {!standalone && (
                 <>
                   <button type="button" role="menuitem" className="instbtn" onClick={installApp}>⤓ Instalar app</button>
@@ -560,11 +568,13 @@ export default function Home() {
         </div>
       </section>
 
-      <p className="foot">
-        <button onClick={() => setShowAdmin(!showAdmin)}>{showAdmin ? 'Cerrar gestión' : 'Gestionar grupos y jugadores'}</button>
-      </p>
+      <footer className="foot">
+        <div className="foot-line" aria-hidden="true"><i /><b>◆</b><i /></div>
+        <p className="foot-txt">Hecho por <strong>Rusito</strong> para el equipo <strong>KBT</strong></p>
+        <div className="foot-line thin" aria-hidden="true"><i /><b>◆</b><i /></div>
+      </footer>
       {showAdmin && (
-        <div className="admin">
+        <div className="admin" id="admin">
           {!adminOk ? (
             <div className="row">
               <input type="password" placeholder="Contraseña de administrador" value={pw} onChange={(e) => setPw(e.target.value)} />
