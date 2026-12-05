@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { db, fetchAll } from '@/lib/supabase';
 import { getAccount, getLeagueEntries, getMatchIds, getMatch } from '@/lib/riot';
 import { isCron, isAdmin } from '@/lib/auth';
+import { ALLOWED_QUEUES } from '@/lib/queues';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -89,7 +90,7 @@ async function run(req) {
   for (const { match_id } of queue || []) {
     if (timeLeft() < 3000) break;
     const m = await getMatch(match_id);
-    if (m?.info) {
+    if (m?.info && ALLOWED_QUEUES.includes(m.info.queueId)) {
       const info = m.info;
       const remake = info.gameDuration < 300;
       await sb.from('matches').upsert({ match_id, queue_id: info.queueId, game_start: info.gameStartTimestamp });

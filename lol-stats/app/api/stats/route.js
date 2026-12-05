@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import { db, fetchAll } from '@/lib/supabase';
+import { ALLOWED_QUEUES } from '@/lib/queues';
 
 export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 export async function GET(req) {
   try {
@@ -29,7 +31,7 @@ async function compute(req) {
   const seasonStartMs = new Date(process.env.SEASON_START || '2026-01-08').getTime();
   const puuids = players.map((p) => p.puuid).filter(Boolean);
   const rows = puuids.length
-    ? await fetchAll(() => sb.from('participants').select('match_id,puuid,team_id,win,champion,queue_id,game_start').in('puuid', puuids).gte('game_start', seasonStartMs).order('match_id').order('puuid'))
+    ? await fetchAll(() => sb.from('participants').select('match_id,puuid,team_id,win,champion,queue_id,game_start').in('puuid', puuids).in('queue_id', ALLOWED_QUEUES).gte('game_start', seasonStartMs).order('match_id').order('puuid'))
     : [];
 
   const byPuuid = {};

@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import { queueName, eloValue, TIER_ES } from '@/lib/queues';
+import { queueName, eloValue, TIER_ES, ALLOWED_QUEUES } from '@/lib/queues';
 
 const TIER_COLOR = {
   IRON: '#7b7468', BRONZE: '#b0703f', SILVER: '#9fabb8', GOLD: '#c8aa6e', PLATINUM: '#3fb0a8',
@@ -117,8 +117,8 @@ export default function Home() {
   const top = ranking.slice(0, 3);
   const podium = top.length === 3 ? [top[1], top[0], top[2]] : top;
   const byName = Object.fromEntries(players.map((p) => [p.name, p]));
-  const queuesInUse = [...new Set(players.flatMap((p) => Object.keys(p.modes)))].sort((a, b) => a - b);
-  const duoQueues = Object.keys(data.duos || {}).filter((q) => q !== 'all');
+  const queuesInUse = ALLOWED_QUEUES.filter((q) => players.some((p) => p.modes[q]));
+  const duoQueues = ALLOWED_QUEUES.filter((q) => data.duos?.[String(q)]);
   const duoList = (data.duos?.[duoQ] || [])
     .filter((d) => duoSort === 'games' || d.games >= 5)
     .sort((a, b) => duoSort === 'games' ? b.games - a.games || pct(b.wins, b.games) - pct(a.wins, a.games) : pct(b.wins, b.games) - pct(a.wins, a.games) || b.games - a.games)

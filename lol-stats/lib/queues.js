@@ -1,14 +1,12 @@
+// Solo se guardan y muestran estos modos (en este orden)
+export const ALLOWED_QUEUES = [420, 440, 400, 450, 700, 1700];
 export const QUEUES = {
   420: 'Solo/Dúo',
   440: 'Flex',
   400: 'Normal Draft',
-  430: 'Normal a ciegas',
-  480: 'Swiftplay',
-  490: 'Normal rápida',
   450: 'ARAM',
-  1700: 'Arena',
-  1900: 'URF',
   700: 'Clash',
+  1700: 'Arena',
 };
 export const queueName = (id) => QUEUES[id] || `Cola ${id}`;
 
