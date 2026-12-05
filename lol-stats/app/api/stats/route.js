@@ -2,9 +2,17 @@ import { NextResponse } from 'next/server';
 import { db, fetchAll } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
-export const revalidate = 0;
 
 export async function GET(req) {
+  try {
+    return await compute(req);
+  } catch (e) {
+    console.error('stats error', e);
+    return NextResponse.json({ error: String(e?.message || e), details: e?.details || e?.hint || null }, { status: 500 });
+  }
+}
+
+async function compute(req) {
   const sb = db();
   const gid = Number(new URL(req.url).searchParams.get('group')) || null;
 
@@ -21,9 +29,9 @@ export async function GET(req) {
   const seasonStartMs = new Date(process.env.SEASON_START || '2026-01-08').getTime();
   const puuids = players.map((p) => p.puuid).filter(Boolean);
   const rows = puuids.length
-    ? await fetchAll(() => sb.from('participants').select('match_id,puuid,team_id,win,champion,queue_id,game_start').in('puuid', puuids).gte('game_start', seasonStartMs))
+    ? await fetchAll(() => sb.from('participants').select('match_id,puuid,team_id,win,champion,queue_id,game_start').in('puuid', puuids).gte('game_start', seasonStartMs).order('game_start'))
     : [];
-  
+
   const byPuuid = {};
   for (const p of players.filter((p) => p.puuid)) byPuuid[p.puuid] = { id: p.id, name: `${p.game_name}#${p.tag_line}`, ranks: p.ranks || [], modes: {}, champs: {}, games: 0, wins: 0 };
 
