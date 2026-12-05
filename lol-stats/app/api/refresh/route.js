@@ -20,6 +20,15 @@ export async function POST(req) {
 }
 
 async function run(req) {
+  try {
+    return await runInner(req);
+  } catch (e) {
+    console.error('refresh error', e);
+    return NextResponse.json({ error: String(e?.message || e) }, { status: 500 });
+  }
+}
+
+async function runInner(req) {
   const t0 = Date.now();
   const timeLeft = () => BUDGET_MS - (Date.now() - t0);
   const privileged = isCron(req) || isAdmin(req);
@@ -93,7 +102,8 @@ async function run(req) {
     if (m?.info && ALLOWED_QUEUES.includes(m.info.queueId)) {
       const info = m.info;
       const remake = info.gameDuration < 300;
-      await sb.from('matches').upsert({ match_id, queue_id: info.queueId, game_start: info.gameStartTimestamp });
+      const { error: e1 } = await sb.from('matches').upsert({ match_id, queue_id: info.queueId, game_start: info.gameStartTimestamp });
+      if (e1) throw new Error(`Guardando partida ${match_id}: ${e1.message}`);
       if (!remake) {
         const rows = info.participants
           .filter((x) => trackedSet.has(x.puuid) && !x.gameEndedInEarlySurrender)
@@ -102,7 +112,10 @@ async function run(req) {
             queue_id: info.queueId, game_start: info.gameStartTimestamp,
             kills: x.kills, deaths: x.deaths, assists: x.assists,
           }));
-        if (rows.length) await sb.from('participants').upsert(rows, { onConflict: 'match_id,puuid' });
+        if (rows.length) {
+          const { error: e2 } = await sb.from('participants').upsert(rows, { onConflict: 'match_id,puuid' });
+          if (e2) throw new Error(`Guardando jugadores de ${match_id}: ${e2.message}`);
+        }
       }
     }
     await sb.from('match_queue').delete().eq('match_id', match_id);
