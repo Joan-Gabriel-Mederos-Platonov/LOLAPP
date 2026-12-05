@@ -371,7 +371,7 @@ export default function Home() {
       </div>
 
       <h2 className="sec" id="campeones">Campeones más usados · {modeName}</h2>
-      <p className="hint">Calculado con las partidas que Riot permite descargar; puede que no estén todas.</p>
+      <p className="hint">Cada fila: partidas · KDA · winrate. Calculado con las partidas que Riot permite descargar; puede que no estén todas.</p>
       <div className="cards">
         {players.map((main) => { const p = pick('campeones', main); return (
           <article className="card" key={main.id}>

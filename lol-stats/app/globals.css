@@ -449,3 +449,17 @@ html.tv .sec { margin-top: 90px; }
 [data-theme="light"] .pod::after { background: linear-gradient(to top, #010a13 10%, rgba(1, 10, 19, .55) 52%, rgba(1, 10, 19, .65)); }
 [data-theme="light"] .live, [data-theme="light"] .pod .live { color: #a3162b; background: rgba(232, 64, 87, .1); }
 [data-theme="light"] .pod .live { color: #ffd0d6; background: rgba(232, 64, 87, .2); }
+
+/* Filas de campeones: todo cabe en el bloque, sin desbordar */
+.card { min-width: 0; }
+.champ { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto auto auto; gap: 8px; padding: 8px 14px; align-items: center; }
+.champ img { width: 34px; height: 34px; }
+.champ .n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.champ .dim { font-size: .84rem; white-space: nowrap; }
+.champ .kda { min-width: 0; font-size: .95rem; white-space: nowrap; }
+.champ .kda small { display: none; }
+.champ .wr { gap: 6px; min-width: 0; justify-content: flex-end; }
+.champ .wr i { width: 40px; }
+.champ .wr span { min-width: 2.6ch; text-align: right; }
+.mbox .champ { grid-template-columns: 34px minmax(0, 1fr) auto auto auto; padding: 7px 0; }
+.mbox .champ .wr i { width: 56px; }
