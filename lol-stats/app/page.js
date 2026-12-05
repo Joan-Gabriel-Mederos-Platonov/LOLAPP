@@ -225,9 +225,10 @@ export default function Home() {
         </tbody>
       </table></div>
 
-      <p className="hint" style={{ marginTop: 10 }}>Solo/Dúo y Flex usan el recuento oficial de Riot. En el resto de modos solo cuentan las partidas que Riot permite descargar.</p>
+      <p className="hint" style={{ marginTop: 10 }}>Recuento oficial de Riot (el mismo que muestran op.gg y Porofessor).</p>
 
       <h2 className="sec">Campeones más usados</h2>
+      <p className="hint">Calculado con las partidas que Riot permite descargar; puede que no estén todas.</p>
       <div className="cards">
         {players.map((p) => (
           <article className="card" key={p.id}>
@@ -249,6 +250,7 @@ export default function Home() {
       </div>
 
       <h2 className="sec">Ranking de duos</h2>
+      <p className="hint">Calculado con las partidas que Riot permite descargar; puede que no estén todas.</p>
       <div className="row" style={{ marginBottom: 16 }}>
         <select value={duoQ} onChange={(e) => setDuoQ(e.target.value)} aria-label="Modo de juego">
           <option value="all">Todos los modos</option>
