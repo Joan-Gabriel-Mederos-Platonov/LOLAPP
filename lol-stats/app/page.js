@@ -290,10 +290,10 @@ export default function Home() {
       </div>
       <style>{`
 .rails{position:fixed;inset:0;pointer-events:none;z-index:0}
-.rail{position:absolute;top:0;bottom:0;width:1px;--rx:650px;
+.rail{position:absolute;top:0;bottom:0;width:1px;--ex:clamp(12px,1.6vw,32px);
   background:linear-gradient(to bottom,transparent,rgba(200,170,110,.34) 14%,rgba(200,170,110,.34) 86%,transparent)}
-.rail.l{left:calc(50% - var(--rx))}
-.rail.r{left:calc(50% + var(--rx))}
+.rail.l{left:var(--ex)}
+.rail.r{right:var(--ex)}
 /* rombos repartidos a lo largo de la línea */
 .rail::before{content:"";position:absolute;top:0;bottom:0;left:-6px;width:13px;
   background:var(--gold,#c8aa6e);opacity:.6;
@@ -310,7 +310,7 @@ export default function Home() {
   background:linear-gradient(to bottom,transparent,var(--gold,#c8aa6e));opacity:.75;will-change:transform}
 .rail .gem{position:absolute;left:-4px;top:0;width:9px;height:9px;margin-top:-5px;background:var(--gold,#c8aa6e);
   box-shadow:0 0 10px var(--gold,#c8aa6e);transform:translateY(calc(var(--sp,0)*(100vh - 9px))) rotate(45deg);will-change:transform}
-@media (max-width:1380px){.rails{display:none}}
+@media (max-width:1300px){.rails{display:none}}
 `}</style>
       <div className="rails" aria-hidden="true">
         <div className="rail l"><i className="fill" /><b className="gem" /></div>
