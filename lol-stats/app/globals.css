@@ -2,7 +2,7 @@
   --abyss: #010a13; --navy: #091428; --navy2: #0c1b2e; --line: #1b2a3a; --goldline: #4a3b17;
   --gold: #c8aa6e; --gold-hi: #f0e6d2; --gold-lo: #785a28; --cyan: #0ac8b9;
   --win: #0ac8b9; --loss: #e84057; --text: #e9e2d0; --muted: #8f9aa8;
-  --body: var(--font-body), system-ui, sans-serif; --head: var(--font-head), Georgia, serif;
+  --brand: var(--font-brand), 'Times New Roman', serif; --body: var(--font-body), system-ui, sans-serif; --head: var(--font-head), Georgia, serif;
 }
 * { box-sizing: border-box; }
 html { background: var(--abyss); }
@@ -463,3 +463,8 @@ html.tv .sec { margin-top: 90px; }
 .champ .wr span { min-width: 2.6ch; text-align: right; }
 .mbox .champ { grid-template-columns: 34px minmax(0, 1fr) auto auto auto; padding: 7px 0; }
 .mbox .champ .wr i { width: 56px; }
+
+/* Marca KBT: tipografía imponente tipo Trajan/Beaufort (Cinzel), mismo degradado dorado */
+.mark { font-family: var(--brand); font-weight: 900; letter-spacing: .09em; line-height: .95; padding-right: .06em; }
+.nav .brand { font-family: var(--brand); font-weight: 900; letter-spacing: .12em; font-size: 1.5rem; }
+.story::before { font-family: var(--brand); font-weight: 900; }
