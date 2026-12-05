@@ -35,3 +35,7 @@ export const getMatchIds = (puuid, startTimeSec, start = 0) =>
   riot(REGION(), `/lol/match/v5/matches/by-puuid/${puuid}/ids?startTime=${startTimeSec}&start=${start}&count=100`);
 
 export const getMatch = (id) => riot(REGION(), `/lol/match/v5/matches/${id}`);
+
+// Solo para diagnóstico: ids de partidas de un modo concreto
+export const getMatchIdsByQueue = (puuid, startTimeSec, queue, start = 0) =>
+  riot(REGION(), `/lol/match/v5/matches/by-puuid/${puuid}/ids?startTime=${startTimeSec}&queue=${queue}&start=${start}&count=100`);
