@@ -237,10 +237,14 @@ async function communityData(sb, s, rows, allPlayers, mains) {
 export async function GET(req) {
   try {
     const sb = db();
+    // Modo mantenimiento: si está activo, solo el administrador recibe datos
+    const fl = await sb.from('site_flags').select('value').eq('key', 'maintenance').maybeSingle();
+    const maintenance = fl.data?.value === '1';
+    if (maintenance && !isAdmin(req)) return json({ maintenance: true });
     const { data, error } = await sb.from('member_auth').select('*');
     if (error) {
       // Sin la tabla creada, la web sigue funcionando sin etiquetas
-      if (/member_auth/i.test(error.message)) return json({ tags: {}, me: null, setup: false });
+      if (/member_auth/i.test(error.message)) return json({ tags: {}, me: null, setup: false, maintenance });
       throw new Fail(error.message, 500);
     }
     const rows = data || [];
@@ -252,7 +256,7 @@ export async function GET(req) {
     let me = null;
     if (s) { const pl = (players || []).find((p) => p.id === s.pid); if (pl) me = { id: pl.id, name: pl.game_name }; }
     const extra = await communityData(sb, s, rows, players, mains).catch((e) => { console.error('member GET', e); return { profiles: {}, lfg: [], votes: null, challenges: null }; });
-    return json({ tags, me, setup: true, members: Object.values(mains).map((m) => m.id), ...extra });
+    return json({ tags, me, setup: true, maintenance, members: Object.values(mains).map((m) => m.id), ...extra });
   } catch (e) { return json({ error: e.message }, e.status || 500); }
 }
 
@@ -405,6 +409,13 @@ export async function POST(req) {
         if (pe) throw new Fail(pe.message, 500);
         return json({ ok: true });
       }
+    }
+
+    if (act === 'set_maintenance') {
+      if (!admin) throw new Fail('Solo el administrador.', 403);
+      const { error } = await sb.from('site_flags').upsert({ key: 'maintenance', value: body.on ? '1' : '0' }, { onConflict: 'key' });
+      if (error) throw new Fail(/site_flags/i.test(error.message) ? 'Falta ejecutar member-extras.sql en Supabase.' : error.message, 500);
+      return json({ ok: true, maintenance: !!body.on });
     }
 
     if (act === 'clear_profile') {
