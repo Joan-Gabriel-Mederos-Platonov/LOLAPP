@@ -728,7 +728,9 @@ export const COMMUNITY_CSS = `
 .cm-two>label{min-width:0}
 .mf select{width:100%;box-sizing:border-box;min-width:0}
 .mnote{font-size:12px;opacity:.65;line-height:1.35}
-.mtabs{flex-wrap:wrap}
+.kvmodal .mtabs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px}
+.kvmodal .mtabs button{width:100%;min-width:0;padding-left:4px;padding-right:4px;text-align:center;justify-content:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kvmodal .mtabs button:only-child,.kvmodal .mtabs:has(button:nth-child(2):last-child) button{white-space:normal}
 
 .cm-lfg{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:10px 0;padding:8px 12px;border:1px solid rgba(25,240,224,.4);background:rgba(25,240,224,.06)}
 .cm-lfg-t{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:700;letter-spacing:.08em;color:#19f0e0;white-space:nowrap}
@@ -814,7 +816,7 @@ button.can:hover{border-color:var(--gold,#c8aa6e);background:rgba(200,170,110,.0
 .cm-rb strong{font-size:20px;line-height:1.15;color:var(--gold,#c8aa6e)}
 .cm-rw{display:flex;align-items:center;gap:7px;font-size:14px}
 @media (max-width:1000px){.cm-hof{grid-template-columns:repeat(2,minmax(0,1fr))}.cm-fg{grid-template-columns:minmax(0,1fr)}.cm-bank{margin-left:0}}
-@media (max-width:520px){.cm-tabs button{flex:1}.mtabs button{flex:1 1 40%}.cm-hof{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:520px){.cm-tabs button{flex:1}.cm-hof{grid-template-columns:minmax(0,1fr)}}
 
 @media (max-width:1000px){.cm-votes{grid-template-columns:minmax(0,1fr)}.cm-chs,.cm-chs.two{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:520px){.cm-two{grid-template-columns:minmax(0,1fr)}.cm-card{padding:12px}.cm-lfg{padding:8px 10px}.cm-row{grid-template-columns:minmax(0,84px) minmax(0,1fr) auto}}
