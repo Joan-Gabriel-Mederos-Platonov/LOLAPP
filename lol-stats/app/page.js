@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { queueName, eloValue, ALLOWED_QUEUES } from '@/lib/queues';
 import { TIER_COLOR, APEX, nick, pct, entry, tierName, iconUrl, hide, Emblem, Avatar, ago, kdaOf, short, CountUp, Wr, heatStyle } from './ui';
-import { MemberModal, MemberAdmin, LfgBar, VotesPanel, ChallengesPanel, ProfileLine, GoalBar, PTag, MaintenanceSwitch, MaintenanceScreen, COMMUNITY_CSS } from './community';
+import { MemberModal, MemberAdmin, LfgBar, VotesPanel, ChallengesPanel, ProfileLine, GoalBar, PTag, FavStrip, PredictionsPanel, HallOfFame, makeBadges, Badges, BadgeList, MaintenanceSwitch, MaintenanceScreen, COMMUNITY_CSS } from './community';
 import { Distance, lpTotal, WeekRecap, TeamChamps, FormDots, LiveBadge, LiveBanner, Awards, LpChart, Hours, RolesGrid, Partners, Compare, Seasons, Profile, shareImage } from './extras';
 
 const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['ranked5s', 'Ranked 5s'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['roles', 'Roles'], ['duos', 'Duos'], ['premios', 'Premios'], ['retos', 'Retos'], ['evolucion', 'Evolución'], ['horarios', 'Horarios'], ['comparador', 'Comparar'], ['temporadas', 'Temporadas'], ['kbt', 'KBT'], ['integrantes', 'Integrantes']];
@@ -44,6 +44,7 @@ export default function Home() {
   const mem = comm.me || null; // miembro con sesión iniciada
   const profs = comm.profiles || {};
   const [memberOpen, setMemberOpen] = useState(false);
+  const [memberTab, setMemberTab] = useState('');
   const [vidOk, setVidOk] = useState(true); // si el archivo no existe, la tarjeta se oculta sola
   useEffect(() => {
     try { setStandalone(window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true); } catch {}
@@ -308,7 +309,28 @@ export default function Home() {
       </span>
     );
   };
-  const tagOf = (main) => <PTag t={tags[main.id]} />;
+  // Insignias automáticas: salen de los datos de Riot y de la actividad en la web
+  const badgeMap = Object.fromEntries(players.map((m) => [m.id, makeBadges({
+    streak: m.streak?.win ? m.streak.n : 0,
+    promo: comm.stats?.promo?.[m.id],
+    mvp: !!comm.votes?.prev?.win?.mvp?.ids?.includes(m.id),
+    wonCh: comm.challenges?.score?.[m.id]?.w || 0,
+    solo: stat(m, 420)?.games || 0,
+    flex: stat(m, 440)?.games || 0,
+  })]));
+  const tagOf = (main) => <><PTag t={tags[main.id]} /><Badges list={badgeMap[main.id]} /></>;
+  // Récords de la temporada (los que no llevan fecha); los demás salen del historial de LP
+  const liveRecords = (() => {
+    const out = [];
+    const pickMax = (fn, min = -Infinity) => players.map((p) => ({ p, v: fn(p) })).filter((x) => x.v != null && x.v > min).sort((a, b) => b.v - a.v)[0];
+    const st = pickMax((p) => p.bestStreak || 0, 2);
+    if (st) out.push({ key: 'streak', icon: '🔥', title: 'Mayor racha de victorias', id: st.p.id, value: `${st.v} seguidas`, note: 'Esta temporada' });
+    const kd = pickMax((p) => (p.games >= 20 ? (p.k + p.a) / Math.max(p.d, 1) : null), 0);
+    if (kd) out.push({ key: 'kda', icon: '⚔️', title: 'Mejor KDA', id: kd.p.id, value: `${kd.v.toFixed(2)} KDA`, note: 'Temporada · mín. 20 partidas' });
+    const gm = pickMax((p) => totalOf(p).games, 0);
+    if (gm) out.push({ key: 'games', icon: '🎮', title: 'Más partidas clasificatorias', id: gm.p.id, value: `${gm.v} partidas`, note: 'Esta temporada' });
+    return out;
+  })();
   const colorOf = (n) => { const e = byName[n] && solo(byName[n]); return e ? TIER_COLOR[e.tier] : undefined; };
 
   const sortVal = (p, k) => {
@@ -492,6 +514,7 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
 
       {comm.maintenance && <div className="mnt-bar" role="status"><b>🔒 La web está cerrada al público.</b><span className="dim">Solo la ves tú como administrador.</span><button type="button" className="mini" onClick={openAdmin}>Gestionar</button></div>}
       <LiveBanner live={live} players={players} champById={champById} />
+      {mem && <FavStrip favs={comm.myFavs} players={players} stats={comm.stats} curOf={curOf} ver={ver} tagOf={tagOf} onEdit={() => { setMemberTab('favoritos'); setMemberOpen(true); }} />}
       <LfgBar lfg={comm.lfg} players={players} me={mem} now={now} onChange={loadTags} />
       <span id="ranking" className="anchor" />
       <p className="podium-cap">Podio · {modeName} {podium.length > 0 && <button className="mini" onClick={doShare}>Compartir imagen</button>}</p>
@@ -703,11 +726,13 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
       <h2 className="sec" id="premios">Premios del grupo</h2>
       <Awards players={players} totalOf={totalOf} champById={champById} ver={ver} />
       <VotesPanel votes={comm.votes} players={players} me={mem} onChange={loadTags} onLogin={() => setMemberOpen(true)} />
+      <HallOfFame hof={comm.hof} extra={liveRecords} players={players} ver={ver} />
 
       {comm.challenges?.ok && (
         <>
           <h2 className="sec" id="retos">Retos del grupo</h2>
-          <ChallengesPanel ch={comm.challenges} players={players} me={mem} curOf={curOf} ver={ver} now={now} onChange={loadTags} onLogin={() => setMemberOpen(true)} />
+          <ChallengesPanel ch={comm.challenges} preds={comm.preds} players={players} me={mem} curOf={curOf} ver={ver} now={now} onChange={loadTags} onLogin={() => setMemberOpen(true)} />
+          <PredictionsPanel preds={comm.preds} players={players} me={mem} now={now} onChange={loadTags} onLogin={() => setMemberOpen(true)} />
         </>
       )}
 
@@ -766,7 +791,7 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
         <>
           <h2 className="sec" id="integrantes">Conoce a nuestros integrantes</h2>
           <div className="mbrs">
-            {members.map((m) => <MemberCard key={m.p.id} p={m.p} src={m.src} onPlay={setVidSrc} tag={tagOf(m.p)} prof={profs[m.p.id]} cur={curOf(m.p)} ver={ver} />)}
+            {members.map((m) => <MemberCard key={m.p.id} p={m.p} src={m.src} onPlay={setVidSrc} tag={tagOf(m.p)} prof={profs[m.p.id]} cur={curOf(m.p)} ver={ver} badges={badgeMap[m.p.id]} />)}
           </div>
         </>
       )}
@@ -794,17 +819,17 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
           </div>
         </div>
       )}
-      {memberOpen && <MemberModal me={mem} tags={tags} prof={mem ? profs[mem.id] : null} champs={champList} onClose={() => setMemberOpen(false)} onChange={loadTags} />}
+      {memberOpen && <MemberModal me={mem} tags={tags} prof={mem ? profs[mem.id] : null} champs={champList} players={players} myFavs={comm.myFavs} startTab={memberTab} onClose={() => { setMemberOpen(false); setMemberTab(''); }} onChange={loadTags} />}
       {profile && players.find((m) => m.id === profile) && (
         <Profile main={players.find((m) => m.id === profile)} mode={mode} ver={ver} champById={champById} duos={data.duos} stat={stat} onClose={() => setProfile(null)} defAlt={profs[profile]?.d === 'alt'}
-          extra={(profs[profile] || curOf(players.find((m) => m.id === profile))) && <><ProfileLine prof={profs[profile]} ver={ver} /><GoalBar goal={profs[profile]?.g} cur={curOf(players.find((m) => m.id === profile))} /></>} />
+          extra={<><ProfileLine prof={profs[profile]} ver={ver} /><GoalBar goal={profs[profile]?.g} cur={curOf(players.find((m) => m.id === profile))} /><BadgeList list={badgeMap[profile]} /></>} />
       )}
     </main>
     </>
   );
 }
 
-function MemberCard({ p, src, onPlay, tag, prof, cur, ver }) {
+function MemberCard({ p, src, onPlay, tag, prof, cur, ver, badges }) {
   const [ready, setReady] = useState(false);
   const [bad, setBad] = useState(false); // sin vídeo subido: se muestra la tarjeta sin botón de play
   const e = entry(p, 'RANKED_SOLO_5x5');
@@ -822,6 +847,7 @@ function MemberCard({ p, src, onPlay, tag, prof, cur, ver }) {
         {c && !prof?.c && <small>Más jugado: {c}</small>}
         <ProfileLine prof={prof} ver={ver} />
         <GoalBar goal={prof?.g} cur={cur} />
+        <BadgeList list={badges} />
         {!bad && <em>Ver presentación</em>}
       </span>
     </>
