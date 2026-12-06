@@ -92,9 +92,20 @@ export function Awards({ players, totalOf, champById, ver }) {
 }
 
 /* ---------- Gráfica de LP ---------- */
+// Nombre del rango que corresponde a un total de LP (Hierro IV 0 LP = 0; 400 LP por liga, 100 por división)
+function rankLabel(v, withDiv) {
+  const ti = Math.floor(v / 400);
+  if (ti >= 7) return v === 2800 ? (TIER_ES.MASTER || 'Maestro') : `${TIER_ES.MASTER || 'Maestro'} ${v - 2800} LP`;
+  const name = TIER_ES[LIGAS[ti]] || LIGAS[ti] || '';
+  return withDiv ? `${name} ${DIVN[Math.floor((v % 400) / 100)]}` : name;
+}
+
 export function LpChart({ players, mode, compact = false }) {
   const [hidden, setHidden] = useState({});
-  const series = players.map((p, i) => ({ id: p.id, name: nick(p.name), color: PALETTE[i % PALETTE.length], pts: (p.lp?.[mode] || []) })).filter((s) => s.pts.length);
+  // Cada punto guardado es [fecha, valor, liga, división, LP]. La altura se calcula con liga + división + LP (400 LP por liga),
+  // así no depende de cómo se guardara el valor y sigue siendo correcta si cambia en el futuro.
+  const val = (q) => (q[2] ? lpTotal({ tier: q[2], rank: q[3], leaguePoints: q[4] }) : q[1]);
+  const series = players.map((p, i) => ({ id: p.id, name: nick(p.name), color: PALETTE[i % PALETTE.length], pts: (p.lp?.[mode] || []).map((q) => [q[0], val(q), q[2], q[3], q[4]]) })).filter((s) => s.pts.length);
   const total = series.reduce((a, s) => a + s.pts.length, 0);
   if (total < 2 || !series.some((s) => s.pts.length >= 2)) {
     return <div className="wrap"><div className="empty">La evolución se irá dibujando con cada actualización (cada 30 min se guarda una foto del elo si ha cambiado).</div></div>;
@@ -105,16 +116,15 @@ export function LpChart({ players, mode, compact = false }) {
   const xs = use.flatMap((s) => s.pts.map((p) => p[0]));
   const x0 = Math.min(...xs), x1 = Math.max(nowS, ...xs);
   const ys = use.flatMap((s) => s.pts.map((p) => p[1]));
-  const y0 = Math.floor((Math.min(...ys) - 60) / 250) * 250, y1 = Math.ceil((Math.max(...ys) + 60) / 250) * 250;
+  const y0 = Math.max(0, Math.floor((Math.min(...ys) - 30) / 100) * 100), y1 = Math.ceil((Math.max(...ys) + 30) / 100) * 100;
   const W = 1100, H = compact ? 240 : 360, L = 92, R = 70, T = 14, B = 28;
   const X = (t) => L + ((t - x0) / Math.max(1, x1 - x0)) * (W - L - R);
   const Y = (v) => T + (1 - (v - y0) / Math.max(1, y1 - y0)) * (H - T - B);
-  const step = (y1 - y0) / 250 > 7 ? 1000 : 250;
+  // Una línea por división (100 LP) si el rango es corto; una por liga (400 LP) o cada dos ligas si es largo
+  const nDiv = (y1 - y0) / 100;
+  const step = nDiv <= 8 ? 100 : nDiv <= 32 ? 400 : 800;
   const grid = [];
-  for (let v = Math.ceil(y0 / step) * step; v <= y1; v += step) {
-    const ti = Math.floor(v / 1000), di = Math.floor((v % 1000) / 250);
-    grid.push({ v, label: TIERS[ti] ? `${TIER_ES[TIERS[ti]]}${step === 250 ? ' ' + DIVN[di] : ''}` : '' });
-  }
+  for (let v = Math.ceil(y0 / step) * step; v <= y1; v += step) grid.push({ v, label: rankLabel(v, step < 400) });
   const fmt = (t) => new Date(t * 1000).toLocaleDateString('es-ES', { day: '2-digit', month: 'short' });
   return (
     <div className="chartbox">
@@ -493,9 +503,11 @@ export function WeekRecap({ players, mode }) {
     let delta = null, moved = 0;
     if (cur && ser.length) {
       const before = [...ser].reverse().find((x) => x[0] <= weekAgo) || ser[0];
-      const cv = eloValue(cur);
-      delta = Math.round((cv - before[1]) * 4);
-      moved = Math.floor(cv / 250) - Math.floor(before[1] / 250);
+      const cv = lpTotal(cur);
+      const bv = before[2] ? lpTotal({ tier: before[2], rank: before[3], leaguePoints: before[4] }) : before[1];
+      delta = cv - bv;
+      const lvl = (v) => (v >= 2800 ? 28 : Math.floor(v / 100)); // una división = 100 LP; Maestro+ cuenta como una sola
+      moved = lvl(cv) - lvl(bv);
     }
     return { m, g, w, cur, delta, moved };
   });
