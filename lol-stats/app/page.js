@@ -4,9 +4,11 @@ import { queueName, eloValue, ALLOWED_QUEUES } from '@/lib/queues';
 import { TIER_COLOR, APEX, nick, pct, entry, tierName, iconUrl, hide, Emblem, Avatar, ago, kdaOf, short, CountUp, Wr, heatStyle } from './ui';
 import { Distance, WeekRecap, TeamChamps, FormDots, LiveBadge, LiveBanner, Awards, LpChart, Hours, RolesGrid, Partners, Compare, Seasons, Profile, shareImage } from './extras';
 
-const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['ranked5s', 'Ranked 5s'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['roles', 'Roles'], ['duos', 'Duos'], ['premios', 'Premios'], ['evolucion', 'Evolución'], ['horarios', 'Horarios'], ['comparador', 'Comparar'], ['temporadas', 'Temporadas'], ['kbt', 'KBT']];
-const MORE_IDS = ['roles', 'horarios', 'temporadas', 'kbt']; // en escritorio van dentro de «Más»
-const TV_IDS = ['top', 'semana', 'ranking', 'winrates', 'ranked5s', 'maestrias', 'campeones', 'roles', 'duos', 'premios', 'evolucion', 'horarios', 'comparador', 'kbt'];
+const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['ranked5s', 'Ranked 5s'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['roles', 'Roles'], ['duos', 'Duos'], ['premios', 'Premios'], ['evolucion', 'Evolución'], ['horarios', 'Horarios'], ['comparador', 'Comparar'], ['temporadas', 'Temporadas'], ['kbt', 'KBT'], ['integrantes', 'Integrantes']];
+const MORE_IDS = ['roles', 'horarios', 'temporadas', 'kbt', 'integrantes']; // en escritorio van dentro de «Más»
+// Integrantes con vídeo de presentación: nombre (para buscar la cuenta) y archivo en /public
+const MEMBERS = [[/monchitoo/i, '/integrante-monchitoo.mp4'], [/jerediaz03/i, '/integrante-jerediaz03.mp4'], [/dimo89/i, '/integrante-dimo89.mp4']];
+const TV_IDS = ['top', 'semana', 'ranking', 'winrates', 'ranked5s', 'maestrias', 'campeones', 'roles', 'duos', 'premios', 'evolucion', 'horarios', 'comparador', 'kbt', 'integrantes'];
 
 export default function Home() {
   const [data, setData] = useState(null);
@@ -34,7 +36,7 @@ export default function Home() {
   const [installEv, setInstallEv] = useState(null);
   const [standalone, setStandalone] = useState(false);
   const [installHint, setInstallHint] = useState(false);
-  const [vidOpen, setVidOpen] = useState(false);
+  const [vidSrc, setVidSrc] = useState(null); // vídeo abierto en la ventana (null = cerrada)
   const [vidOk, setVidOk] = useState(true); // si el archivo no existe, la tarjeta se oculta sola
   useEffect(() => {
     try { setStandalone(window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true); } catch {}
@@ -167,13 +169,13 @@ export default function Home() {
   }, [moreOpen]);
 
   useEffect(() => {
-    if (!vidOpen) return;
-    const onKey = (e) => { if (e.key === 'Escape') setVidOpen(false); };
+    if (!vidSrc) return;
+    const onKey = (e) => { if (e.key === 'Escape') setVidSrc(null); };
     document.addEventListener('keydown', onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
-  }, [vidOpen]);
+  }, [vidSrc]);
 
   // Tema claro / oscuro (se recuerda en el navegador)
   useEffect(() => { try { const t = localStorage.getItem('kbt-theme'); if (t === 'light' || t === 'dark') setTheme(t); } catch {} setThemeReady(true); }, []);
@@ -237,6 +239,7 @@ export default function Home() {
   const r5 = (p) => entry(p, 'RANKED_PREMADE_5x5');
   const r5Best = (m) => Math.max(eloValue(r5(m)), m.alt ? eloValue(r5(m.alt)) : -1);
   const r5List = players.filter((m) => r5(m) || (m.alt && r5(m.alt))).sort((a, b) => r5Best(b) - r5Best(a));
+  const members = MEMBERS.map(([re, src]) => ({ p: players.find((x) => re.test(x.name)), src })).filter((m) => m.p);
   const modeEntry = (p) => (mode === 420 ? solo(p) : flex(p));
   const modeName = queueName(mode);
   const champsOf = (p) => p.champsQ?.[mode] || [];
@@ -338,6 +341,22 @@ export default function Home() {
 .kvid-tx{position:absolute;z-index:1;left:10px;right:10px;bottom:9px;display:flex;flex-direction:column;gap:2px}
 .kvid-tx strong{font-size:14px;line-height:1.15}
 .kvid-tx small{font-size:11px;opacity:.75}
+.mbrs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.mbr{display:grid;grid-template-columns:120px minmax(0,1fr);gap:16px;align-items:center;padding:12px;text-align:left;color:inherit;font:inherit;background:transparent;border:1px solid rgba(200,170,110,.3);transition:border-color .15s,transform .15s}
+button.mbr{cursor:pointer}
+button.mbr:hover{border-color:var(--gold,#c8aa6e);transform:translateY(-2px)}
+button.mbr:hover .kvid-play{transform:scale(1.1)}
+button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3px}
+.mbr-th{position:relative;display:block;aspect-ratio:9/16;overflow:hidden;background:#05101c;border:1px solid rgba(200,170,110,.5)}
+.mbr-th img,.mbr-th video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.mbr-th video{opacity:0;transition:opacity .2s;pointer-events:none}
+.mbr-th video.ok{opacity:1}
+.mbr-tx{display:flex;flex-direction:column;gap:6px;min-width:0}
+.mbr-tx strong{font-size:22px;line-height:1.1;overflow-wrap:anywhere}
+.mbr-rk{display:flex;align-items:center;gap:8px;font-size:14px}
+.mbr-tx small{opacity:.7;font-size:13px}
+.mbr-tx em{margin-top:6px;font-style:normal;font-size:13px;color:var(--gold,#c8aa6e)}
+@media (max-width:1000px){.mbrs{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:900px){.story .story-hero.kh{grid-template-columns:minmax(0,1fr)}.kvid{grid-column:1;grid-row:auto;justify-self:start;margin-top:20px}}
 .kvmodal{position:fixed;inset:0;z-index:2000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(1,6,12,.88)}
 .kvbox{position:relative;height:min(84vh,780px);aspect-ratio:9/16;max-width:94vw;background:#000;border:1px solid rgba(200,170,110,.55);box-shadow:0 20px 60px rgba(0,0,0,.6)}
@@ -357,14 +376,14 @@ export default function Home() {
         <i className="progress" aria-hidden="true" />
         <a className="brand" href="#top">KBT</a>
         <div className="links">
-          {SECTIONS.filter(([id]) => (id !== 'temporadas' || data.seasons?.length) && (id !== 'ranked5s' || r5List.length)).map(([id, label]) => <a key={id} href={`#${id}`} className={`${active === id ? 'cur' : ''} ${MORE_IDS.includes(id) ? 'extra' : ''}`}>{label}</a>)}
+          {SECTIONS.filter(([id]) => (id !== 'temporadas' || data.seasons?.length) && (id !== 'ranked5s' || r5List.length) && (id !== 'integrantes' || members.length)).map(([id, label]) => <a key={id} href={`#${id}`} className={`${active === id ? 'cur' : ''} ${MORE_IDS.includes(id) ? 'extra' : ''}`}>{label}</a>)}
           <a href="#admin" className="extra" onClick={(e) => { e.preventDefault(); openAdmin(); }}>Gestionar</a>
         </div>
         <div className="more">
           <button className={`morebtn ${MORE_IDS.includes(active) ? 'cur' : ''}`} onClick={() => setMoreOpen(!moreOpen)} aria-expanded={moreOpen} aria-haspopup="true">Más <i>▾</i></button>
           {moreOpen && (
             <div className="moremenu" role="menu">
-              {SECTIONS.filter(([id]) => MORE_IDS.includes(id) && (id !== 'temporadas' || data.seasons?.length) && (id !== 'ranked5s' || r5List.length)).map(([id, label]) => <a key={id} href={`#${id}`} role="menuitem" className={active === id ? 'cur' : ''} onClick={() => setMoreOpen(false)}>{label}</a>)}
+              {SECTIONS.filter(([id]) => MORE_IDS.includes(id) && (id !== 'temporadas' || data.seasons?.length) && (id !== 'ranked5s' || r5List.length) && (id !== 'integrantes' || members.length)).map(([id, label]) => <a key={id} href={`#${id}`} role="menuitem" className={active === id ? 'cur' : ''} onClick={() => setMoreOpen(false)}>{label}</a>)}
               <button type="button" role="menuitem" className="instbtn admbtn" onClick={openAdmin}>{showAdmin ? '⚙ Cerrar gestión' : '⚙ Gestionar grupos'}</button>
               {!standalone && (
                 <>
@@ -641,7 +660,7 @@ export default function Home() {
           <h3>Dos equipos. Una sola bandera.</h3>
           <p className="lead">KBT es un equipo fundado por <b>Nikpau16</b> con la unión de dos antiguos equipos que jugaban a League of Legends de manera amateur en Las Palmas de Gran Canaria.</p>
           {vidOk && (
-            <button type="button" className="kvid" onClick={() => setVidOpen(true)} aria-label="Ver el vídeo de cómo nació KBT">
+            <button type="button" className="kvid" onClick={() => setVidSrc('/kbt-historia.mp4')} aria-label="Ver el vídeo de cómo nació KBT">
               <video src="/kbt-historia.mp4#t=0.5" preload="metadata" muted playsInline onError={() => setVidOk(false)} />
               <i className="kvid-play" aria-hidden="true" />
               <b className="kvid-len">0:15</b>
@@ -669,6 +688,15 @@ export default function Home() {
         </div>
       </section>
 
+      {members.length > 0 && (
+        <>
+          <h2 className="sec" id="integrantes">Conoce a nuestros integrantes</h2>
+          <div className="mbrs">
+            {members.map((m) => <MemberCard key={m.p.id} p={m.p} src={m.src} onPlay={setVidSrc} />)}
+          </div>
+        </>
+      )}
+
       <footer className="foot">
         <div className="foot-line" aria-hidden="true"><i /><b>◆</b><i /></div>
         <p className="foot-txt">Hecho por <strong>Rusito</strong> para el equipo <strong>KBT</strong></p>
@@ -684,11 +712,11 @@ export default function Home() {
           ) : <AdminPanel data={data} gid={gid} admin={admin} reload={() => load(gid)} load={load} />}
         </div>
       )}
-      {vidOpen && (
-        <div className="kvmodal" role="dialog" aria-modal="true" aria-label="Cómo nació KBT" onClick={() => setVidOpen(false)}>
+      {vidSrc && (
+        <div className="kvmodal" role="dialog" aria-modal="true" aria-label="Vídeo" onClick={() => setVidSrc(null)}>
           <div className="kvbox" onClick={(e) => e.stopPropagation()}>
-            <button type="button" className="kvclose" onClick={() => setVidOpen(false)} aria-label="Cerrar vídeo" />
-            <video src="/kbt-historia.mp4" controls autoPlay playsInline />
+            <button type="button" className="kvclose" onClick={() => setVidSrc(null)} aria-label="Cerrar vídeo" />
+            <video key={vidSrc} src={vidSrc} controls autoPlay playsInline />
           </div>
         </div>
       )}
@@ -698,6 +726,31 @@ export default function Home() {
     </main>
     </>
   );
+}
+
+function MemberCard({ p, src, onPlay }) {
+  const [ready, setReady] = useState(false);
+  const [bad, setBad] = useState(false); // sin vídeo subido: se muestra la tarjeta sin botón de play
+  const e = entry(p, 'RANKED_SOLO_5x5');
+  const c = p.champs[0]?.name;
+  const inner = (
+    <>
+      <span className="mbr-th">
+        {c && <img src={`https://ddragon.leagueoflegends.com/cdn/img/champion/loading/${c}_0.jpg`} alt="" loading="lazy" onError={hide} />}
+        {!bad && <video src={`${src}#t=0.5`} preload="metadata" muted playsInline className={ready ? 'ok' : ''} onLoadedData={() => setReady(true)} onError={() => setBad(true)} />}
+        {!bad && <i className="kvid-play" aria-hidden="true" />}
+      </span>
+      <span className="mbr-tx">
+        <strong>{nick(p.name)}</strong>
+        {e ? <span className="mbr-rk"><Emblem e={e} size={30} />{tierName(e)} · {e.leaguePoints} LP</span> : <span className="dim">Sin clasificar</span>}
+        {c && <small>Más jugado: {c}</small>}
+        {!bad && <em>Ver presentación</em>}
+      </span>
+    </>
+  );
+  return bad
+    ? <article className="mbr">{inner}</article>
+    : <button type="button" className="mbr" onClick={() => onPlay(src)} aria-label={`Ver el vídeo de ${nick(p.name)}`}>{inner}</button>;
 }
 
 function AdminPanel({ data, gid, admin, reload, load }) {
