@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 import { db } from '@/lib/supabase';
 import { isAdmin } from '@/lib/auth';
+import { MEMBERS, asMember, pickMains, parentOf, soloLp, weekKey, weekStart, predClose, oneLine, communityData, sendSummary, resetHistoryCache, VOTE_CATS, PRED_CATS, STAKES } from '@/lib/social';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,12 +11,6 @@ const SESSION_DAYS = 30;
 const CODE_DAYS = 7;
 const MAX_FAILS = 5;
 const LOCK_MIN = 10;
-
-// Cuentas principales con acceso. No distingue mayúsculas, espacios ni el prefijo «KBT».
-const MEMBERS = ['rusito', 'zacker322', 'jerediaz03', 'halegonsale', 'nikpau16', 'monchitoo', 'mcfly', 'zellow001', 'xunraa', 'dimo89', 'alerroes98'];
-const ALIAS = { alerroes89: 'alerroes98' };
-const core = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/#.*$/, '').replace(/\s+/g, '').replace(/^kbt/, '');
-const asMember = (s) => { const c = core(s); return ALIAS[c] || c; };
 
 class Fail extends Error { constructor(message, status = 400) { super(message); this.status = status; } }
 const json = (data, status = 200) => NextResponse.json(data, { status });
@@ -62,20 +57,6 @@ function cleanTag(text, color) {
   return { tag_text: t, tag_color: String(color).toLowerCase() };
 }
 
-// Si una cuenta secundaria se llama igual que la principal, se queda con la principal
-// (la que no tiene «parent_id»; y si hay dudas, la más antigua).
-const parentOf = (p) => p.parent_id ?? p.parent ?? p.main_id ?? p.alt_of ?? null;
-function pickMains(players) {
-  const best = {};
-  for (const p of players || []) {
-    const c = core(p.game_name);
-    if (!MEMBERS.includes(c)) continue;
-    const cur = best[c];
-    const a = parentOf(p) ? 1 : 0, b = cur ? (parentOf(cur) ? 1 : 0) : 2;
-    if (!cur || a < b || (a === b && p.id < cur.id)) best[c] = p;
-  }
-  return best;
-}
 async function findPlayer(sb, username) {
   const u = asMember(username);
   if (!MEMBERS.includes(u)) return null;
@@ -110,129 +91,7 @@ const locked = (row) => (row?.locked_until || 0) > Date.now() / 1000;
 const lockMsg = (row) => `Demasiados intentos. Espera ${Math.ceil((row.locked_until - Date.now() / 1000) / 60)} min.`;
 
 
-// ---------- Perfil, objetivo, dúo, votos y retos ----------
 const ROLES = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
-const VOTE_CATS = ['mvp', 'play', 'troll'];
-const SOLO = 'RANKED_SOLO_5x5';
-const TIER_IDX = { IRON: 0, BRONZE: 1, SILVER: 2, GOLD: 3, PLATINUM: 4, EMERALD: 5, DIAMOND: 6, MASTER: 7, GRANDMASTER: 7, CHALLENGER: 7 };
-const DIV_LP = { IV: 0, III: 100, II: 200, I: 300 };
-const lpTotal = (tier, rank, lp) => {
-  const i = TIER_IDX[String(tier || '').toUpperCase()];
-  if (i == null) return null;
-  return i >= 7 ? 2800 + (Number(lp) || 0) : i * 400 + (DIV_LP[String(rank || '').toUpperCase()] ?? 0) + (Number(lp) || 0);
-};
-const soloLp = (p) => {
-  const arr = Array.isArray(p?.ranks) ? p.ranks : Object.values(p?.ranks || {});
-  const e = arr.find((x) => x?.queueType === SOLO);
-  return e ? lpTotal(e.tier, e.rank, e.leaguePoints) : null;
-};
-const weekKey = (d = new Date()) => {
-  const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
-  t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7));
-  const y = t.getUTCFullYear();
-  return `${y}-W${String(Math.ceil(((t - Date.UTC(y, 0, 1)) / 86400000 + 1) / 7)).padStart(2, '0')}`;
-};
-const toMs = (v) => { if (v == null) return NaN; if (typeof v === 'number') return v < 1e12 ? v * 1000 : v; const n = Number(v); return Number.isFinite(n) && /^\d+$/.test(String(v)) ? (n < 1e12 ? n * 1000 : n) : Date.parse(v); };
-const oneLine = (s, max) => Array.from(String(s ?? '').normalize('NFKC').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, max).join('');
-const missingTbl = (e) => e && /relation|does not exist|schema cache|column/i.test(e.message || '');
-
-// Cuentas (principal + secundarias) de cada miembro
-function accountsOf(allPlayers, mains) {
-  const out = {};
-  for (const m of Object.values(mains)) out[m.id] = [m.id];
-  for (const p of allPlayers || []) { const par = parentOf(p); if (par && out[par]) out[par].push(p.id); }
-  return out;
-}
-
-// Cierra los retos abiertos cuyo objetivo ya ha alcanzado alguien (primera foto del historial de Solo/Dúo posterior a la creación del reto)
-async function resolveOpen(sb, open, allPlayers, mains) {
-  if (!open.length) return;
-  const acc = accountsOf(allPlayers, mains);
-  const owner = {};
-  for (const [mid, ids] of Object.entries(acc)) for (const id of ids) owner[id] = Number(mid);
-  const { data: hist, error } = await sb.from('lp_history').select('player_id, tier, rank, lp, at').eq('queue_type', SOLO).in('player_id', Object.keys(owner).map(Number)).limit(20000);
-  if (error) return;
-  const byId = Object.fromEntries((allPlayers || []).map((p) => [p.id, p]));
-  for (const c of open) {
-    const since = toMs(c.created_at) || 0;
-    let best = null;
-    for (const mid of c.eligible || []) {
-      let t = Infinity;
-      for (const h of hist || []) {
-        if (owner[h.player_id] !== Number(mid)) continue;
-        const ms = toMs(h.at);
-        if (!(ms >= since - 60000)) continue;
-        const v = lpTotal(h.tier, h.rank, h.lp);
-        if (v != null && v >= c.target_lp && ms < t) t = ms;
-      }
-      if (t === Infinity) for (const id of acc[mid] || []) { const v = soloLp(byId[id]); if (v != null && v >= c.target_lp) t = Math.min(t, Date.now()); }
-      if (t !== Infinity && (!best || t < best.t)) best = { mid: Number(mid), t };
-    }
-    if (best) {
-      await sb.from('challenges').update({ status: 'done', winner_id: best.mid, won_at: new Date(best.t).toISOString() }).eq('id', c.id).eq('status', 'open');
-      c.status = 'done'; c.winner_id = best.mid; c.won_at = new Date(best.t).toISOString();
-    }
-  }
-}
-
-async function communityData(sb, s, rows, allPlayers, mains) {
-  const ids = new Set(Object.values(mains).map((m) => m.id));
-  const now = Math.floor(Date.now() / 1000);
-  const profiles = {}, lfg = [];
-  for (const r of rows) {
-    const o = {};
-    if (r.bio) o.b = r.bio;
-    if (r.fav_champ) o.c = r.fav_champ;
-    if (r.fav_role) o.r = r.fav_role;
-    if (r.goal_lp) o.g = r.goal_lp;
-    if (r.default_acc === 'alt') o.d = 'alt';
-    if (Object.keys(o).length) profiles[r.player_id] = o;
-    if ((r.lfg_until || 0) > now && ids.has(r.player_id)) lfg.push({ id: r.player_id, until: r.lfg_until, note: r.lfg_note || '' });
-  }
-  lfg.sort((a, b) => a.until - b.until);
-
-  const cur = weekKey(), prev = weekKey(new Date(Date.now() - 7 * 86400000));
-  const votes = { week: cur, counts: { mvp: {}, play: {}, troll: {} }, mine: {}, prev: { week: prev, win: {} }, ok: true };
-  const pc = { mvp: {}, play: {}, troll: {} };
-  const vr = await sb.from('member_votes').select('week, category, voter_id, target_id').in('week', [cur, prev]);
-  if (vr.error) votes.ok = false;
-  for (const v of vr.data || []) {
-    if (!VOTE_CATS.includes(v.category)) continue;
-    if (v.week === cur) { votes.counts[v.category][v.target_id] = (votes.counts[v.category][v.target_id] || 0) + 1; if (s && v.voter_id === s.pid) votes.mine[v.category] = v.target_id; }
-    else pc[v.category][v.target_id] = (pc[v.category][v.target_id] || 0) + 1;
-  }
-  for (const c of VOTE_CATS) {
-    const e = Object.entries(pc[c]); if (!e.length) continue;
-    const n = Math.max(...e.map(([, k]) => k));
-    votes.prev.win[c] = { ids: e.filter(([, k]) => k === n).map(([id]) => Number(id)), n };
-  }
-
-  const challenges = { open: [], done: [], score: {}, ok: true };
-  const cr = await sb.from('challenges').select('*').order('id', { ascending: false }).limit(200);
-  if (cr.error) challenges.ok = false;
-  else {
-    const list = cr.data || [];
-    await resolveOpen(sb, list.filter((c) => c.status === 'open'), allPlayers, mains);
-    const pr = await sb.from('challenge_picks').select('challenge_id, voter_id, pick_id').in('challenge_id', list.map((c) => c.id));
-    const picks = {};
-    for (const p of pr.data || []) (picks[p.challenge_id] ||= []).push(p);
-    for (const c of list) {
-      if (c.status === 'cancelled') continue;
-      const ps = picks[c.id] || [];
-      const cnt = {}; for (const p of ps) cnt[p.pick_id] = (cnt[p.pick_id] || 0) + 1;
-      const item = { id: c.id, creator: c.creator_id, target: c.target_lp, eligible: c.eligible || [], winner: c.winner_id, wonAt: c.won_at, at: c.created_at, picks: cnt, mine: s ? ps.find((p) => p.voter_id === s.pid)?.pick_id ?? null : null };
-      if (c.status === 'open') challenges.open.push(item);
-      else {
-        challenges.done.push(item);
-        const sc = (challenges.score[c.winner_id] ||= { w: 0, h: 0 }); sc.w++;
-        for (const p of ps) if (p.pick_id === c.winner_id) (challenges.score[p.voter_id] ||= { w: 0, h: 0 }).h++;
-      }
-    }
-    challenges.open.reverse();
-    challenges.done = challenges.done.slice(0, 12);
-  }
-  return { profiles, lfg, votes, challenges };
-}
 
 export async function GET(req) {
   try {
@@ -255,7 +114,7 @@ export async function GET(req) {
     const mains = pickMains(players);
     let me = null;
     if (s) { const pl = (players || []).find((p) => p.id === s.pid); if (pl) me = { id: pl.id, name: pl.game_name }; }
-    const extra = await communityData(sb, s, rows, players, mains).catch((e) => { console.error('member GET', e); return { profiles: {}, lfg: [], votes: null, challenges: null }; });
+    const extra = await communityData(sb, s, rows, players, mains).catch((e) => { console.error('member GET', e); return { profiles: {}, lfg: [], votes: null, challenges: null, preds: null, stats: null, hof: [], myFavs: [] }; });
     return json({ tags, me, setup: true, maintenance, members: Object.values(mains).map((m) => m.id), ...extra });
   } catch (e) { return json({ error: e.message }, e.status || 500); }
 }
@@ -306,7 +165,7 @@ export async function POST(req) {
 
 
     // ----- Acciones solo para miembros con sesión -----
-    const MEMBER_ONLY = ['change_pw', 'set_profile', 'lfg', 'vote', 'unvote', 'create_challenge', 'challenge_pick', 'challenge_cancel'];
+    const MEMBER_ONLY = ['change_pw', 'set_profile', 'lfg', 'vote', 'unvote', 'create_challenge', 'challenge_pick', 'challenge_cancel', 'set_favs', 'pred_pick'];
     if (MEMBER_ONLY.includes(act)) {
       if (!s && !(admin && act === 'challenge_cancel')) throw new Fail('Inicia sesión para hacer esto.', 401);
       const { data: all } = await sb.from('players').select('*');
@@ -376,6 +235,24 @@ export async function POST(req) {
         return json({ ok: true });
       }
 
+      if (act === 'set_favs') {
+        const f = [...new Set((Array.isArray(body.ids) ? body.ids : []).map(Number))].filter((x) => isMember(x) && x !== s.pid);
+        if (f.length > 3) throw new Fail('Puedes elegir 3 favoritos como máximo.');
+        await save(sb, s.pid, { favs: f });
+        return json({ ok: true });
+      }
+
+      if (act === 'pred_pick') {
+        if (!PRED_CATS.includes(body.category)) throw new Fail('Categoría no válida.');
+        const week = weekKey();
+        if (Date.now() >= predClose(week)) throw new Fail('Las predicciones de esta semana ya se cerraron (hasta el martes a las 23:59).');
+        const t = Number(body.pick_id);
+        if (!isMember(t)) throw new Fail('Ese jugador no es miembro.');
+        const { error } = await sb.from('week_picks').upsert({ week, category: body.category, voter_id: s.pid, pick_id: t }, { onConflict: 'week,category,voter_id' });
+        if (error) throw new Fail(/week_picks/i.test(error.message) ? 'Falta ejecutar member-extras.sql en Supabase.' : error.message, 500);
+        return json({ ok: true });
+      }
+
       if (act === 'create_challenge') {
         const target = Number(body.target_lp);
         if (!(Number.isInteger(target) && target >= 400 && target <= 2800 && target % 100 === 0)) throw new Fail('Rango no válido.');
@@ -405,8 +282,17 @@ export async function POST(req) {
         }
         const pick = Number(body.pick_id);
         if (!(c.eligible || []).map(Number).includes(pick)) throw new Fail('Ese jugador no participa en este reto.');
-        const { error: pe } = await sb.from('challenge_picks').upsert({ challenge_id: c.id, voter_id: s.pid, pick_id: pick }, { onConflict: 'challenge_id,voter_id' });
-        if (pe) throw new Fail(pe.message, 500);
+        const stake = body.stake == null ? 0 : Number(body.stake);
+        if (!STAKES.includes(stake)) throw new Fail('Apuesta no válida.');
+        if (stake > 0) {
+          // Saldo libre = saldo total - apuestas en otros retos abiertos (lo calcula communityData)
+          const cd = await communityData(sb, s, [], all, mains);
+          const b = cd.challenges.bank?.[s.pid];
+          const mineHere = cd.challenges.open.find((x) => x.id === c.id)?.myStake || 0;
+          if (!b || stake > b.avail + mineHere) throw new Fail(`No tienes saldo suficiente (libre: ${b ? b.avail + mineHere : 0} pts).`);
+        }
+        const { error: pe } = await sb.from('challenge_picks').upsert({ challenge_id: c.id, voter_id: s.pid, pick_id: pick, stake }, { onConflict: 'challenge_id,voter_id' });
+        if (pe) throw new Fail(/stake/i.test(pe.message) ? 'Falta ejecutar member-extras.sql en Supabase.' : pe.message, 500);
         return json({ ok: true });
       }
     }
@@ -416,6 +302,11 @@ export async function POST(req) {
       const { error } = await sb.from('site_flags').upsert({ key: 'maintenance', value: body.on ? '1' : '0' }, { onConflict: 'key' });
       if (error) throw new Fail(/site_flags/i.test(error.message) ? 'Falta ejecutar member-extras.sql en Supabase.' : error.message, 500);
       return json({ ok: true, maintenance: !!body.on });
+    }
+
+    if (act === 'send_summary') {
+      if (!admin) throw new Fail('Solo el administrador.', 403);
+      return json(await sendSummary(sb, true));
     }
 
     if (act === 'clear_profile') {
