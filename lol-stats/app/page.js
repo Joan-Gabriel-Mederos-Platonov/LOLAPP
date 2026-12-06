@@ -395,9 +395,9 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
 [data-theme="light"] .ptag{box-shadow:0 0 0 1px rgba(0,0,0,.4)}
 .ico-btn.mebtn.on{color:#0b1220}
 .ico-btn.mebtn.on svg{stroke-width:2.4}
-.mbox{position:relative;width:min(400px,94vw);max-height:92vh;overflow:auto;padding:24px 22px 22px;background:#06101f;color:#e8dcc4;border:1px solid rgba(200,170,110,.55);box-shadow:0 20px 60px rgba(0,0,0,.6)}
-.mbox h3{margin:0 40px 6px 0;font-size:22px;line-height:1.15}
-.mbox p{margin:0 0 14px;font-size:13px;opacity:.75}
+.kvmodal .mbox{position:relative;width:min(400px,94vw);max-height:92vh;overflow:auto;padding:24px 22px 22px;background:#06101f;color:#e8dcc4;border:1px solid rgba(200,170,110,.55);box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.kvmodal .mbox h3{margin:0 40px 6px 0;font-size:22px;line-height:1.15}
+.kvmodal .mbox p{margin:0 0 14px;font-size:13px;opacity:.75}
 .mtabs{display:flex;gap:6px;margin:12px 0 14px}
 .mtabs button{flex:1;min-width:0}
 .mf{display:flex;flex-direction:column;gap:12px}
