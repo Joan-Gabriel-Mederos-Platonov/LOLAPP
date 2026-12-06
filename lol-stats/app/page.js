@@ -30,6 +30,7 @@ export default function Home() {
   const [showAdmin, setShowAdmin] = useState(false);
   const [live, setLive] = useState({});
   const [profile, setProfile] = useState(null);
+  const openProfile = (id) => (comm.me ? setProfile(id) : setMemberOpen(true)); // las fichas solo las ven los miembros con sesión
   const [theme, setTheme] = useState('dark');
   const [themeReady, setThemeReady] = useState(false);
   const [tv, setTv] = useState(false);
@@ -533,7 +534,7 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
             return (
               <tr key={main.id}>
                 <td className="pos">{sort ? i + 1 : eloPos + 1}</td>
-                <td className="c-who"><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={s && TIER_COLOR[s.tier]} /><button className="plink" title={`Ver ficha de ${nick(main.name)}`} onClick={() => setProfile(main.id)}>{nick(p.name)}{acc(p, main)}</button>{tagOf(main)}{altSwitch('ranking', main)}</span>{liveOf(main) && <div className="rank-live"><LiveBadge info={liveOf(main)} champById={champById} /></div>}</td>
+                <td className="c-who"><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={s && TIER_COLOR[s.tier]} /><button className="plink" title={mem ? `Ver ficha de ${nick(main.name)}` : 'Entra como miembro para ver la ficha'} onClick={() => openProfile(main.id)}>{nick(p.name)}{acc(p, main)}</button>{tagOf(main)}{altSwitch('ranking', main)}</span>{liveOf(main) && <div className="rank-live"><LiveBadge info={liveOf(main)} champById={champById} /></div>}</td>
                 {[s, f].map((e, k) => (
                   <td key={k} className={k === 0 ? 'c-solo' : 'c-flex'} data-l={k === 0 ? 'Solo/Dúo' : 'Flex'}>
                     {e ? <span className="eloc"><Emblem e={e} size={34} /><span className="t">{tierName(e)}<small>{e.leaguePoints} LP · {e.wins}V {e.losses}D</small></span></span> : <span className="dim">Sin clasificar</span>}
@@ -581,7 +582,7 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
                 return (
                   <tr key={main.id}>
                     <td className="pos">{i + 1}</td>
-                    <td className="c-who"><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={e && TIER_COLOR[e.tier]} /><button className="plink" title={`Ver ficha de ${nick(main.name)}`} onClick={() => setProfile(main.id)}>{nick(p.name)}{acc(p, main)}</button>{tagOf(main)}{altSwitch('ranked5s', main, p !== main)}</span></td>
+                    <td className="c-who"><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={e && TIER_COLOR[e.tier]} /><button className="plink" title={mem ? `Ver ficha de ${nick(main.name)}` : 'Entra como miembro para ver la ficha'} onClick={() => openProfile(main.id)}>{nick(p.name)}{acc(p, main)}</button>{tagOf(main)}{altSwitch('ranked5s', main, p !== main)}</span></td>
                     <td data-l="Ranked 5s">
                       {e ? <span className="eloc"><Emblem e={e} size={34} /><span className="t">{tierName(e)}<small>{e.leaguePoints} LP · {e.wins}V {e.losses}D</small></span></span> : <span className="dim">Sin clasificar en esta cuenta</span>}
                     </td>
