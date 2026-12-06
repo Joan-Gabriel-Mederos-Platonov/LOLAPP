@@ -454,13 +454,28 @@ export function nextRank(e) {
   return { label: APEX.includes(nt) ? TIER_ES[nt] : `${TIER_ES[nt]} IV`, lp: left };
 }
 
+// Total de LP desde Hierro IV 0 LP: cada liga son 400 LP (4 divisiones de 100 LP). Maestro o superior no tiene divisiones.
+const LIGAS = ['IRON', 'BRONZE', 'SILVER', 'GOLD', 'PLATINUM', 'EMERALD', 'DIAMOND', 'MASTER', 'GRANDMASTER', 'CHALLENGER'];
+const DIV_LP = { IV: 0, III: 100, II: 200, I: 300 };
+export function lpTotal(e) {
+  if (!e) return null;
+  const lp = e.leaguePoints || 0;
+  const t = Math.max(0, LIGAS.indexOf(e.tier));
+  if (t >= 7) return 7 * 400 + lp;
+  return t * 400 + (DIV_LP[e.rank] || 0) + lp;
+}
+
 export function Distance({ e, above, aboveName }) {
   if (!e) return <span className="dim">–</span>;
   const nx = nextRank(e);
-  const gap = above ? Math.round((eloValue(above) - eloValue(e)) * 4) : null;
+  const gap = above ? lpTotal(above) - lpTotal(e) : null;
   return (
     <span className="dist">
-      {above == null ? <b className="lead-tag">Líder</b> : <span>a <b>{Math.max(gap, 0)} LP</b> de {aboveName}</span>}
+      {above === null ? <b className="lead-tag">Líder</b>
+        : gap == null ? null
+        : gap > 0 ? <span>a <b>{gap} LP</b> de {aboveName}</span>
+        : gap === 0 ? <span>empatado con <b>{aboveName}</b></span>
+        : <span><b>{-gap} LP</b> por delante de {aboveName}</span>}
       {nx && <small>{nx.lp} LP para {nx.label}</small>}
     </span>
   );
