@@ -322,23 +322,29 @@ export default function Home() {
 .rail .gem{position:absolute;left:-4px;top:0;width:9px;height:9px;margin-top:-5px;background:var(--gold,#c8aa6e);
   box-shadow:0 0 10px var(--gold,#c8aa6e);transform:translateY(calc(var(--sp,0)*(100vh - 9px))) rotate(45deg);will-change:transform}
 @media (max-width:1300px){.rails{display:none}}
-.kvid{display:flex;align-items:center;gap:18px;margin:26px 0 8px;padding:12px 22px 12px 12px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;
-  border:1px solid rgba(200,170,110,.35);transition:border-color .15s,transform .15s}
-.kvid:hover{border-color:var(--gold,#c8aa6e);transform:translateY(-1px)}
+.story-hero{position:relative}
+.kvid{position:absolute;z-index:2;right:clamp(24px,3.2vw,52px);top:50%;transform:translateY(-50%);display:block;width:128px;aspect-ratio:9/16;padding:0;overflow:hidden;cursor:pointer;color:#fff;font:inherit;text-align:left;background:#05101c;
+  border:1px solid rgba(200,170,110,.55);box-shadow:0 12px 34px rgba(0,0,0,.45);transition:border-color .15s,box-shadow .15s,transform .15s}
+.kvid:hover{border-color:var(--gold,#c8aa6e);box-shadow:0 14px 40px rgba(0,0,0,.55),0 0 0 1px rgba(200,170,110,.25);transform:translateY(calc(-50% - 2px))}
 .kvid:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3px}
-.kvid-th{position:relative;flex:none;width:96px;aspect-ratio:9/16;overflow:hidden;background:#05101c;border:1px solid rgba(200,170,110,.5)}
-.kvid-th video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
-.kvid-play{position:absolute;left:50%;top:50%;width:42px;height:42px;margin:-21px 0 0 -21px;border-radius:50%;background:rgba(2,9,18,.72);border:1px solid var(--gold,#c8aa6e);transition:transform .15s}
-.kvid-play::after{content:"";position:absolute;left:16px;top:12px;border-left:13px solid var(--gold,#c8aa6e);border-top:8px solid transparent;border-bottom:8px solid transparent}
+.kvid video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.kvid::after{content:"";position:absolute;inset:0;background:linear-gradient(to top,rgba(2,9,18,.92) 0,rgba(2,9,18,.35) 40%,transparent 64%)}
+.kvid-play{position:absolute;z-index:1;left:50%;top:44%;width:40px;height:40px;margin:-20px 0 0 -20px;border-radius:50%;background:rgba(2,9,18,.72);border:1px solid var(--gold,#c8aa6e);transition:transform .15s}
+.kvid-play::after{content:"";position:absolute;left:15px;top:11px;border-left:12px solid var(--gold,#c8aa6e);border-top:8px solid transparent;border-bottom:8px solid transparent}
 .kvid:hover .kvid-play{transform:scale(1.1)}
-.kvid-len{position:absolute;right:5px;bottom:5px;padding:1px 5px;font-size:11px;font-weight:600;color:#fff;background:rgba(2,9,18,.78)}
-.kvid-tx{display:flex;flex-direction:column;gap:4px}
-.kvid-tx strong{font-size:18px}
-.kvid-tx small{opacity:.7;font-size:13px}
+.kvid-len{position:absolute;z-index:1;right:6px;top:6px;padding:1px 5px;font-size:11px;font-weight:600;color:#fff;background:rgba(2,9,18,.78)}
+.kvid-tx{position:absolute;z-index:1;left:10px;right:10px;bottom:9px;display:flex;flex-direction:column;gap:2px}
+.kvid-tx strong{font-size:14px;line-height:1.15}
+.kvid-tx small{font-size:11px;opacity:.75}
+@media (max-width:1240px){.kvid{position:relative;right:auto;top:auto;transform:none;margin-top:20px}.kvid:hover{transform:none}}
 .kvmodal{position:fixed;inset:0;z-index:2000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(1,6,12,.88)}
 .kvbox{position:relative;height:min(84vh,780px);aspect-ratio:9/16;max-width:94vw;background:#000;border:1px solid rgba(200,170,110,.55);box-shadow:0 20px 60px rgba(0,0,0,.6)}
 .kvbox video{width:100%;height:100%;object-fit:contain;display:block}
-.kvclose{position:absolute;right:-14px;top:-14px;z-index:1;width:32px;height:32px;border-radius:50%;cursor:pointer;color:#fff;font-size:14px;line-height:1;background:#05101c;border:1px solid var(--gold,#c8aa6e)}
+.kvclose{position:absolute;right:10px;top:10px;z-index:1;width:34px;height:34px;padding:0;border-radius:50%;cursor:pointer;background:rgba(2,9,18,.72);border:1px solid var(--gold,#c8aa6e)}
+.kvclose::before,.kvclose::after{content:"";position:absolute;left:50%;top:50%;width:14px;height:2px;margin:-1px 0 0 -7px;background:#fff;border-radius:1px}
+.kvclose::before{transform:rotate(45deg)}
+.kvclose::after{transform:rotate(-45deg)}
+.kvclose:hover{border-color:#fff}
 .kvclose:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:2px}
 `}</style>
       <div className="rails" aria-hidden="true">
@@ -632,17 +638,15 @@ export default function Home() {
           <span className="kicker">Las Palmas de Gran Canaria</span>
           <h3>Dos equipos. Una sola bandera.</h3>
           <p className="lead">KBT es un equipo fundado por <b>Nikpau16</b> con la unión de dos antiguos equipos que jugaban a League of Legends de manera amateur en Las Palmas de Gran Canaria.</p>
-        </div>
-        {vidOk && (
-          <button type="button" className="kvid" onClick={() => setVidOpen(true)} aria-label="Ver el vídeo de cómo nació KBT">
-            <span className="kvid-th">
+          {vidOk && (
+            <button type="button" className="kvid" onClick={() => setVidOpen(true)} aria-label="Ver el vídeo de cómo nació KBT">
               <video src="/kbt-historia.mp4#t=0.5" preload="metadata" muted playsInline onError={() => setVidOk(false)} />
               <i className="kvid-play" aria-hidden="true" />
               <b className="kvid-len">0:15</b>
-            </span>
-            <span className="kvid-tx"><strong>Así nació KBT</strong><small>Nikpau16, fundador · 15 s</small></span>
-          </button>
-        )}
+              <span className="kvid-tx"><strong>Así nació KBT</strong><small>Nikpau16, fundador</small></span>
+            </button>
+          )}
+        </div>
         <div className="timeline">
           <div className="tl"><b>01</b><h4>Los orígenes</h4><p>Dos equipos amateur de la misma ciudad, con las mismas ganas de jugar, mejorar y pasarlo bien en la Grieta del Invocador. Cada uno con su historia, sus rachas y sus partidas inolvidables.</p></div>
           <div className="tl"><b>02</b><h4>La unión</h4><p>Con Nikpau16 al frente, los dos grupos decidieron dejar de ir cada uno por su lado y juntar lo mejor de ambos. De esa fusión nació KBT.</p></div>
@@ -681,7 +685,7 @@ export default function Home() {
       {vidOpen && (
         <div className="kvmodal" role="dialog" aria-modal="true" aria-label="Cómo nació KBT" onClick={() => setVidOpen(false)}>
           <div className="kvbox" onClick={(e) => e.stopPropagation()}>
-            <button type="button" className="kvclose" onClick={() => setVidOpen(false)} aria-label="Cerrar vídeo">✕</button>
+            <button type="button" className="kvclose" onClick={() => setVidOpen(false)} aria-label="Cerrar vídeo" />
             <video src="/kbt-historia.mp4" controls autoPlay playsInline />
           </div>
         </div>
