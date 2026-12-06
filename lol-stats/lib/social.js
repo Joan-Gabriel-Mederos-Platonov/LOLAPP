@@ -1,0 +1,345 @@
+// Lógica compartida de las funciones de miembros (perfil, votos, retos, apuestas, predicciones, récords y resumen).
+// Va en lol-stats/lib/social.js. La usan /api/member y /api/weekly.
+
+export const SOLO = 'RANKED_SOLO_5x5';
+export const DAY = 86400000;
+export const MEMBERS = ['rusito', 'zacker322', 'jerediaz03', 'halegonsale', 'nikpau16', 'monchitoo', 'mcfly', 'zellow001', 'xunraa', 'dimo89', 'alerroes98'];
+const ALIAS = { alerroes89: 'alerroes98' };
+export const core = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/#.*$/, '').replace(/\s+/g, '').replace(/^kbt/, '');
+export const asMember = (s) => { const c = core(s); return ALIAS[c] || c; };
+
+export const TIER_ES = ['Hierro', 'Bronce', 'Plata', 'Oro', 'Platino', 'Esmeralda', 'Diamante', 'Maestro'];
+const DIVN = ['IV', 'III', 'II', 'I'];
+const TIER_IDX = { IRON: 0, BRONZE: 1, SILVER: 2, GOLD: 3, PLATINUM: 4, EMERALD: 5, DIAMOND: 6, MASTER: 7, GRANDMASTER: 7, CHALLENGER: 7 };
+const DIV_LP = { IV: 0, III: 100, II: 200, I: 300 };
+export const lpTotal = (tier, rank, lp) => {
+  const i = TIER_IDX[String(tier || '').toUpperCase()];
+  if (i == null) return null;
+  return i >= 7 ? 2800 + (Number(lp) || 0) : i * 400 + (DIV_LP[String(rank || '').toUpperCase()] ?? 0) + (Number(lp) || 0);
+};
+export const rankLabel = (v) => (v >= 2800 ? 'Maestro' : `${TIER_ES[Math.floor(v / 400)]} ${DIVN[Math.floor((v % 400) / 100)]}`);
+const rankFull = (v) => (v >= 2800 ? `Maestro+ · ${v - 2800} LP` : `${rankLabel(v)} · ${v % 100} LP`);
+export const soloLp = (p) => {
+  const arr = Array.isArray(p?.ranks) ? p.ranks : Object.values(p?.ranks || {});
+  const e = arr.find((x) => x?.queueType === SOLO);
+  return e ? lpTotal(e.tier, e.rank, e.leaguePoints) : null;
+};
+export const toMs = (v) => { if (v == null) return NaN; if (typeof v === 'number') return v < 1e12 ? v * 1000 : v; const n = Number(v); return Number.isFinite(n) && /^\d+$/.test(String(v)) ? (n < 1e12 ? n * 1000 : n) : Date.parse(v); };
+export const oneLine = (s, max) => Array.from(String(s ?? '').normalize('NFKC').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, max).join('');
+
+// ---------- Semanas (lunes 00:00 UTC) ----------
+export const weekKey = (d = new Date()) => {
+  const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7));
+  const y = t.getUTCFullYear();
+  return `${y}-W${String(Math.ceil(((t - Date.UTC(y, 0, 1)) / DAY + 1) / 7)).padStart(2, '0')}`;
+};
+export const weekStart = (key) => {
+  const [y, w] = String(key).split('-W').map(Number);
+  const j4 = Date.UTC(y, 0, 4);
+  const mon = j4 - (((new Date(j4).getUTCDay()) || 7) - 1) * DAY;
+  return mon + (w - 1) * 7 * DAY;
+};
+
+// ---------- Miembros y cuentas ----------
+export const parentOf = (p) => p.parent_id ?? p.parent ?? p.main_id ?? p.alt_of ?? null;
+// Si una cuenta secundaria se llama igual que la principal, gana la principal (sin parent_id; si hay dudas, la más antigua)
+export function pickMains(players) {
+  const best = {};
+  for (const p of players || []) {
+    const c = core(p.game_name);
+    if (!MEMBERS.includes(c)) continue;
+    const cur = best[c];
+    const a = parentOf(p) ? 1 : 0, b = cur ? (parentOf(cur) ? 1 : 0) : 2;
+    if (!cur || a < b || (a === b && p.id < cur.id)) best[c] = p;
+  }
+  return best;
+}
+export function accountsOf(allPlayers, mains) {
+  const out = {};
+  for (const m of Object.values(mains)) out[m.id] = [m.id];
+  for (const p of allPlayers || []) { const par = parentOf(p); if (par && out[par]) out[par].push(p.id); }
+  return out;
+}
+
+// ---------- Historial de LP (Solo/Dúo), con caché corta para no cargar la base de datos ----------
+let HC = { t: 0, rows: null };
+export async function loadHistory(sb) {
+  if (HC.rows && Date.now() - HC.t < (globalThis.__HC_TTL ?? 45000)) return HC.rows;
+  const { data, error } = await sb.from('lp_history').select('player_id, tier, rank, lp, wins, at').eq('queue_type', SOLO).order('at', { ascending: false }).limit(20000);
+  if (error) return HC.rows || [];
+  const rows = (data || []).map((h) => ({ pid: h.player_id, ms: toMs(h.at), v: lpTotal(h.tier, h.rank, h.lp), w: Number(h.wins) || 0 }))
+    .filter((r) => r.v != null && Number.isFinite(r.ms)).sort((a, b) => a.ms - b.ms);
+  HC = { t: Date.now(), rows };
+  return rows;
+}
+export const resetHistoryCache = () => { HC = { t: 0, rows: null }; };
+
+// S[miembro][cuenta] = filas ordenadas
+export function buildSeries(rows, acc) {
+  const owner = {};
+  for (const [m, ids] of Object.entries(acc)) for (const id of ids) owner[id] = m;
+  const S = {};
+  for (const r of rows) { const m = owner[r.pid]; if (m == null) continue; ((S[m] ||= {})[r.pid] ||= []).push(r); }
+  return S;
+}
+// Mejor LP total (entre cuentas) y victorias sumadas, según la última foto anterior o igual a t
+export function valueAt(S, mid, t) {
+  let v = null, w = null;
+  for (const arr of Object.values(S[mid] || {})) {
+    let lo = 0, hi = arr.length - 1, k = -1;
+    while (lo <= hi) { const m = (lo + hi) >> 1; if (arr[m].ms <= t) { k = m; lo = m + 1; } else hi = m - 1; }
+    if (k >= 0) { v = v == null ? arr[k].v : Math.max(v, arr[k].v); w = (w || 0) + arr[k].w; }
+  }
+  return v == null ? null : { v, w };
+}
+function firstFrom(S, mid, a) {
+  let best = null;
+  for (const arr of Object.values(S[mid] || {})) for (const r of arr) { if (r.ms >= a) { if (!best || r.ms < best.ms) best = r; break; } }
+  return best && { v: best.v, w: best.w };
+}
+// Cambio de LP y de victorias en [a, b]
+export function deltas(S, mids, a, b) {
+  const lp = {}, wins = {};
+  for (const mid of mids) {
+    const end = valueAt(S, mid, b);
+    if (!end) continue;
+    const start = valueAt(S, mid, a - 1) || firstFrom(S, mid, a);
+    if (!start) continue;
+    lp[mid] = end.v - start.v;
+    wins[mid] = Math.max(0, end.w - start.w);
+  }
+  return { lp, wins };
+}
+const winnersOf = (d) => {
+  const e = Object.entries(d || {}); if (!e.length) return [];
+  const max = Math.max(...e.map(([, n]) => n));
+  return max > 0 ? e.filter(([, n]) => n === max).map(([id]) => Number(id)) : [];
+};
+
+// ---------- Salón de la fama (con fecha, a partir del historial) ----------
+function hallOfFame(S, mids) {
+  const best = { peak: null, day: null, week: null, drop: null };
+  const upd = (k, mid, val, at, hi = true) => { const c = best[k]; if (!c || (hi ? val > c.val : val < c.val)) best[k] = { mid: Number(mid), val, at }; };
+  const nowMs = Date.now();
+  for (const mid of mids) {
+    const all = Object.values(S[mid] || {}).flat();
+    if (!all.length) continue;
+    all.sort((a, b) => a.ms - b.ms);
+    for (const r of all) if (!best.peak || r.v > best.peak.val) upd('peak', mid, r.v, r.ms);
+    const d0 = Math.floor(all[0].ms / DAY) * DAY;
+    let prev = null; const ends = [];
+    for (let d = d0; d <= nowMs; d += DAY) {
+      const cur = valueAt(S, mid, d + DAY - 1);
+      ends.push({ d, v: cur?.v ?? null });
+      if (prev != null && cur) { const g = cur.v - prev; if (g > 0) upd('day', mid, g, d); if (g < 0) upd('drop', mid, g, d, false); }
+      if (cur) prev = cur.v;
+    }
+    for (let i = 7; i < ends.length; i++) { if (ends[i].v != null && ends[i - 7].v != null) { const g = ends[i].v - ends[i - 7].v; if (g > 0) upd('week', mid, g, ends[i].d); } }
+  }
+  const out = [];
+  if (best.peak) out.push({ key: 'peak', icon: '🏔️', title: 'Mayor rango alcanzado', id: best.peak.mid, value: rankFull(best.peak.val), at: best.peak.at });
+  if (best.day) out.push({ key: 'day', icon: '📈', title: 'Mayor subida en un día', id: best.day.mid, value: `+${best.day.val} LP`, at: best.day.at });
+  if (best.week) out.push({ key: 'week', icon: '🚀', title: 'Mayor subida en una semana', id: best.week.mid, value: `+${best.week.val} LP`, at: best.week.at });
+  if (best.drop) out.push({ key: 'drop', icon: '📉', title: 'Mayor bajada en un día', id: best.drop.mid, value: `${best.drop.val} LP`, at: best.drop.at });
+  return out;
+}
+
+// ---------- Retos: cierre automático ----------
+async function resolveOpen(sb, open, S, allPlayers) {
+  if (!open.length) return;
+  const byId = Object.fromEntries((allPlayers || []).map((p) => [p.id, p]));
+  for (const c of open) {
+    const since = (toMs(c.created_at) || 0) - 60000;
+    let best = null;
+    for (const mid of c.eligible || []) {
+      let t = Infinity;
+      for (const arr of Object.values(S[mid] || {})) for (const r of arr) if (r.ms >= since && r.v >= c.target_lp && r.ms < t) t = r.ms;
+      if (t === Infinity) {
+        const own = [mid, ...(allPlayers || []).filter((p) => parentOf(p) === Number(mid)).map((p) => p.id)];
+        if (own.some((id) => (soloLp(byId[id]) ?? -1) >= c.target_lp)) t = Date.now();
+      }
+      if (t !== Infinity && (!best || t < best.t)) best = { mid: Number(mid), t };
+    }
+    if (best) {
+      const iso = new Date(best.t).toISOString();
+      await sb.from('challenges').update({ status: 'done', winner_id: best.mid, won_at: iso }).eq('id', c.id).eq('status', 'open');
+      c.status = 'done'; c.winner_id = best.mid; c.won_at = iso;
+    }
+  }
+}
+
+export const STAKES = [0, 10, 25, 50, 100];
+const BASE_BANK = 100, MIN_BANK = 20, PRED_PTS = 25;
+export const PRED_CATS = ['lp', 'wins'];
+export const VOTE_CATS = ['mvp', 'play', 'troll'];
+export const predClose = (key) => weekStart(key) + 2 * DAY; // se puede predecir hasta el martes 23:59 UTC
+
+// ---------- Todo lo que necesita la web ----------
+export async function communityData(sb, s, rows, allPlayers, mains) {
+  const mids = Object.values(mains).map((m) => m.id);
+  const nowSec = Math.floor(Date.now() / 1000), nowMs = Date.now();
+  const acc = accountsOf(allPlayers, mains);
+  const S = buildSeries(await loadHistory(sb), acc);
+  const cur = weekKey(), prev = weekKey(new Date(nowMs - 7 * DAY));
+  const wStart = weekStart(cur);
+
+  // Perfiles, dúo y favoritos
+  const profiles = {}, lfg = [];
+  let myFavs = [];
+  for (const r of rows) {
+    const o = {};
+    if (r.bio) o.b = r.bio;
+    if (r.fav_champ) o.c = r.fav_champ;
+    if (r.fav_role) o.r = r.fav_role;
+    if (r.goal_lp) o.g = r.goal_lp;
+    if (r.default_acc === 'alt') o.d = 'alt';
+    if (Object.keys(o).length) profiles[r.player_id] = o;
+    if ((r.lfg_until || 0) > nowSec && mids.includes(r.player_id)) lfg.push({ id: r.player_id, until: r.lfg_until, note: r.lfg_note || '' });
+    if (s && r.player_id === s.pid && Array.isArray(r.favs)) myFavs = r.favs.map(Number).filter((x) => mids.includes(x)).slice(0, 3);
+  }
+  lfg.sort((a, b) => a.until - b.until);
+
+  // Evolución semanal, subidas de liga y gráfica corta
+  const wk = deltas(S, mids, wStart, nowMs);
+  const week7 = deltas(S, mids, nowMs - 7 * DAY, nowMs);
+  const promo = {}, spark = {};
+  for (const mid of mids) {
+    const now = valueAt(S, mid, nowMs), then = valueAt(S, mid, nowMs - 7 * DAY);
+    if (now && then && Math.min(7, Math.floor(now.v / 400)) > Math.min(7, Math.floor(then.v / 400))) promo[mid] = TIER_ES[Math.min(7, Math.floor(now.v / 400))];
+    const pts = []; let last = null;
+    for (let i = 13; i >= 0; i--) { const v = valueAt(S, mid, nowMs - i * DAY)?.v ?? last; if (v != null) { pts.push(v); last = v; } }
+    if (pts.length >= 2) spark[mid] = pts;
+  }
+  const stats = { week: cur, lp: wk.lp, wins: wk.wins, lp7: week7.lp, wins7: week7.wins, promo, spark };
+  const hof = hallOfFame(S, mids);
+
+  // Votos semanales + histórico
+  const votes = { week: cur, counts: { mvp: {}, play: {}, troll: {} }, mine: {}, prev: { week: prev, win: {} }, history: [], ok: true };
+  const vr = await sb.from('member_votes').select('week, category, voter_id, target_id').limit(5000);
+  if (vr.error) votes.ok = false;
+  const byWeek = {};
+  for (const v of vr.data || []) {
+    if (!VOTE_CATS.includes(v.category)) continue;
+    if (v.week === cur) { votes.counts[v.category][v.target_id] = (votes.counts[v.category][v.target_id] || 0) + 1; if (s && v.voter_id === s.pid) votes.mine[v.category] = v.target_id; }
+    else ((byWeek[v.week] ||= {})[v.category] ||= {})[v.target_id] = ((byWeek[v.week][v.category] || {})[v.target_id] || 0) + 1;
+  }
+  const weeks = Object.keys(byWeek).sort().reverse();
+  for (const wkKey of weeks.slice(0, 26)) {
+    const win = {};
+    for (const c of VOTE_CATS) {
+      const e = Object.entries(byWeek[wkKey][c] || {}); if (!e.length) continue;
+      const n = Math.max(...e.map(([, k]) => k));
+      win[c] = { ids: e.filter(([, k]) => k === n).map(([id]) => Number(id)), n };
+    }
+    votes.history.push({ week: wkKey, win });
+    if (wkKey === prev) votes.prev.win = win;
+  }
+
+  // Predicciones de la semana
+  const preds = { ok: true, week: cur, closes: predClose(cur), open: nowMs < predClose(cur), counts: { lp: {}, wins: {} }, mine: {}, live: { lp: wk.lp, wins: wk.wins }, prev: null, score: {} };
+  const weekHits = {};
+  const pr = await sb.from('week_picks').select('week, category, voter_id, pick_id').limit(5000);
+  if (pr.error) preds.ok = false;
+  else {
+    const resCache = {};
+    const result = (k) => (resCache[k] ||= (() => { const a = weekStart(k); const d = deltas(S, mids, a, a + 7 * DAY - 1); return { lp: winnersOf(d.lp), wins: winnersOf(d.wins) }; })());
+    const pastWeeks = {};
+    for (const p of pr.data || []) {
+      if (!PRED_CATS.includes(p.category)) continue;
+      if (p.week === cur) {
+        if (s && p.voter_id === s.pid) preds.mine[p.category] = p.pick_id;
+        if (!preds.open) preds.counts[p.category][p.pick_id] = (preds.counts[p.category][p.pick_id] || 0) + 1;
+      } else if (weekStart(p.week) + 7 * DAY <= nowMs) {
+        const w = result(p.week);
+        const sc = (preds.score[p.voter_id] ||= { hits: 0, total: 0 });
+        sc.total++;
+        if (w[p.category].includes(p.pick_id)) { sc.hits++; weekHits[p.voter_id] = (weekHits[p.voter_id] || 0) + 1; }
+        pastWeeks[p.week] = w;
+      }
+    }
+    const lastW = Object.keys(pastWeeks).sort().pop();
+    if (lastW) preds.prev = { week: lastW, win: pastWeeks[lastW] };
+  }
+
+  // Retos (+ apuestas con puntos ficticios)
+  const challenges = { open: [], done: [], score: {}, bank: {}, ok: true };
+  const cr = await sb.from('challenges').select('*').order('id', { ascending: false }).limit(200);
+  if (cr.error) challenges.ok = false;
+  else {
+    const list = cr.data || [];
+    await resolveOpen(sb, list.filter((c) => c.status === 'open'), S, allPlayers);
+    let pk = await sb.from('challenge_picks').select('challenge_id, voter_id, pick_id, stake').in('challenge_id', list.map((c) => c.id));
+    if (pk.error) pk = await sb.from('challenge_picks').select('challenge_id, voter_id, pick_id').in('challenge_id', list.map((c) => c.id));
+    const picks = {};
+    for (const p of pk.data || []) (picks[p.challenge_id] ||= []).push({ ...p, stake: Number(p.stake) || 0 });
+    const net = {}, locked = {};
+    for (const c of list) {
+      if (c.status === 'cancelled') continue;
+      const ps = picks[c.id] || [];
+      const cnt = {}, pool = {};
+      for (const p of ps) { cnt[p.pick_id] = (cnt[p.pick_id] || 0) + 1; pool[p.pick_id] = (pool[p.pick_id] || 0) + p.stake; }
+      const mine = s ? ps.find((p) => p.voter_id === s.pid) : null;
+      const item = { id: c.id, creator: c.creator_id, target: c.target_lp, eligible: c.eligible || [], winner: c.winner_id, wonAt: c.won_at, at: c.created_at, picks: cnt, pool, total: ps.reduce((a, p) => a + p.stake, 0), mine: mine ? mine.pick_id : null, myStake: mine ? mine.stake : 0 };
+      if (c.status === 'open') {
+        challenges.open.push(item);
+        for (const p of ps) locked[p.voter_id] = (locked[p.voter_id] || 0) + p.stake;
+      } else {
+        challenges.done.push(item);
+        (challenges.score[c.winner_id] ||= { w: 0, h: 0 }).w++;
+        for (const p of ps) if (p.pick_id === c.winner_id) (challenges.score[p.voter_id] ||= { w: 0, h: 0 }).h++;
+        const pot = ps.reduce((a, p) => a + p.stake, 0);
+        const win = ps.filter((p) => p.pick_id === c.winner_id);
+        const sw = win.reduce((a, p) => a + p.stake, 0);
+        if (pot && sw) for (const p of ps) net[p.voter_id] = (net[p.voter_id] || 0) + (p.pick_id === c.winner_id ? Math.round((p.stake / sw) * pot) : 0) - p.stake;
+      }
+    }
+    challenges.open.reverse();
+    challenges.done = challenges.done.slice(0, 12);
+    for (const mid of mids) {
+      const bal = Math.max(MIN_BANK, Math.round(BASE_BANK + (net[mid] || 0) + PRED_PTS * (weekHits[mid] || 0)));
+      challenges.bank[mid] = { bal, locked: locked[mid] || 0, avail: bal - (locked[mid] || 0), net: Math.round((net[mid] || 0) + PRED_PTS * (weekHits[mid] || 0)) };
+    }
+  }
+  return { profiles, lfg, votes, challenges, preds, stats, hof, myFavs };
+}
+
+// ---------- Resumen semanal (Discord) ----------
+export async function buildSummary(sb) {
+  const { data: rows } = await sb.from('member_auth').select('*');
+  const { data: players } = await sb.from('players').select('*');
+  const mains = pickMains(players);
+  const d = await communityData(sb, null, rows || [], players, mains);
+  const nm = (id) => { const p = (players || []).find((x) => x.id === Number(id)); return p ? String(p.game_name).replace(/^kbt\s*/i, '').replace(/#.*/, '') : '—'; };
+  const top = (obj) => { const e = Object.entries(obj || {}); if (!e.length) return null; const n = Math.max(...e.map(([, v]) => v)); return n > 0 ? { n, ids: e.filter(([, v]) => v === n).map(([k]) => k) } : null; };
+  const L = [`📊 **Resumen semanal de KBT** · ${d.stats.week}`];
+  const mvp = top(d.votes.counts?.mvp);
+  if (mvp) L.push(`🏅 **MVP de la semana:** ${mvp.ids.map(nm).join(', ')} (${mvp.n} voto${mvp.n > 1 ? 's' : ''})`);
+  const lp = top(d.stats.lp);
+  if (lp) L.push(`📈 **Quien más ha subido:** ${lp.ids.map(nm).join(', ')} (+${lp.n} LP)`);
+  const wn = top(d.stats.wins);
+  if (wn) L.push(`🏆 **Más victorias:** ${wn.ids.map(nm).join(', ')} (${wn.n})`);
+  const promos = Object.entries(d.stats.promo || {});
+  if (promos.length) L.push(`⬆️ **Subieron de liga:** ${promos.map(([id, t]) => `${nm(id)} → ${t}`).join(', ')}`);
+  const lastDone = d.challenges.ok ? d.challenges.done[0] : null;
+  if (lastDone && lastDone.wonAt && nowWithin(lastDone.wonAt, 7)) L.push(`🎯 **Reto cerrado:** ${nm(lastDone.winner)} llegó primero a ${rankLabel(lastDone.target)}`);
+  const open = d.challenges.ok ? d.challenges.open[0] : null;
+  if (open) L.push(`🎯 **Reto del momento:** ¿quién llega antes a ${rankLabel(open.target)}? Participan ${open.eligible.length} jugadores`);
+  if (L.length === 1) L.push('Semana tranquila: todavía no hay datos que contar.');
+  L.push('👉 https://kbt-team.vercel.app');
+  return L.join('\n').slice(0, 1900);
+}
+const nowWithin = (iso, days) => Date.now() - Date.parse(iso) < days * DAY;
+
+export async function sendSummary(sb, force = false) {
+  const key = weekKey();
+  const fl = await sb.from('site_flags').select('value').eq('key', 'weekly_sent').maybeSingle();
+  if (!force && fl.data?.value === key) return { ok: true, sent: false, reason: 'Esta semana ya se envió.' };
+  const text = await buildSummary(sb);
+  const url = process.env.DISCORD_WEBHOOK_URL;
+  if (!url) return { ok: true, sent: false, reason: 'Falta la variable DISCORD_WEBHOOK_URL en Vercel.', text };
+  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: text, allowed_mentions: { parse: [] } }) });
+  if (!r.ok) return { ok: false, sent: false, reason: `Discord respondió ${r.status}.`, text };
+  await sb.from('site_flags').upsert({ key: 'weekly_sent', value: key }, { onConflict: 'key' });
+  return { ok: true, sent: true, text };
+}
