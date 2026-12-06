@@ -316,8 +316,8 @@ export function Seasons({ seasons }) {
 }
 
 /* ---------- Ficha de jugador ---------- */
-export function Profile({ main, mode, ver, champById, duos, stat, onClose }) {
-  const [v, setV] = useState('main');
+export function Profile({ main, mode, ver, champById, duos, stat, onClose, extra, defAlt }) {
+  const [v, setV] = useState(defAlt && main.alt ? 'alt' : 'main');
   useEffect(() => {
     const k = (e) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', k);
@@ -346,6 +346,7 @@ export function Profile({ main, mode, ver, champById, duos, stat, onClose }) {
                 <button className={v === 'alt' ? 'on' : ''} onClick={() => setV('alt')}>Secundaria</button>
               </span>
             )}
+            {extra}
           </div>
         </header>
         <div className="mranks">
