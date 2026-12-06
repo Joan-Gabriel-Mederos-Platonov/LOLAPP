@@ -411,8 +411,8 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
 .msw button{width:24px;height:24px;min-width:0;padding:0;border-radius:50%;border:2px solid rgba(255,255,255,.18)}
 .msw button.on{border-color:#fff;box-shadow:0 0 0 2px rgba(0,0,0,.5)}
 .msw input[type=color]{width:34px;height:28px;padding:0;border:1px solid rgba(255,255,255,.25);background:none;cursor:pointer}
-.mrow{display:flex;gap:8px}
-.mrow button{flex:1}
+.mfrow{display:flex;gap:8px}
+.mfrow button{flex:1}
 .mout{align-self:flex-start;background:none;border:0;text-decoration:underline;opacity:.7;cursor:pointer;padding:4px 0}
 .mcode{font-size:16px;letter-spacing:.12em;color:var(--gold,#c8aa6e)}
 @media (max-width:900px){.story .story-hero.kh{grid-template-columns:minmax(0,1fr)}.kvid{grid-column:1;grid-row:auto;justify-self:start;margin-top:20px}}
