@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { queueName, eloValue, ALLOWED_QUEUES } from '@/lib/queues';
 import { TIER_COLOR, APEX, nick, pct, entry, tierName, iconUrl, hide, Emblem, Avatar, ago, kdaOf, short, CountUp, Wr, heatStyle } from './ui';
-import { MemberModal, MemberAdmin, LfgBar, VotesPanel, ChallengesPanel, ProfileLine, GoalBar, PTag, COMMUNITY_CSS } from './community';
+import { MemberModal, MemberAdmin, LfgBar, VotesPanel, ChallengesPanel, ProfileLine, GoalBar, PTag, MaintenanceSwitch, MaintenanceScreen, COMMUNITY_CSS } from './community';
 import { Distance, lpTotal, WeekRecap, TeamChamps, FormDots, LiveBadge, LiveBanner, Awards, LpChart, Hours, RolesGrid, Partners, Compare, Seasons, Profile, shareImage } from './extras';
 
 const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['ranked5s', 'Ranked 5s'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['roles', 'Roles'], ['duos', 'Duos'], ['premios', 'Premios'], ['retos', 'Retos'], ['evolucion', 'Evolución'], ['horarios', 'Horarios'], ['comparador', 'Comparar'], ['temporadas', 'Temporadas'], ['kbt', 'KBT'], ['integrantes', 'Integrantes']];
@@ -74,7 +74,11 @@ export default function Home() {
   }, []);
 
   const loadTags = useCallback(async () => {
-    try { const r = await fetch('/api/member', { cache: 'no-store' }); const d = await r.json(); if (!d.error) setComm(d); } catch {}
+    try {
+      const saved = sessionStorage.getItem('adminpw');
+      const r = await fetch('/api/member', { cache: 'no-store', headers: saved ? { 'x-admin-password': saved } : {} });
+      const d = await r.json(); if (!d.error) setComm(d);
+    } catch { setComm((c) => (Object.keys(c).length ? c : { setup: false })); }
   }, []);
 
   useEffect(() => {
@@ -120,7 +124,7 @@ export default function Home() {
     return d;
   }
   async function login() {
-    if (await admin({ action: 'check' })) { setAdminOk(true); sessionStorage.setItem('adminpw', pw); setMsg(''); }
+    if (await admin({ action: 'check' })) { setAdminOk(true); sessionStorage.setItem('adminpw', pw); setMsg(''); loadTags(); }
   }
 
   useEffect(() => {
@@ -242,6 +246,8 @@ export default function Home() {
   }, [data]);
 
   if (!data) return <main><p className="dim">Cargando…</p></main>;
+  if (!Object.keys(comm).length) return <main><p className="dim">Cargando…</p></main>;
+  if (comm.maintenance && !adminOk) return <><style>{COMMUNITY_CSS}</style><MaintenanceScreen pw={pw} setPw={setPw} onLogin={login} msg={msg} /></>;
 
   const players = data.players || [];
   const solo = (p) => entry(p, 'RANKED_SOLO_5x5');
@@ -484,6 +490,7 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
       {data.pending > 0 && !busy && <div className="notice">Quedan {data.pending} partidas por descargar. Pulsa «Actualizar datos» para continuar.</div>}
       {data.unresolved?.length > 0 && <div className="notice">Cuentas sin vincular: {data.unresolved.join(', ')}. Revisa que el Riot ID esté bien escrito.</div>}
 
+      {comm.maintenance && <div className="mnt-bar" role="status"><b>🔒 La web está cerrada al público.</b><span className="dim">Solo la ves tú como administrador.</span><button type="button" className="mini" onClick={openAdmin}>Gestionar</button></div>}
       <LiveBanner live={live} players={players} champById={champById} />
       <LfgBar lfg={comm.lfg} players={players} me={mem} now={now} onChange={loadTags} />
       <span id="ranking" className="anchor" />
@@ -776,7 +783,7 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
               <input type="password" placeholder="Contraseña de administrador" value={pw} onChange={(e) => setPw(e.target.value)} />
               <button onClick={login}>Entrar</button>
             </div>
-          ) : <AdminPanel data={data} gid={gid} admin={admin} pw={pw} reloadTags={loadTags} reload={() => load(gid)} load={load} />}
+          ) : <AdminPanel data={data} gid={gid} admin={admin} pw={pw} maint={!!comm.maintenance} reloadTags={loadTags} reload={() => load(gid)} load={load} />}
         </div>
       )}
       {vidSrc && (
@@ -824,7 +831,7 @@ function MemberCard({ p, src, onPlay, tag, prof, cur, ver }) {
     : <button type="button" className="mbr" onClick={() => onPlay(src)} aria-label={`Ver el vídeo de ${nick(p.name)}`}>{inner}</button>;
 }
 
-function AdminPanel({ data, gid, admin, pw, reloadTags, reload, load }) {
+function AdminPanel({ data, gid, admin, pw, maint, reloadTags, reload, load }) {
   const [rid, setRid] = useState('');
   const [gname, setGname] = useState('');
   const [altOf, setAltOf] = useState('');
@@ -832,6 +839,7 @@ function AdminPanel({ data, gid, admin, pw, reloadTags, reload, load }) {
   const [slabel, setSlabel] = useState('');
   return (
     <>
+      <MaintenanceSwitch pw={pw} on={maint} onChange={reloadTags} />
       <div className="row">
         <input placeholder="Nombre#TAG" value={rid} onChange={(e) => setRid(e.target.value)} />
         <button onClick={async () => { if (await admin({ action: 'add_player', group_id: gid, riot_id: rid })) { setRid(''); reload(); } }}>Añadir jugador a este grupo</button>
