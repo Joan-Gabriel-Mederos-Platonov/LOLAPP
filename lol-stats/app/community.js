@@ -249,6 +249,50 @@ export function MemberAdmin({ pw, onTags }) {
   );
 }
 
+/* ---------- Modo mantenimiento ---------- */
+export function MaintenanceSwitch({ pw, on, onChange }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const flip = async () => {
+    if (!on && !confirm('¿Cerrar la web? Nadie podrá verla hasta que la abras de nuevo (tú sí, con tu contraseña de administrador).')) return;
+    setBusy(true); setErr('');
+    const r = await memberApi({ action: 'set_maintenance', on: !on }, pw);
+    setBusy(false);
+    if (!r.ok) { setErr(r.error); return; }
+    await onChange();
+  };
+  return (
+    <>
+      <h4 className="subsec" style={{ margin: '0 0 8px' }}>Modo mantenimiento</h4>
+      <div className="row">
+        <button type="button" className={on ? 'on' : ''} onClick={flip} disabled={busy}>{busy ? 'Un momento…' : on ? 'Abrir la web al público' : 'Cerrar la web (mantenimiento)'}</button>
+      </div>
+      <p className="dim" style={{ margin: 0 }}>{on ? 'La web está cerrada: los visitantes ven un aviso de mantenimiento.' : 'La web está abierta.'}</p>
+      {err && <div className="merr" role="alert">{err}</div>}
+    </>
+  );
+}
+
+export function MaintenanceScreen({ pw, setPw, onLogin, msg }) {
+  return (
+    <main className="mnt">
+      <div className="mnt-box">
+        <span className="kicker">KBT Stats</span>
+        <h1>Volvemos pronto</h1>
+        <p>La web está en mantenimiento. Estamos preparando algo nuevo.</p>
+        <details>
+          <summary>Acceso del administrador</summary>
+          <form className="mnt-f" onSubmit={(e) => { e.preventDefault(); onLogin(); }}>
+            <input type="password" placeholder="Contraseña de administrador" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" />
+            <button type="submit" className="on">Entrar</button>
+          </form>
+          {msg && <div className="merr" role="alert">{msg}</div>}
+        </details>
+      </div>
+    </main>
+  );
+}
+
 /* ---------- «Busco dúo» ---------- */
 const left = (until, now) => {
   const m = Math.max(1, Math.round((until * 1000 - now) / 60000));
@@ -509,6 +553,15 @@ button.can:hover{border-color:var(--gold,#c8aa6e);background:rgba(200,170,110,.0
 .cm-new{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
 .cm-new select{flex:1 1 220px;min-width:0;max-width:320px}
 
+.mnt{min-height:100vh;display:grid;place-items:center;padding:24px;text-align:center}
+.mnt-box{width:min(460px,100%);padding:32px 24px;border:1px solid rgba(200,170,110,.5);background:#06101f;color:#e8dcc4}
+.mnt-box h1{margin:8px 0 10px;font-size:34px;line-height:1.1;color:var(--gold,#c8aa6e)}
+.mnt-box p{margin:0 0 20px;opacity:.8}
+.mnt-box details{font-size:13px;opacity:.85}
+.mnt-box summary{cursor:pointer;opacity:.7}
+.mnt-f{display:flex;gap:8px;margin-top:12px}
+.mnt-f input{flex:1;min-width:0}
+.mnt-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:10px 0;padding:8px 12px;border:1px solid rgba(255,70,85,.5);background:rgba(255,70,85,.08)}
 @media (max-width:1000px){.cm-votes{grid-template-columns:minmax(0,1fr)}.cm-chs,.cm-chs.two{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:520px){.cm-two{grid-template-columns:minmax(0,1fr)}.cm-card{padding:12px}.cm-lfg{padding:8px 10px}.cm-row{grid-template-columns:minmax(0,84px) minmax(0,1fr) auto}}
 `;
