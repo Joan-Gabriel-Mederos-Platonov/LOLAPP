@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { queueName, eloValue, ALLOWED_QUEUES } from '@/lib/queues';
 import { TIER_COLOR, APEX, nick, pct, entry, tierName, iconUrl, hide, Emblem, Avatar, ago, kdaOf, short, CountUp, Wr, heatStyle } from './ui';
-import { Distance, WeekRecap, TeamChamps, FormDots, LiveBadge, LiveBanner, Awards, LpChart, Hours, RolesGrid, Partners, Compare, Seasons, Profile, shareImage } from './extras';
+import { Distance, lpTotal, WeekRecap, TeamChamps, FormDots, LiveBadge, LiveBanner, Awards, LpChart, Hours, RolesGrid, Partners, Compare, Seasons, Profile, shareImage } from './extras';
 
 const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['ranked5s', 'Ranked 5s'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['roles', 'Roles'], ['duos', 'Duos'], ['premios', 'Premios'], ['evolucion', 'Evolución'], ['horarios', 'Horarios'], ['comparador', 'Comparar'], ['temporadas', 'Temporadas'], ['kbt', 'KBT'], ['integrantes', 'Integrantes']];
 const MORE_IDS = ['roles', 'horarios', 'temporadas', 'kbt', 'integrantes']; // en escritorio van dentro de «Más»
@@ -237,8 +237,16 @@ export default function Home() {
   const totalOf = (p) => ALLOWED_QUEUES.reduce((a, q) => { const m = stat(p, q); if (m) { a.games += m.games; a.wins += m.wins; } return a; }, { games: 0, wins: 0 });
   // Ranked 5s: cola experimental de equipos de 5 (en Riot es RANKED_PREMADE_5x5). Tiene su propia clasificación.
   const r5 = (p) => entry(p, 'RANKED_PREMADE_5x5');
-  const r5Best = (m) => Math.max(eloValue(r5(m)), m.alt ? eloValue(r5(m.alt)) : -1);
-  const r5List = players.filter((m) => r5(m) || (m.alt && r5(m.alt))).sort((a, b) => r5Best(b) - r5Best(a));
+  // Cuenta que se muestra en Ranked 5s: la elegida; si no hay elección, la principal (o la secundaria si solo ella tiene rango)
+  const r5Pick = (main) => {
+    const v = views[`ranked5s:${main.id}`];
+    if (main.alt && v) return v === 'alt' ? main.alt : main;
+    return !r5(main) && main.alt && r5(main.alt) ? main.alt : main;
+  };
+  const r5List = players
+    .filter((m) => r5(m) || (m.alt && r5(m.alt)))
+    .map((main) => { const p = r5Pick(main); return { main, p, e: r5(p) }; })
+    .sort((a, b) => (lpTotal(b.e) ?? -1) - (lpTotal(a.e) ?? -1));
   const members = MEMBERS.map(([re, src]) => ({ p: players.find((x) => re.test(x.name)), src })).filter((m) => m.p);
   const modeEntry = (p) => (mode === 420 ? solo(p) : flex(p));
   const modeName = queueName(mode);
@@ -259,9 +267,9 @@ export default function Home() {
   // Cuentas secundarias: cada sección recuerda por separado qué cuenta se está viendo
   const pick = (sec, main) => (main.alt && views[`${sec}:${main.id}`] === 'alt' ? main.alt : main);
   const acc = (p, main) => (p !== main ? <small className="acc">{p.name}</small> : null);
-  const altSwitch = (sec, main) => {
+  const altSwitch = (sec, main, shownAlt) => {
     if (!main.alt) return null;
-    const on = views[`${sec}:${main.id}`] === 'alt';
+    const on = shownAlt ?? views[`${sec}:${main.id}`] === 'alt';
     const set = (v) => setViews((o) => ({ ...o, [`${sec}:${main.id}`]: v }));
     return (
       <span className="altsw" role="group" aria-label="Cuenta a mostrar">
@@ -479,7 +487,7 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
                     {e ? <span className="eloc"><Emblem e={e} size={34} /><span className="t">{tierName(e)}<small>{e.leaguePoints} LP · {e.wins}V {e.losses}D</small></span></span> : <span className="dim">Sin clasificar</span>}
                   </td>
                 ))}
-                <td className="c-dist"><Distance e={modeEntry(p)} above={aboveM ? modeEntry(aboveM) : null} aboveName={aboveM ? nick(aboveM.name) : ''} /></td>
+                <td className="c-dist"><Distance e={modeEntry(p)} above={aboveM ? modeEntry(pick('ranking', aboveM)) : null} aboveName={aboveM ? nick(aboveM.name) : ''} /></td>
                 <td className="c-form"><FormDots p={p} /></td>
                 <td className="num c-g" data-l="Partidas">{(stat(p, mode) || { games: 0 }).games}</td>
                 <td className="num c-wr" data-l="Winrate"><Wr wins={(stat(p, mode) || { wins: 0 }).wins} games={(stat(p, mode) || { games: 0 }).games} /></td>
@@ -514,16 +522,14 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
           <div className="wrap"><table className="rank">
             <thead><tr><th></th><th>Jugador</th><th>Ranked 5s</th><th>Distancia</th><th className="num">Partidas</th><th className="num">Winrate</th></tr></thead>
             <tbody>
-              {r5List.map((main, i) => {
-                const p = pick('ranked5s', main);
-                const e = r5(p);
-                const prev = i > 0 ? r5List[i - 1] : null;
-                const above = prev ? r5(pick('ranked5s', prev)) : null;
+              {r5List.map(({ main, p, e }, i) => {
+                const prev = i > 0 ? r5List[i - 1].main : null;
+                const above = i > 0 ? r5List[i - 1].e : null;
                 const games = e ? e.wins + e.losses : 0;
                 return (
                   <tr key={main.id}>
                     <td className="pos">{i + 1}</td>
-                    <td className="c-who"><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={e && TIER_COLOR[e.tier]} /><button className="plink" title={`Ver ficha de ${nick(main.name)}`} onClick={() => setProfile(main.id)}>{nick(p.name)}{acc(p, main)}</button>{altSwitch('ranked5s', main)}</span></td>
+                    <td className="c-who"><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={e && TIER_COLOR[e.tier]} /><button className="plink" title={`Ver ficha de ${nick(main.name)}`} onClick={() => setProfile(main.id)}>{nick(p.name)}{acc(p, main)}</button>{altSwitch('ranked5s', main, p !== main)}</span></td>
                     <td data-l="Ranked 5s">
                       {e ? <span className="eloc"><Emblem e={e} size={34} /><span className="t">{tierName(e)}<small>{e.leaguePoints} LP · {e.wins}V {e.losses}D</small></span></span> : <span className="dim">Sin clasificar en esta cuenta</span>}
                     </td>
