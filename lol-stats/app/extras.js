@@ -325,7 +325,7 @@ export function Profile({ main, mode, ver, champById, duos, stat, onClose, extra
     return () => { window.removeEventListener('keydown', k); document.body.style.overflow = ''; };
   }, [onClose]);
   const p = v === 'alt' && main.alt ? main.alt : main;
-  const solo = entry(p, 'RANKED_SOLO_5x5'), flex = entry(p, 'RANKED_FLEX_SR');
+  const solo = entry(p, 'RANKED_SOLO_5x5'), flex = entry(p, 'RANKED_FLEX_SR'), r5 = entry(p, 'RANKED_PREMADE_5x5');
   const champs = p.champsQ?.[mode] || [];
   const roles = Object.entries(p.roles || {});
   const rt = roles.reduce((a, [, n]) => a + n, 0);
@@ -350,7 +350,7 @@ export function Profile({ main, mode, ver, champById, duos, stat, onClose, extra
           </div>
         </header>
         <div className="mranks">
-          {[['Solo/Dúo', solo], ['Flex', flex]].map(([n, e]) => (
+          {[['Solo/Dúo', solo], ['Flex', flex], ...(r5 ? [['Ranked 5s', r5]] : [])].map(([n, e]) => (
             <div key={n} className="eloc"><Emblem e={e} size={44} /><span className="t">{e ? tierName(e) : 'Sin clasificar'}<small>{n}{e ? ` · ${e.leaguePoints} LP · ${e.wins}V ${e.losses}D` : ''}</small></span></div>
           ))}
         </div>
