@@ -222,7 +222,7 @@ export function MemberModal({ me, tags, prof, champs, onClose, onChange }) {
 }
 
 /* ---------- Panel del administrador ---------- */
-export function MemberAdmin({ pw, onTags }) {
+export function MemberAdmin({ pw, onTags, challenges, players }) {
   const [list, setList] = useState([]);
   const [sel, setSel] = useState('');
   const [msg, setMsg] = useState('');
@@ -245,6 +245,17 @@ export function MemberAdmin({ pw, onTags }) {
       </div>
       {code && who && <p className="dim" style={{ margin: 0 }}>Código para {nick(who.name)}: <b className="mcode">{code}</b>. Pásaselo; lo usa en «Primera vez o restablecer», vale una vez y caduca en 7 días. Si genera otro, el anterior deja de valer.</p>}
       {msg && <p className="dim" style={{ margin: 0 }}>{msg}</p>}
+      {challenges?.open?.length > 0 && (
+        <>
+          <h4 className="subsec" style={{ margin: '18px 0 8px' }}>Retos abiertos</h4>
+          {challenges.open.map((c) => (
+            <div className="row" key={c.id}>
+              <span>¿Quién llega antes a {rankLabel(c.target)}? · creado por {nick((players || []).find((p) => p.id === c.creator)?.name || '—')}</span>
+              <button type="button" onClick={async () => { if (confirm('¿Cancelar este reto?') && await call({ action: 'challenge_cancel', id: c.id })) onTags?.(); }}>Cancelar reto</button>
+            </div>
+          ))}
+        </>
+      )}
     </>
   );
 }
@@ -462,7 +473,7 @@ export function ChallengesPanel({ ch, players, me, curOf, ver, now, adminPw, onC
             </ul>
             <footer>
               <small className="dim">{me ? 'Toca a quien creas que llegará primero.' : 'Entra para hacer tu predicción.'}</small>
-              {(me?.id === c.creator || adminPw) && <button type="button" className="mini" disabled={busy} onClick={() => confirm('¿Cancelar este reto?') && run({ action: 'challenge_cancel', id: c.id }, me?.id === c.creator ? undefined : adminPw)}>Cancelar</button>}
+              {me?.id === c.creator && <button type="button" className="mini" disabled={busy} onClick={() => confirm('¿Cancelar este reto?') && run({ action: 'challenge_cancel', id: c.id })}>Cancelar</button>}
             </footer>
           </article>
         ))}
