@@ -707,7 +707,7 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
       {comm.challenges?.ok && (
         <>
           <h2 className="sec" id="retos">Retos del grupo</h2>
-          <ChallengesPanel ch={comm.challenges} players={players} me={mem} curOf={curOf} ver={ver} now={now} adminPw={adminOk ? pw : ''} onChange={loadTags} onLogin={() => setMemberOpen(true)} />
+          <ChallengesPanel ch={comm.challenges} players={players} me={mem} curOf={curOf} ver={ver} now={now} onChange={loadTags} onLogin={() => setMemberOpen(true)} />
         </>
       )}
 
@@ -783,7 +783,7 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
               <input type="password" placeholder="Contraseña de administrador" value={pw} onChange={(e) => setPw(e.target.value)} />
               <button onClick={login}>Entrar</button>
             </div>
-          ) : <AdminPanel data={data} gid={gid} admin={admin} pw={pw} maint={!!comm.maintenance} reloadTags={loadTags} reload={() => load(gid)} load={load} />}
+          ) : <AdminPanel data={data} gid={gid} admin={admin} pw={pw} maint={!!comm.maintenance} challenges={comm.challenges} reloadTags={loadTags} reload={() => load(gid)} load={load} />}
         </div>
       )}
       {vidSrc && (
@@ -831,7 +831,7 @@ function MemberCard({ p, src, onPlay, tag, prof, cur, ver }) {
     : <button type="button" className="mbr" onClick={() => onPlay(src)} aria-label={`Ver el vídeo de ${nick(p.name)}`}>{inner}</button>;
 }
 
-function AdminPanel({ data, gid, admin, pw, maint, reloadTags, reload, load }) {
+function AdminPanel({ data, gid, admin, pw, maint, challenges, reloadTags, reload, load }) {
   const [rid, setRid] = useState('');
   const [gname, setGname] = useState('');
   const [altOf, setAltOf] = useState('');
@@ -877,7 +877,7 @@ function AdminPanel({ data, gid, admin, pw, maint, reloadTags, reload, load }) {
           <button key={t.label} onClick={async () => { if (confirm(`¿Borrar la temporada guardada "${t.label}"?`) && await admin({ action: 'delete_season', label: t.label })) reload(); }}>Borrar «{t.label}»</button>
         ))}
       </div>
-      <MemberAdmin pw={pw} onTags={reloadTags} />
+      <MemberAdmin pw={pw} onTags={reloadTags} challenges={challenges} players={data.players} />
     </>
   );
 }
