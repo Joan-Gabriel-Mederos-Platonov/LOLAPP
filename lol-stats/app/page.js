@@ -37,6 +37,9 @@ export default function Home() {
   const [standalone, setStandalone] = useState(false);
   const [installHint, setInstallHint] = useState(false);
   const [vidSrc, setVidSrc] = useState(null); // vídeo abierto en la ventana (null = cerrada)
+  const [tags, setTags] = useState({}); // etiquetas por id de jugador: { id: { t: texto, c: color } }
+  const [mem, setMem] = useState(null); // miembro con sesión iniciada
+  const [memberOpen, setMemberOpen] = useState(false);
   const [vidOk, setVidOk] = useState(true); // si el archivo no existe, la tarjeta se oculta sola
   useEffect(() => {
     try { setStandalone(window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true); } catch {}
@@ -66,15 +69,20 @@ export default function Home() {
     return d;
   }, []);
 
+  const loadTags = useCallback(async () => {
+    try { const r = await fetch('/api/member', { cache: 'no-store' }); const d = await r.json(); setTags(d.tags || {}); setMem(d.me || null); } catch {}
+  }, []);
+
   useEffect(() => {
     load(null);
+    loadTags();
     fetch('https://ddragon.leagueoflegends.com/api/versions.json').then((r) => r.json()).then((v) => { setVer(v[0]); return fetch(`https://ddragon.leagueoflegends.com/cdn/${v[0]}/data/en_US/champion.json`); })
       .then((r) => r.json()).then((j) => setChampById(Object.fromEntries(Object.values(j.data).map((c) => [Number(c.key), c.id])))).catch(() => {});
     const tick = setInterval(() => setNow(Date.now()), 30000);
     const saved = sessionStorage.getItem('adminpw');
     if (saved) { setPw(saved); setAdminOk(true); }
     return () => clearInterval(tick);
-  }, [load]);
+  }, [load, loadTags]);
 
   async function refresh() {
     setBusy(true); setMsg('Actualizando…');
@@ -167,6 +175,13 @@ export default function Home() {
     document.addEventListener('click', close); document.addEventListener('keydown', close);
     return () => { document.removeEventListener('click', close); document.removeEventListener('keydown', close); };
   }, [moreOpen]);
+
+  useEffect(() => {
+    if (!memberOpen) return;
+    const onKey = (e) => { if (e.key === 'Escape') setMemberOpen(false); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [memberOpen]);
 
   useEffect(() => {
     if (!vidSrc) return;
@@ -278,6 +293,7 @@ export default function Home() {
       </span>
     );
   };
+  const tagOf = (main) => <PTag t={tags[main.id]} />;
   const colorOf = (n) => { const e = byName[n] && solo(byName[n]); return e ? TIER_COLOR[e.tier] : undefined; };
 
   const sortVal = (p, k) => {
@@ -365,6 +381,30 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
 .mbr-tx small{opacity:.7;font-size:13px}
 .mbr-tx em{margin-top:6px;font-style:normal;font-size:13px;color:var(--gold,#c8aa6e)}
 @media (max-width:1000px){.mbrs{grid-template-columns:minmax(0,1fr)}}
+.ptag{display:inline-flex;align-items:center;flex:none;height:18px;padding:0 7px;margin-left:8px;vertical-align:middle;font-size:11px;font-weight:700;line-height:1;letter-spacing:.05em;white-space:nowrap;box-shadow:0 0 0 1px rgba(255,255,255,.3),0 0 0 2px rgba(0,0,0,.35)}
+[data-theme="light"] .ptag{box-shadow:0 0 0 1px rgba(0,0,0,.4)}
+.mebtn.on{color:var(--gold,#c8aa6e)}
+.mbox{position:relative;width:min(400px,94vw);max-height:92vh;overflow:auto;padding:24px 22px 22px;background:#06101f;color:#e8dcc4;border:1px solid rgba(200,170,110,.55);box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.mbox h3{margin:0 40px 6px 0;font-size:22px;line-height:1.15}
+.mbox p{margin:0 0 14px;font-size:13px;opacity:.75}
+.mtabs{display:flex;gap:6px;margin:12px 0 14px}
+.mtabs button{flex:1;min-width:0}
+.mf{display:flex;flex-direction:column;gap:12px}
+.mf label{display:flex;flex-direction:column;gap:5px;font-size:12px;opacity:.9}
+.mf input[type=text],.mf input[type=password]{width:100%;box-sizing:border-box}
+.mnote{font-size:12px;opacity:.7}
+.merr{padding:8px 10px;font-size:13px;color:#ff8a93;background:rgba(255,70,85,.1);border:1px solid rgba(255,70,85,.4)}
+.mok{padding:8px 10px;font-size:13px;color:#7fe3c0;background:rgba(25,240,224,.08);border:1px solid rgba(25,240,224,.35)}
+.mprev{display:flex;align-items:center;min-height:44px;padding:0 14px;font-size:17px;background:rgba(255,255,255,.03);border:1px solid rgba(200,170,110,.3)}
+.mcol{display:flex;flex-direction:column;gap:6px;font-size:12px}
+.msw{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.msw button{width:24px;height:24px;min-width:0;padding:0;border-radius:50%;border:2px solid rgba(255,255,255,.18)}
+.msw button.on{border-color:#fff;box-shadow:0 0 0 2px rgba(0,0,0,.5)}
+.msw input[type=color]{width:34px;height:28px;padding:0;border:1px solid rgba(255,255,255,.25);background:none;cursor:pointer}
+.mrow{display:flex;gap:8px}
+.mrow button{flex:1}
+.mout{align-self:flex-start;background:none;border:0;text-decoration:underline;opacity:.7;cursor:pointer;padding:4px 0}
+.mcode{font-size:16px;letter-spacing:.12em;color:var(--gold,#c8aa6e)}
 @media (max-width:900px){.story .story-hero.kh{grid-template-columns:minmax(0,1fr)}.kvid{grid-column:1;grid-row:auto;justify-self:start;margin-top:20px}}
 .kvmodal{position:fixed;inset:0;z-index:2000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(1,6,12,.88)}
 .kvbox{position:relative;height:min(84vh,780px);aspect-ratio:9/16;max-width:94vw;background:#000;border:1px solid rgba(200,170,110,.55);box-shadow:0 20px 60px rgba(0,0,0,.6)}
@@ -408,6 +448,7 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
         </div>
         <div className="tools">
           <button className="ico-btn" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} title={theme === 'dark' ? 'Modo claro' : 'Modo oscuro'} aria-label="Cambiar tema">{theme === 'dark' ? '☀' : '☾'}</button>
+          <button className={`ico-btn mebtn ${mem ? 'on' : ''}`} onClick={() => setMemberOpen(true)} title={mem ? `Sesión iniciada: ${nick(mem.name)}` : 'Acceso de miembros'} aria-label="Acceso de miembros"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" /></svg></button>
           <button className={`ico-btn tvbtn ${tv ? 'on' : ''}`} onClick={toggleTv} title="Modo TV: pantalla completa que recorre las secciones" aria-label="Modo TV">▣</button>
         </div>
         <button className={`cta ${busy ? 'busy' : ''}`} onClick={refresh} disabled={busy} aria-label={busy ? 'Actualizando datos' : 'Actualizar datos'}><span className="lbl">{busy ? 'Actualizando…' : 'Actualizar'}</span><span className="ric" aria-hidden="true">⟳</span></button>
@@ -450,7 +491,7 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
                 <span className="place">{place}</span>
                 {main.alt && <span className="altsw-pod">{altSwitch('podio', main)}</span>}
                 <span className="emb"><Emblem e={e} size={place === 1 ? 70 : 58} /></span>
-                <h3 title={p.name}>{nick(p.name)}{acc(p, main)}</h3>
+                <h3 title={p.name}>{nick(p.name)}{tagOf(main)}{acc(p, main)}</h3>
                 <div className="elo">{e ? `${tierName(e)} · ${e.leaguePoints} LP` : 'Sin clasificar'}</div>
                 <div className="meta">{c ? `Más jugado: ${c}` : 'Sin partidas esta season'}</div>
                 {liveOf(main) && <LiveBadge info={liveOf(main)} champById={champById} />}
@@ -481,7 +522,7 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
             return (
               <tr key={main.id}>
                 <td className="pos">{sort ? i + 1 : eloPos + 1}</td>
-                <td className="c-who"><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={s && TIER_COLOR[s.tier]} /><button className="plink" title={`Ver ficha de ${nick(main.name)}`} onClick={() => setProfile(main.id)}>{nick(p.name)}{acc(p, main)}</button>{altSwitch('ranking', main)}</span>{liveOf(main) && <div className="rank-live"><LiveBadge info={liveOf(main)} champById={champById} /></div>}</td>
+                <td className="c-who"><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={s && TIER_COLOR[s.tier]} /><button className="plink" title={`Ver ficha de ${nick(main.name)}`} onClick={() => setProfile(main.id)}>{nick(p.name)}{acc(p, main)}</button>{tagOf(main)}{altSwitch('ranking', main)}</span>{liveOf(main) && <div className="rank-live"><LiveBadge info={liveOf(main)} champById={champById} /></div>}</td>
                 {[s, f].map((e, k) => (
                   <td key={k} className={k === 0 ? 'c-solo' : 'c-flex'} data-l={k === 0 ? 'Solo/Dúo' : 'Flex'}>
                     {e ? <span className="eloc"><Emblem e={e} size={34} /><span className="t">{tierName(e)}<small>{e.leaguePoints} LP · {e.wins}V {e.losses}D</small></span></span> : <span className="dim">Sin clasificar</span>}
@@ -505,7 +546,7 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
         <tbody>
           {players.map((main) => { const p = pick('winrates', main); return (
             <tr key={main.id}>
-              <td><span className="who">{nick(p.name)}{acc(p, main)}{altSwitch('winrates', main)}</span></td>
+              <td><span className="who">{nick(p.name)}{tagOf(main)}{acc(p, main)}{altSwitch('winrates', main)}</span></td>
               {queuesInUse.map((q) => {
                 const m = stat(p, q);
                 return <td key={q} className="heat" style={m ? heatStyle(m.wins, m.games) : {}}>{m ? <>{pct(m.wins, m.games)}% <small>({m.games})</small></> : <span className="dim">–</span>}</td>;
@@ -529,7 +570,7 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
                 return (
                   <tr key={main.id}>
                     <td className="pos">{i + 1}</td>
-                    <td className="c-who"><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={e && TIER_COLOR[e.tier]} /><button className="plink" title={`Ver ficha de ${nick(main.name)}`} onClick={() => setProfile(main.id)}>{nick(p.name)}{acc(p, main)}</button>{altSwitch('ranked5s', main, p !== main)}</span></td>
+                    <td className="c-who"><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={e && TIER_COLOR[e.tier]} /><button className="plink" title={`Ver ficha de ${nick(main.name)}`} onClick={() => setProfile(main.id)}>{nick(p.name)}{acc(p, main)}</button>{tagOf(main)}{altSwitch('ranked5s', main, p !== main)}</span></td>
                     <td data-l="Ranked 5s">
                       {e ? <span className="eloc"><Emblem e={e} size={34} /><span className="t">{tierName(e)}<small>{e.leaguePoints} LP · {e.wins}V {e.losses}D</small></span></span> : <span className="dim">Sin clasificar en esta cuenta</span>}
                     </td>
@@ -548,7 +589,7 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
       <div className="cards">
         {players.map((main) => { const p = pick('maestrias', main); return (
           <article className="card mastery" key={main.id}>
-            <h3 title={p.name}>{nick(p.name)}{acc(p, main)}{/nikpau16/i.test(main.name) && <span className="badge">Fundador</span>}{altSwitch('maestrias', main)}</h3>
+            <h3 title={p.name}>{nick(p.name)}{tagOf(main)}{acc(p, main)}{/nikpau16/i.test(main.name) && <span className="badge">Fundador</span>}{altSwitch('maestrias', main)}</h3>
             <div className="mrow">
               {p.mastery.length === 0 && <span className="dim">Sin datos todavía</span>}
               {p.mastery.map((m, i) => {
@@ -573,7 +614,7 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
           <article className="card" key={main.id}>
             <div className="banner">
               {champsOf(p)[0] && <img src={`https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${champsOf(p)[0].name}_0.jpg`} alt="" loading="lazy" onError={hide} />}
-              <h3 title={p.name}>{nick(p.name)}{acc(p, main)}</h3>
+              <h3 title={p.name}>{nick(p.name)}{tagOf(main)}{acc(p, main)}</h3>
               <span className="altsw-ban">{altSwitch('campeones', main)}</span>
             </div>
             {champsOf(p).length === 0 && <div className="empty">Sin partidas descargadas en {modeName}</div>}
@@ -698,7 +739,7 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
         <>
           <h2 className="sec" id="integrantes">Conoce a nuestros integrantes</h2>
           <div className="mbrs">
-            {members.map((m) => <MemberCard key={m.p.id} p={m.p} src={m.src} onPlay={setVidSrc} />)}
+            {members.map((m) => <MemberCard key={m.p.id} p={m.p} src={m.src} onPlay={setVidSrc} tag={tagOf(m.p)} />)}
           </div>
         </>
       )}
@@ -715,7 +756,7 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
               <input type="password" placeholder="Contraseña de administrador" value={pw} onChange={(e) => setPw(e.target.value)} />
               <button onClick={login}>Entrar</button>
             </div>
-          ) : <AdminPanel data={data} gid={gid} admin={admin} reload={() => load(gid)} load={load} />}
+          ) : <AdminPanel data={data} gid={gid} admin={admin} pw={pw} reloadTags={loadTags} reload={() => load(gid)} load={load} />}
         </div>
       )}
       {vidSrc && (
@@ -726,6 +767,7 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
           </div>
         </div>
       )}
+      {memberOpen && <MemberModal me={mem} tags={tags} onClose={() => setMemberOpen(false)} onChange={loadTags} />}
       {profile && players.find((m) => m.id === profile) && (
         <Profile main={players.find((m) => m.id === profile)} mode={mode} ver={ver} champById={champById} duos={data.duos} stat={stat} onClose={() => setProfile(null)} />
       )}
@@ -734,7 +776,131 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
   );
 }
 
-function MemberCard({ p, src, onPlay }) {
+/* ---------- Etiquetas y acceso de miembros ---------- */
+// Elige texto blanco o negro, el que más contraste dé sobre el color de fondo
+function readable(hex) {
+  const n = parseInt(String(hex).slice(1), 16);
+  const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  const L = 0.2126 * f((n >> 16) & 255) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255);
+  return L < 0.179 ? '#ffffff' : '#0b1220';
+}
+function PTag({ t }) {
+  if (!t) return null;
+  return <span className="ptag" style={{ background: t.c, color: readable(t.c) }}>{t.t}</span>;
+}
+const SWATCHES = ['#c8aa6e', '#19f0e0', '#ff4655', '#8b5cff', '#5ab0ff', '#7bd88f', '#ff9f43', '#ff6b9d', '#e8e8e8', '#27364a'];
+
+function MemberModal({ me, tags, onClose, onChange }) {
+  const [view, setView] = useState('login'); // login | first
+  const [user, setUser] = useState('');
+  const [pass, setPass] = useState('');
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [done, setDone] = useState('');
+  const [text, setText] = useState('');
+  const [color, setColor] = useState('#c8aa6e');
+  useEffect(() => { if (me) { const m = tags[me.id]; setText(m?.t || ''); setColor(m?.c || '#c8aa6e'); } }, [me?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function call(body) {
+    setBusy(true); setErr(''); setDone('');
+    try {
+      const r = await fetch('/api/member', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { setErr(d.error || 'Ha habido un error.'); return null; }
+      return d;
+    } catch { setErr('Sin conexión. Inténtalo de nuevo.'); return null; } finally { setBusy(false); }
+  }
+  const enter = async (e) => {
+    e.preventDefault();
+    const d = view === 'login' ? await call({ action: 'login', username: user, password: pass }) : await call({ action: 'claim', username: user, code, password: pass });
+    if (d) { setPass(''); setCode(''); await onChange(); }
+  };
+  const saveTag = async () => { if (await call({ action: 'set_tag', text, color })) { await onChange(); setDone('Etiqueta guardada.'); } };
+  const clearTag = async () => { if (await call({ action: 'clear_tag' })) { setText(''); await onChange(); setDone('Etiqueta quitada.'); } };
+  const logout = async () => { await call({ action: 'logout' }); await onChange(); };
+
+  return (
+    <div className="kvmodal" role="dialog" aria-modal="true" aria-label="Acceso de miembros" onClick={onClose}>
+      <div className="mbox" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="kvclose" onClick={onClose} aria-label="Cerrar" />
+        {!me ? (
+          <>
+            <h3>Acceso de miembros</h3>
+            <div className="mtabs" role="group" aria-label="Tipo de acceso">
+              <button type="button" className={view === 'login' ? 'on' : ''} onClick={() => { setView('login'); setErr(''); }}>Entrar</button>
+              <button type="button" className={view === 'first' ? 'on' : ''} onClick={() => { setView('first'); setErr(''); }}>Primera vez o restablecer</button>
+            </div>
+            <form className="mf" onSubmit={enter}>
+              <label>Usuario<input type="text" value={user} onChange={(e) => setUser(e.target.value)} autoComplete="username" autoCapitalize="off" placeholder="Tu nombre en la web, por ejemplo Rusito" required /></label>
+              {view === 'first' && <label>Código de acceso<input type="text" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" autoCapitalize="characters" placeholder="XXXX-XXXX" required /></label>}
+              <label>{view === 'first' ? 'Contraseña nueva' : 'Contraseña'}<input type="password" value={pass} onChange={(e) => setPass(e.target.value)} autoComplete={view === 'first' ? 'new-password' : 'current-password'} minLength={view === 'first' ? 6 : undefined} required /></label>
+              {view === 'first' && <small className="mnote">Pide tu código a Rusito. Vale una vez y caduca en 7 días. Mínimo 6 caracteres.</small>}
+              {err && <div className="merr" role="alert">{err}</div>}
+              <button type="submit" className="on" disabled={busy}>{busy ? 'Un momento…' : view === 'first' ? 'Guardar contraseña y entrar' : 'Entrar'}</button>
+            </form>
+          </>
+        ) : (
+          <>
+            <h3>Hola, {nick(me.name)}</h3>
+            <p>Tu etiqueta sale junto a tu nombre en la web. Máximo 6 caracteres.</p>
+            <div className="mf">
+              <div className="mprev"><b>{nick(me.name)}</b><PTag t={text.trim() ? { t: text.trim(), c: color } : null} /></div>
+              <label>Texto<input type="text" value={text} onChange={(e) => setText(Array.from(e.target.value).slice(0, 6).join(''))} maxLength={12} placeholder="Ej. PRO, CAP, ADC…" /></label>
+              <div className="mcol">
+                <span>Color</span>
+                <div className="msw">
+                  {SWATCHES.map((c) => <button type="button" key={c} className={c === color ? 'on' : ''} style={{ background: c }} onClick={() => setColor(c)} aria-label={`Color ${c}`} />)}
+                  <input type="color" value={color} onChange={(e) => setColor(e.target.value)} aria-label="Elegir otro color" />
+                </div>
+              </div>
+              {err && <div className="merr" role="alert">{err}</div>}
+              {done && <div className="mok" role="status">{done}</div>}
+              <div className="mrow">
+                <button type="button" className="on" onClick={saveTag} disabled={busy || !text.trim()}>Guardar etiqueta</button>
+                <button type="button" onClick={clearTag} disabled={busy || !tags[me.id]}>Quitar</button>
+              </div>
+              <button type="button" className="mout" onClick={logout} disabled={busy}>Cerrar sesión</button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function MemberAdmin({ pw, onTags }) {
+  const [list, setList] = useState([]);
+  const [sel, setSel] = useState('');
+  const [msg, setMsg] = useState('');
+  const [code, setCode] = useState(null);
+  const call = async (body) => {
+    const r = await fetch('/api/member', { method: 'POST', headers: { 'content-type': 'application/json', 'x-admin-password': pw }, body: JSON.stringify(body) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { setMsg(d.error || 'Error'); return null; }
+    return d;
+  };
+  const load = async () => { const d = await call({ action: 'admin_status' }); if (d) setList(d.members); };
+  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const who = list.find((m) => String(m.id) === String(sel));
+  return (
+    <>
+      <h4 className="subsec" style={{ margin: '18px 0 8px' }}>Acceso de miembros</h4>
+      <div className="row">
+        <select value={sel} onChange={(e) => { setSel(e.target.value); setCode(null); setMsg(''); }} aria-label="Miembro">
+          <option value="">Miembro…</option>
+          {list.map((m) => <option key={m.id} value={m.id}>{nick(m.name)} · {m.hasPw ? 'con contraseña' : 'sin contraseña'}</option>)}
+        </select>
+        <button disabled={!sel} onClick={async () => { setMsg(''); const d = await call({ action: 'admin_code', player_id: Number(sel) }); if (d) { setCode(d.code); load(); } }}>Generar código de acceso</button>
+        <button disabled={!sel || !who?.hasTag} onClick={async () => { if (await call({ action: 'clear_tag', player_id: Number(sel) })) { load(); onTags?.(); } }}>Quitar su etiqueta</button>
+      </div>
+      {code && who && <p className="dim" style={{ margin: 0 }}>Código para {nick(who.name)}: <b className="mcode">{code}</b>. Pásaselo; lo usa en «Primera vez o restablecer», vale una vez y caduca en 7 días. Si genera otro, el anterior deja de valer.</p>}
+      {msg && <p className="dim" style={{ margin: 0 }}>{msg}</p>}
+    </>
+  );
+}
+
+function MemberCard({ p, src, onPlay, tag }) {
   const [ready, setReady] = useState(false);
   const [bad, setBad] = useState(false); // sin vídeo subido: se muestra la tarjeta sin botón de play
   const e = entry(p, 'RANKED_SOLO_5x5');
@@ -747,7 +913,7 @@ function MemberCard({ p, src, onPlay }) {
         {!bad && <i className="kvid-play" aria-hidden="true" />}
       </span>
       <span className="mbr-tx">
-        <strong>{nick(p.name)}</strong>
+        <strong>{nick(p.name)}{tag}</strong>
         {e ? <span className="mbr-rk"><Emblem e={e} size={30} />{tierName(e)} · {e.leaguePoints} LP</span> : <span className="dim">Sin clasificar</span>}
         {c && <small>Más jugado: {c}</small>}
         {!bad && <em>Ver presentación</em>}
@@ -759,7 +925,7 @@ function MemberCard({ p, src, onPlay }) {
     : <button type="button" className="mbr" onClick={() => onPlay(src)} aria-label={`Ver el vídeo de ${nick(p.name)}`}>{inner}</button>;
 }
 
-function AdminPanel({ data, gid, admin, reload, load }) {
+function AdminPanel({ data, gid, admin, pw, reloadTags, reload, load }) {
   const [rid, setRid] = useState('');
   const [gname, setGname] = useState('');
   const [altOf, setAltOf] = useState('');
@@ -804,6 +970,7 @@ function AdminPanel({ data, gid, admin, reload, load }) {
           <button key={t.label} onClick={async () => { if (confirm(`¿Borrar la temporada guardada "${t.label}"?`) && await admin({ action: 'delete_season', label: t.label })) reload(); }}>Borrar «{t.label}»</button>
         ))}
       </div>
+      <MemberAdmin pw={pw} onTags={reloadTags} />
     </>
   );
 }
