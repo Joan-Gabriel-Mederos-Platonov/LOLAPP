@@ -62,12 +62,26 @@ function cleanTag(text, color) {
   return { tag_text: t, tag_color: String(color).toLowerCase() };
 }
 
+// Si una cuenta secundaria se llama igual que la principal, se queda con la principal
+// (la que no tiene «parent_id»; y si hay dudas, la más antigua).
+const parentOf = (p) => p.parent_id ?? p.parent ?? p.main_id ?? p.alt_of ?? null;
+function pickMains(players) {
+  const best = {};
+  for (const p of players || []) {
+    const c = core(p.game_name);
+    if (!MEMBERS.includes(c)) continue;
+    const cur = best[c];
+    const a = parentOf(p) ? 1 : 0, b = cur ? (parentOf(cur) ? 1 : 0) : 2;
+    if (!cur || a < b || (a === b && p.id < cur.id)) best[c] = p;
+  }
+  return best;
+}
 async function findPlayer(sb, username) {
   const u = asMember(username);
   if (!MEMBERS.includes(u)) return null;
-  const { data, error } = await sb.from('players').select('id, game_name');
+  const { data, error } = await sb.from('players').select('*');
   if (error) throw new Fail(error.message, 500);
-  return (data || []).find((p) => core(p.game_name) === u) || null;
+  return pickMains(data)[u] || null;
 }
 async function getRow(sb, pid) {
   const { data, error } = await sb.from('member_auth').select('*').eq('player_id', pid).maybeSingle();
@@ -171,16 +185,17 @@ export async function POST(req) {
     if (act === 'admin_status' || act === 'admin_code') {
       if (!admin) throw new Fail('Solo el administrador.', 403);
       if (act === 'admin_code') {
-        const { data: pl } = await sb.from('players').select('id, game_name').eq('id', Number(body.player_id)).maybeSingle();
-        if (!pl || !MEMBERS.includes(core(pl.game_name))) throw new Fail('Ese jugador no tiene acceso de miembro.');
+        const { data: all } = await sb.from('players').select('*');
+        const pl = Object.values(pickMains(all)).find((x) => x.id === Number(body.player_id));
+        if (!pl) throw new Fail('Ese jugador no tiene acceso de miembro.');
         const code = newCode();
         await save(sb, pl.id, { code_hash: codeHash(code), code_expires: Math.floor(Date.now() / 1000) + CODE_DAYS * 86400, fails: 0, locked_until: 0 });
         return json({ ok: true, code, days: CODE_DAYS });
       }
-      const { data: players } = await sb.from('players').select('id, game_name');
+      const { data: players } = await sb.from('players').select('*');
       const { data: rows } = await sb.from('member_auth').select('player_id, pw_hash, tag_text');
       const by = Object.fromEntries((rows || []).map((r) => [r.player_id, r]));
-      const members = (players || []).filter((p) => MEMBERS.includes(core(p.game_name)))
+      const members = Object.values(pickMains(players))
         .map((p) => ({ id: p.id, name: p.game_name, hasPw: !!by[p.id]?.pw_hash, hasTag: !!by[p.id]?.tag_text }));
       return json({ members });
     }
