@@ -72,9 +72,9 @@ export function GoalBar({ goal, cur }) {
 }
 
 /* ---------- Ventana de miembro ---------- */
-export function MemberModal({ me, tags, prof, champs, onClose, onChange }) {
+export function MemberModal({ me, tags, prof, champs, players, myFavs, startTab, onClose, onChange }) {
   const [view, setView] = useState('login'); // login | first
-  const [tab, setTab] = useState('perfil'); // perfil | etiqueta | cuenta
+  const [tab, setTab] = useState(startTab || 'perfil'); // perfil | etiqueta | favoritos | cuenta
   const [user, setUser] = useState('');
   const [pass, setPass] = useState('');
   const [code, setCode] = useState('');
@@ -91,10 +91,12 @@ export function MemberModal({ me, tags, prof, champs, onClose, onChange }) {
   const [cur, setCur] = useState('');
   const [np, setNp] = useState('');
   const [np2, setNp2] = useState('');
+  const [favSel, setFavSel] = useState([]);
   useEffect(() => {
     if (!me) return;
     const m = tags[me.id];
     setText(m?.t || ''); setColor(m?.c || '#c8aa6e');
+    setFavSel(myFavs || []);
     setBio(prof?.b || ''); setChamp(prof?.c || ''); setRole(prof?.r || ''); setGoal(prof?.g ? String(prof.g) : ''); setAcc(prof?.d === 'alt' ? 'alt' : 'main');
   }, [me?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -119,6 +121,8 @@ export function MemberModal({ me, tags, prof, champs, onClose, onChange }) {
     if (np !== np2) { setErr('Las dos contraseñas nuevas no coinciden.'); setDone(''); return; }
     if (await call({ action: 'change_pw', current: cur, password: np }, 'Contraseña cambiada.')) { setCur(''); setNp(''); setNp2(''); }
   };
+  const toggleFav = (id) => { setDone(''); setErr(''); setFavSel((f) => (f.includes(id) ? f.filter((x) => x !== id) : f.length >= 3 ? f : [...f, id])); };
+  const saveFavs = async () => { if (await call({ action: 'set_favs', ids: favSel }, 'Favoritos guardados.')) await onChange(); };
   const logout = async () => { await call({ action: 'logout' }); await onChange(); };
   const go = (t) => { setTab(t); setErr(''); setDone(''); };
   const msgs = <>{err && <div className="merr" role="alert">{err}</div>}{done && <div className="mok" role="status">{done}</div>}</>;
@@ -147,7 +151,7 @@ export function MemberModal({ me, tags, prof, champs, onClose, onChange }) {
           <>
             <h3>Hola, {nick(me.name)}</h3>
             <div className="mtabs" role="tablist" aria-label="Tu cuenta">
-              {[['perfil', 'Perfil'], ['etiqueta', 'Etiqueta'], ['cuenta', 'Cuenta']].map(([id, l]) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => go(id)}>{l}</button>)}
+              {[['perfil', 'Perfil'], ['etiqueta', 'Etiqueta'], ['favoritos', 'Favoritos'], ['cuenta', 'Cuenta']].map(([id, l]) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => go(id)}>{l}</button>)}
             </div>
             {tab === 'perfil' && (
               <div className="mf">
@@ -203,6 +207,18 @@ export function MemberModal({ me, tags, prof, champs, onClose, onChange }) {
                 </div>
               </div>
             )}
+            {tab === 'favoritos' && (
+              <div className="mf">
+                <small className="mnote">Elige hasta 3 compañeros. Sus datos de la semana te salen arriba de la web. ({favSel.length}/3)</small>
+                <div className="cm-favs">
+                  {(players || []).filter((p) => p.id !== me.id).map((p) => (
+                    <button key={p.id} type="button" className={favSel.includes(p.id) ? 'on' : ''} aria-pressed={favSel.includes(p.id)} onClick={() => toggleFav(p.id)} disabled={!favSel.includes(p.id) && favSel.length >= 3}>{favSel.includes(p.id) ? '★ ' : ''}{nick(p.name)}</button>
+                  ))}
+                </div>
+                {msgs}
+                <button type="button" className="on" onClick={saveFavs} disabled={busy}>{busy ? 'Guardando…' : 'Guardar favoritos'}</button>
+              </div>
+            )}
             {tab === 'cuenta' && (
               <form className="mf" onSubmit={changePw}>
                 <label>Contraseña actual<input type="password" value={cur} onChange={(e) => setCur(e.target.value)} autoComplete="current-password" required /></label>
@@ -241,6 +257,7 @@ export function MemberAdmin({ pw, onTags, challenges, players }) {
         </select>
         <button disabled={!sel} onClick={async () => { setMsg(''); const d = await call({ action: 'admin_code', player_id: Number(sel) }); if (d) { setCode(d.code); load(); } }}>Generar código de acceso</button>
         <button disabled={!sel || !who?.hasTag} onClick={async () => { if (await call({ action: 'clear_tag', player_id: Number(sel) })) { load(); onTags?.(); } }}>Quitar su etiqueta</button>
+        <button onClick={async () => { setMsg('Enviando…'); const d = await call({ action: 'send_summary' }); if (d) setMsg(d.sent ? 'Resumen enviado a Discord.' : d.reason || 'No se envió.'); }}>Enviar resumen a Discord</button>
         <button disabled={!sel} onClick={async () => { if (await call({ action: 'clear_profile', player_id: Number(sel) })) { setMsg('Frase y aviso de dúo borrados.'); onTags?.(); } }}>Borrar su frase</button>
       </div>
       {code && who && <p className="dim" style={{ margin: 0 }}>Código para {nick(who.name)}: <b className="mcode">{code}</b>. Pásaselo; lo usa en «Primera vez o restablecer», vale una vez y caduca en 7 días. Si genera otro, el anterior deja de valer.</p>}
@@ -355,8 +372,10 @@ export function LfgBar({ lfg, players, me, now, onChange }) {
 }
 
 /* ---------- Votos de la semana ---------- */
+const weekLabel = (w) => { const m = /^(\d{4})-W(\d{2})$/.exec(w || ''); return m ? `Semana ${Number(m[2])} · ${m[1]}` : w; };
 export function VotesPanel({ votes, players, me, onChange, onLogin }) {
   const [open, setOpen] = useState(null);
+  const [hist, setHist] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   if (!votes || !votes.ok) return null;
@@ -372,7 +391,27 @@ export function VotesPanel({ votes, players, me, onChange, onLogin }) {
   return (
     <>
       <h3 className="subsec">Votos de la semana</h3>
-      <div className="cm-votes">
+      <div className="cm-tabs" role="tablist" aria-label="Votos">
+        <button type="button" role="tab" aria-selected={!hist} className={!hist ? 'on' : ''} onClick={() => setHist(false)}>Esta semana</button>
+        <button type="button" role="tab" aria-selected={hist} className={hist ? 'on' : ''} onClick={() => setHist(true)}>Histórico</button>
+      </div>
+      {hist && (
+        <div className="cm-card">
+          {!votes.history?.length && <p className="dim cm-none">Todavía no hay semanas cerradas.</p>}
+          {votes.history?.length > 0 && (
+            <div className="cm-hs">
+              <div className="cm-h cm-hh"><span>Semana</span>{CATS.map((c) => <span key={c.id} title={c.title}>{c.icon} {c.title.split(' ').slice(-1)[0]}</span>)}</div>
+              {votes.history.map((w) => (
+                <div className="cm-h" key={w.week}>
+                  <b>{weekLabel(w.week)}</b>
+                  {CATS.map((c) => <span key={c.id}>{w.win?.[c.id] ? <>{w.win[c.id].ids.map(nameOf).join(', ')} <small>({w.win[c.id].n})</small></> : <small className="dim">—</small>}</span>)}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      <div className="cm-votes" hidden={hist}>
         {CATS.map((c) => {
           const cnt = votes.counts?.[c.id] || {};
           const rows = players.map((p) => ({ p, n: cnt[p.id] || 0 })).sort((a, b) => b.n - a.n || nick(a.p.name).localeCompare(nick(b.p.name)));
@@ -420,21 +459,28 @@ const ago = (iso, now) => {
   const h = Math.round(d / 3600000);
   return h < 1 ? 'hace un momento' : h < 48 ? `hace ${h} h` : `hace ${Math.round(h / 24)} días`;
 };
-export function ChallengesPanel({ ch, players, me, curOf, ver, now, adminPw, onChange, onLogin }) {
+const STAKES = [0, 10, 25, 50, 100];
+export function ChallengesPanel({ ch, players, me, curOf, ver, now, preds, onChange, onLogin }) {
   const [target, setTarget] = useState('');
+  const [stake, setStake] = useState(0);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   if (!ch || !ch.ok) return null;
   const byId = Object.fromEntries(players.map((p) => [p.id, p]));
   const nm = (id) => (byId[id] ? nick(byId[id].name) : '—');
-  const run = async (body, pwd) => {
+  const bank = ch.bank || {};
+  const mine = me ? bank[me.id] : null;
+  const run = async (body) => {
     setBusy(true); setErr('');
-    const r = await memberApi(body, pwd);
+    const r = await memberApi(body);
     setBusy(false);
     if (!r.ok) { setErr(r.error); return false; }
     await onChange(); return true;
   };
-  const score = players.map((p) => ({ p, ...(ch.score?.[p.id] || { w: 0, h: 0 }) })).filter((x) => x.w || x.h).sort((a, b) => b.w - a.w || b.h - a.h);
+  const board = players
+    .map((p) => ({ p, w: ch.score?.[p.id]?.w || 0, h: ch.score?.[p.id]?.h || 0, f: preds?.score?.[p.id]?.hits || 0, bal: bank[p.id]?.bal ?? 100 }))
+    .filter((x) => x.w || x.h || x.f || x.bal !== 100)
+    .sort((a, b) => b.bal - a.bal || b.w - a.w);
   return (
     <>
       {me ? (
@@ -444,35 +490,43 @@ export function ChallengesPanel({ ch, players, me, curOf, ver, now, adminPw, onC
             {GOAL_OPTIONS.slice(4).map((g) => <option key={g} value={g}>{rankLabel(g)}</option>)}
           </select>
           <button type="button" className="on" disabled={busy || !target} onClick={async () => { if (await run({ action: 'create_challenge', target_lp: Number(target) })) setTarget(''); }}>Crear reto</button>
+          {mine && <span className="cm-bank" title="Puntos ficticios para apostar en los retos. Solo sirven para el ranking.">💰 {mine.bal} pts <small>· {mine.avail} libres</small></span>}
         </div>
       ) : (
-        <div className="cm-new"><span className="dim">Entra como miembro para crear retos y hacer tus predicciones.</span><button type="button" className="mini" onClick={onLogin}>Acceso de miembros</button></div>
+        <div className="cm-new"><span className="dim">Entra como miembro para crear retos, apostar puntos y hacer tus predicciones.</span><button type="button" className="mini" onClick={onLogin}>Acceso de miembros</button></div>
+      )}
+      {me && (
+        <div className="cm-stk" role="group" aria-label="Puntos a apostar">
+          <span className="dim">Apuesta al elegir:</span>
+          {STAKES.map((s) => <button key={s} type="button" className={stake === s ? 'on' : ''} onClick={() => setStake(s)} disabled={s > (mine?.bal ?? 0)}>{s === 0 ? 'Sin apuesta' : `${s} pts`}</button>)}
+        </div>
       )}
       {err && <div className="merr" role="alert" style={{ marginBottom: 10 }}>{err}</div>}
 
       <div className="cm-chs">
         {ch.open.map((c) => (
           <article key={c.id} className="cm-card">
-            <header><span className="cm-ic" aria-hidden="true">🎯</span><div><h4>¿Quién llega antes a {rankLabel(c.target)}?</h4><small>Creado por {nm(c.creator)} · {ago(c.at, now)} · solo Solo/Dúo</small></div></header>
+            <header><span className="cm-ic" aria-hidden="true">🎯</span><div><h4>¿Quién llega antes a {rankLabel(c.target)}?</h4><small>Creado por {nm(c.creator)} · {ago(c.at, now)} · solo Solo/Dúo{c.total ? ` · bote ${c.total} pts` : ''}</small></div></header>
             <ul className="cm-list">
               {[...c.eligible].filter((id) => byId[id]).sort((a, b) => (curOf(byId[b]) ?? -1) - (curOf(byId[a]) ?? -1)).map((id) => {
                 const cur = curOf(byId[id]);
                 const n = c.picks?.[id] || 0;
-                const mine = c.mine === id;
+                const pool = c.pool?.[id] || 0;
+                const isMine = c.mine === id;
                 const Row = me ? 'button' : 'div';
                 return (
                   <li key={id}>
-                    <Row {...(me ? { type: 'button', onClick: () => run({ action: 'challenge_pick', id: c.id, pick_id: id }), disabled: busy, 'aria-pressed': mine } : {})} className={`cm-cand ${mine ? 'mine' : ''} ${me ? 'can' : ''}`}>
+                    <Row {...(me ? { type: 'button', onClick: () => run({ action: 'challenge_pick', id: c.id, pick_id: id, stake }), disabled: busy, 'aria-pressed': isMine } : {})} className={`cm-cand ${isMine ? 'mine' : ''} ${me ? 'can' : ''}`}>
                       <Avatar champ={byId[id].champs?.[0]?.name} ver={ver} size={28} />
                       <span className="cm-cn"><b>{nick(byId[id].name)}</b><small>{cur == null ? 'Sin clasificar' : `faltan ${Math.max(0, c.target - cur)} LP`}</small></span>
-                      <span className="cm-v" title="Votos de este jugador">{n}{mine ? ' ✓' : ''}</span>
+                      <span className="cm-v" title="Votos y puntos apostados">{n}{pool ? ` · ${pool}` : ''}{isMine ? ` ✓${c.myStake ? ` ${c.myStake}` : ''}` : ''}</span>
                     </Row>
                   </li>
                 );
               })}
             </ul>
             <footer>
-              <small className="dim">{me ? 'Toca a quien creas que llegará primero.' : 'Entra para hacer tu predicción.'}</small>
+              <small className="dim">{me ? 'Toca a quien creas que llegará primero (con la apuesta elegida arriba).' : 'Entra para hacer tu predicción.'}</small>
               {me?.id === c.creator && <button type="button" className="mini" disabled={busy} onClick={() => confirm('¿Cancelar este reto?') && run({ action: 'challenge_cancel', id: c.id })}>Cancelar</button>}
             </footer>
           </article>
@@ -480,28 +534,178 @@ export function ChallengesPanel({ ch, players, me, curOf, ver, now, adminPw, onC
         {!ch.open.length && <div className="empty">No hay retos abiertos. ¡Crea el primero!</div>}
       </div>
 
-      {(ch.done.length > 0 || score.length > 0) && (
+      {(ch.done.length > 0 || board.length > 0) && (
         <div className="cm-chs two">
           {ch.done.length > 0 && (
             <article className="cm-card">
               <header><span className="cm-ic" aria-hidden="true">🏆</span><div><h4>Retos cerrados</h4><small>Se cierran solos con los datos de Riot</small></div></header>
               <ul className="cm-hist">
                 {ch.done.map((c) => (
-                  <li key={c.id}><b>{nm(c.winner)}</b> llegó primero a <b>{rankLabel(c.target)}</b><small>{c.wonAt ? ` · ${ago(c.wonAt, now)}` : ''}</small></li>
+                  <li key={c.id}><b>{nm(c.winner)}</b> llegó primero a <b>{rankLabel(c.target)}</b><small>{c.wonAt ? ` · ${ago(c.wonAt, now)}` : ''}{c.total ? ` · bote ${c.total} pts` : ''}</small></li>
                 ))}
               </ul>
             </article>
           )}
-          {score.length > 0 && (
+          {board.length > 0 && (
             <article className="cm-card">
-              <header><span className="cm-ic" aria-hidden="true">📊</span><div><h4>Marcador</h4><small>🏁 retos ganados · 🎯 predicciones acertadas</small></div></header>
+              <header><span className="cm-ic" aria-hidden="true">📊</span><div><h4>Mejores pronosticadores</h4><small>💰 saldo · 🏁 retos ganados · 🎯 aciertos · 🔮 predicciones</small></div></header>
               <ul className="cm-list">
-                {score.map((x) => <li key={x.p.id}><div className="cm-row"><span className="cm-n">{nick(x.p.name)}</span><span className="cm-sc">🏁 {x.w} · 🎯 {x.h}</span></div></li>)}
+                {board.map((x, i) => <li key={x.p.id}><div className="cm-row"><span className="cm-n">{i + 1}. {nick(x.p.name)}</span><span className="cm-sc">💰 {x.bal} · 🏁 {x.w} · 🎯 {x.h} · 🔮 {x.f}</span></div></li>)}
               </ul>
             </article>
           )}
         </div>
       )}
+    </>
+  );
+}
+
+/* ---------- Predicción de la semana ---------- */
+const PCATS = [
+  { id: 'lp', icon: '📈', title: '¿Quién subirá más LP?', unit: (n) => `${n > 0 ? '+' : ''}${n} LP` },
+  { id: 'wins', icon: '🏆', title: '¿Quién ganará más partidas?', unit: (n) => `${n} victoria${n === 1 ? '' : 's'}` },
+];
+export function PredictionsPanel({ preds, players, me, now, onChange, onLogin }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  if (!preds || !preds.ok) return null;
+  const byId = Object.fromEntries(players.map((p) => [p.id, p]));
+  const hrs = Math.max(0, Math.round((preds.closes - now) / 3600000));
+  const state = preds.open ? `Abierta · cierra el martes 23:59 (hora UTC)${hrs < 48 ? `, en ${hrs} h` : ''}` : 'Cerrada · se puntúa el lunes con los datos de Riot';
+  const pick = async (cat, id) => {
+    setBusy(true); setErr('');
+    const r = await memberApi({ action: 'pred_pick', category: cat, pick_id: id });
+    setBusy(false);
+    if (!r.ok) { setErr(r.error); return; }
+    await onChange();
+  };
+  return (
+    <>
+      <h3 className="subsec">Predicción de la semana</h3>
+      <p className="cm-note">{state}. Si aciertas ganas +25 pts para tus apuestas.</p>
+      <div className="cm-chs">
+        {PCATS.map((c) => {
+          const live = preds.live?.[c.id] || {};
+          const rows = players.map((p) => ({ p, v: live[p.id] ?? 0, n: preds.counts?.[c.id]?.[p.id] || 0 })).sort((a, b) => b.v - a.v || nick(a.p.name).localeCompare(nick(b.p.name)));
+          const prev = preds.prev?.win?.[c.id];
+          return (
+            <article key={c.id} className="cm-card">
+              <header><span className="cm-ic" aria-hidden="true">{c.icon}</span><div><h4>{c.title}</h4><small>Ahora: {rows[0] && rows[0].v > 0 ? `${nick(rows[0].p.name)} ${c.unit(rows[0].v)}` : 'sin cambios esta semana'}</small></div></header>
+              <ul className="cm-list cm-scroll">
+                {rows.map(({ p, v, n }) => {
+                  const isMine = preds.mine?.[c.id] === p.id;
+                  const can = me && preds.open;
+                  const Row = can ? 'button' : 'div';
+                  return (
+                    <li key={p.id}>
+                      <Row {...(can ? { type: 'button', onClick: () => pick(c.id, p.id), disabled: busy, 'aria-pressed': isMine } : {})} className={`cm-row ${isMine ? 'mine' : ''} ${can ? 'can' : ''}`}>
+                        <span className="cm-n">{nick(p.name)}</span>
+                        <span className="cm-sc2">{c.unit(v)}</span>
+                        <span className="cm-v">{!preds.open && n ? `${n} · ` : ''}{isMine ? '✓' : ''}</span>
+                      </Row>
+                    </li>
+                  );
+                })}
+              </ul>
+              <footer>
+                {!me && <button type="button" className="mini" onClick={onLogin}>Entra para predecir</button>}
+                {prev && <small className="dim">Semana pasada: <b>{prev.length ? prev.map((id) => (byId[id] ? nick(byId[id].name) : '—')).join(', ') : 'nadie'}</b></small>}
+              </footer>
+            </article>
+          );
+        })}
+      </div>
+      {err && <div className="merr" role="alert" style={{ marginTop: 8 }}>{err}</div>}
+    </>
+  );
+}
+
+/* ---------- Favoritos ---------- */
+const spark = (pts) => {
+  if (!pts || pts.length < 2) return null;
+  const min = Math.min(...pts), max = Math.max(...pts), r = max - min || 1;
+  const d = pts.map((v, i) => `${(i / (pts.length - 1)) * 100},${26 - ((v - min) / r) * 22 - 2}`).join(' ');
+  return <svg viewBox="0 0 100 28" preserveAspectRatio="none" className="cm-spark" aria-hidden="true"><polyline points={d} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" /></svg>;
+};
+export function FavStrip({ favs, players, stats, curOf, ver, tagOf, onEdit }) {
+  const list = (favs || []).map((id) => players.find((p) => p.id === id)).filter(Boolean);
+  if (!list.length) return (
+    <div className="cm-favhint"><span>⭐ Elige hasta 3 compañeros favoritos y verás aquí cómo van esta semana.</span><button type="button" className="mini" onClick={onEdit}>Elegir favoritos</button></div>
+  );
+  return (
+    <section className="cm-fs" aria-label="Tus favoritos">
+      <div className="cm-fh"><b>⭐ Tus favoritos · esta semana</b><button type="button" className="mini" onClick={onEdit}>Editar</button></div>
+      <div className="cm-fg">
+        {list.map((p) => {
+          const lp = stats?.lp7?.[p.id], w = stats?.wins7?.[p.id], cur = curOf(p);
+          return (
+            <article key={p.id} className="cm-fav">
+              <Avatar champ={p.champs?.[0]?.name} ver={ver} size={40} />
+              <div className="cm-fi">
+                <strong>{nick(p.name)}{tagOf?.(p)}</strong>
+                <small>{cur == null ? 'Sin clasificar' : rankLabel(cur)}</small>
+              </div>
+              <div className={`cm-fd ${lp > 0 ? 'up' : lp < 0 ? 'down' : ''}`}>
+                <b>{lp == null ? '—' : `${lp > 0 ? '▲ +' : lp < 0 ? '▼ ' : ''}${lp} LP`}</b>
+                <small>{w == null ? '' : `${w} victoria${w === 1 ? '' : 's'}`}</small>
+              </div>
+              {spark(stats?.spark?.[p.id])}
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+/* ---------- Insignias automáticas ---------- */
+export function makeBadges(x) {
+  const b = [];
+  if (x.streak >= 5) b.push({ i: '🔥', t: `Racha de ${x.streak} victorias` });
+  if (x.promo) b.push({ i: '⬆️', t: `Subió a ${x.promo} esta semana` });
+  if (x.mvp) b.push({ i: '🏅', t: 'MVP de la semana pasada' });
+  if (x.wonCh) b.push({ i: '🎯', t: `${x.wonCh} reto${x.wonCh > 1 ? 's' : ''} ganado${x.wonCh > 1 ? 's' : ''}` });
+  const g = [1000, 500, 250, 100].find((n) => x.solo >= n);
+  if (g) b.push({ i: '🎮', t: `${g} partidas en Solo/Dúo` });
+  const f = [500, 250, 100].find((n) => x.flex >= n);
+  if (f) b.push({ i: '🎲', t: `${f} partidas en Flex` });
+  return b;
+}
+export function Badges({ list, max = 2 }) {
+  if (!list || !list.length) return null;
+  return <span className="cm-bdgs">{list.slice(0, max).map((b) => <span key={b.t} className="cm-bdg" title={b.t} role="img" aria-label={b.t}>{b.i}</span>)}</span>;
+}
+export function BadgeList({ list }) {
+  if (!list || !list.length) return null;
+  return <span className="cm-pc">{list.map((b) => <span key={b.t} className="cm-chip">{b.i} {b.t}</span>)}</span>;
+}
+
+/* ---------- Salón de la fama ---------- */
+const fmtDate = (ms) => new Date(ms).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
+export function HallOfFame({ hof, extra, players, ver }) {
+  const items = [...(hof || []), ...(extra || [])];
+  if (!items.length) return null;
+  const byId = Object.fromEntries(players.map((p) => [p.id, p]));
+  return (
+    <>
+      <h3 className="subsec">Salón de la fama</h3>
+      <div className="cm-hof">
+        {items.map((r) => {
+          const p = byId[r.id];
+          if (!p) return null;
+          return (
+            <article key={r.key} className="cm-card cm-rec">
+              <span className="cm-ic" aria-hidden="true">{r.icon}</span>
+              <div className="cm-rb">
+                <small>{r.title}</small>
+                <strong>{r.value}</strong>
+                <span className="cm-rw"><Avatar champ={p.champs?.[0]?.name} ver={ver} size={22} />{nick(p.name)}</span>
+                <small className="dim">{r.at ? fmtDate(r.at) : r.note}</small>
+              </div>
+            </article>
+          );
+        })}
+      </div>
     </>
   );
 }
@@ -573,6 +777,45 @@ button.can:hover{border-color:var(--gold,#c8aa6e);background:rgba(200,170,110,.0
 .mnt-f{display:flex;gap:8px;margin-top:12px}
 .mnt-f input{flex:1;min-width:0}
 .mnt-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:10px 0;padding:8px 12px;border:1px solid rgba(255,70,85,.5);background:rgba(255,70,85,.08)}
+.cm-tabs{display:flex;gap:6px;margin:0 0 12px}
+.cm-tabs button{min-width:0}
+.cm-note{margin:0 0 12px;font-size:13px;opacity:.8}
+.cm-hs{display:flex;flex-direction:column;gap:2px;overflow-x:auto}
+.cm-h{display:grid;grid-template-columns:minmax(110px,1.1fr) repeat(3,minmax(0,1fr));gap:8px;padding:7px 4px;font-size:13px;border-bottom:1px solid rgba(127,127,127,.2);min-width:480px}
+.cm-h:last-child{border:0}
+.cm-hh{font-size:12px;opacity:.7;text-transform:uppercase;letter-spacing:.05em}
+.cm-bank{margin-left:auto;padding:4px 10px;border:1px solid rgba(200,170,110,.5);background:rgba(200,170,110,.08);font-size:14px;white-space:nowrap}
+.cm-bank small{opacity:.7}
+.cm-stk{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 12px;font-size:13px}
+.cm-stk button{min-width:0;padding:3px 10px;font-size:13px}
+.cm-sc2{font-size:13px;text-align:right;opacity:.85;white-space:nowrap}
+.cm-scroll{max-height:360px;overflow:auto}
+.cm-favs{display:flex;flex-wrap:wrap;gap:6px}
+.cm-favs button{min-width:0}
+.cm-favhint{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:10px 0;padding:8px 12px;border:1px dashed rgba(200,170,110,.45);font-size:13px}
+.cm-fs{margin:12px 0;padding:10px 12px;border:1px solid rgba(200,170,110,.4);background:rgba(127,127,127,.05)}
+.cm-fh{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;font-size:14px}
+.cm-fg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.cm-fav{display:grid;grid-template-columns:40px minmax(0,1fr) auto;grid-template-rows:auto 26px;gap:2px 10px;align-items:center;padding:8px;border:1px solid rgba(200,170,110,.25);color:var(--gold,#c8aa6e)}
+.cm-fav>*:first-child{grid-row:1/3}
+.cm-fi{display:flex;flex-direction:column;min-width:0;color:inherit}
+.cm-fi strong{font-size:15px;color:var(--text,#e8dcc4);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:flex;align-items:center}
+.cm-fi small,.cm-fd small{font-size:12px;opacity:.7;color:var(--text,#e8dcc4)}
+.cm-fd{display:flex;flex-direction:column;align-items:flex-end;font-size:14px}
+.cm-fd.up b{color:#19f0e0}
+.cm-fd.down b{color:#ff4655}
+.cm-spark{grid-column:2/4;width:100%;height:26px;color:var(--gold,#c8aa6e);opacity:.85}
+.cm-bdgs{display:inline-flex;gap:2px;margin-left:6px;vertical-align:middle}
+.cm-bdg{display:inline-grid;place-items:center;width:18px;height:18px;font-size:13px;line-height:1;cursor:help}
+.cm-hof{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-bottom:6px}
+.cm-rec{flex-direction:row;align-items:flex-start;gap:12px}
+.cm-rb{display:flex;flex-direction:column;gap:3px;min-width:0}
+.cm-rb small{font-size:12px;opacity:.7}
+.cm-rb strong{font-size:20px;line-height:1.15;color:var(--gold,#c8aa6e)}
+.cm-rw{display:flex;align-items:center;gap:7px;font-size:14px}
+@media (max-width:1000px){.cm-fg{grid-template-columns:minmax(0,1fr)}.cm-bank{margin-left:0}}
+@media (max-width:520px){.cm-tabs button{flex:1}.mtabs button{flex:1 1 40%}.cm-hof{grid-template-columns:minmax(0,1fr)}}
+
 @media (max-width:1000px){.cm-votes{grid-template-columns:minmax(0,1fr)}.cm-chs,.cm-chs.two{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:520px){.cm-two{grid-template-columns:minmax(0,1fr)}.cm-card{padding:12px}.cm-lfg{padding:8px 10px}.cm-row{grid-template-columns:minmax(0,84px) minmax(0,1fr) auto}}
 `;
