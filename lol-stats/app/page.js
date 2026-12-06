@@ -322,10 +322,12 @@ export default function Home() {
 .rail .gem{position:absolute;left:-4px;top:0;width:9px;height:9px;margin-top:-5px;background:var(--gold,#c8aa6e);
   box-shadow:0 0 10px var(--gold,#c8aa6e);transform:translateY(calc(var(--sp,0)*(100vh - 9px))) rotate(45deg);will-change:transform}
 @media (max-width:1300px){.rails{display:none}}
-.story-hero{position:relative}
-.kvid{position:absolute;z-index:2;right:clamp(24px,3.2vw,52px);top:50%;transform:translateY(-50%);display:block;width:128px;aspect-ratio:9/16;padding:0;overflow:hidden;cursor:pointer;color:#fff;font:inherit;text-align:left;background:#05101c;
+/* Cabecera de la historia: texto a la izquierda, vídeo a la derecha (alineado con la tercera columna de abajo) */
+.story .story-hero.kh{display:grid;grid-template-columns:minmax(0,760px) auto;justify-content:space-between;column-gap:32px;max-width:none;width:100%}
+.story .story-hero.kh>:not(.kvid){grid-column:1}
+.kvid{grid-column:2;grid-row:1 / span 3;align-self:center;justify-self:end;position:relative;display:block;width:120px;aspect-ratio:9/16;padding:0;overflow:hidden;cursor:pointer;color:#fff;font:inherit;text-align:left;background:#05101c;
   border:1px solid rgba(200,170,110,.55);box-shadow:0 12px 34px rgba(0,0,0,.45);transition:border-color .15s,box-shadow .15s,transform .15s}
-.kvid:hover{border-color:var(--gold,#c8aa6e);box-shadow:0 14px 40px rgba(0,0,0,.55),0 0 0 1px rgba(200,170,110,.25);transform:translateY(calc(-50% - 2px))}
+.kvid:hover{border-color:var(--gold,#c8aa6e);box-shadow:0 14px 40px rgba(0,0,0,.55),0 0 0 1px rgba(200,170,110,.25);transform:translateY(-2px)}
 .kvid:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3px}
 .kvid video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
 .kvid::after{content:"";position:absolute;inset:0;background:linear-gradient(to top,rgba(2,9,18,.92) 0,rgba(2,9,18,.35) 40%,transparent 64%)}
@@ -336,7 +338,7 @@ export default function Home() {
 .kvid-tx{position:absolute;z-index:1;left:10px;right:10px;bottom:9px;display:flex;flex-direction:column;gap:2px}
 .kvid-tx strong{font-size:14px;line-height:1.15}
 .kvid-tx small{font-size:11px;opacity:.75}
-@media (max-width:1240px){.kvid{position:relative;right:auto;top:auto;transform:none;margin-top:20px}.kvid:hover{transform:none}}
+@media (max-width:900px){.story .story-hero.kh{grid-template-columns:minmax(0,1fr)}.kvid{grid-column:1;grid-row:auto;justify-self:start;margin-top:20px}}
 .kvmodal{position:fixed;inset:0;z-index:2000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(1,6,12,.88)}
 .kvbox{position:relative;height:min(84vh,780px);aspect-ratio:9/16;max-width:94vw;background:#000;border:1px solid rgba(200,170,110,.55);box-shadow:0 20px 60px rgba(0,0,0,.6)}
 .kvbox video{width:100%;height:100%;object-fit:contain;display:block}
@@ -634,7 +636,7 @@ export default function Home() {
 
       <h2 className="sec" id="kbt">La historia de KBT</h2>
       <section className="story">
-        <div className="story-hero">
+        <div className={`story-hero ${vidOk ? 'kh' : ''}`}>
           <span className="kicker">Las Palmas de Gran Canaria</span>
           <h3>Dos equipos. Una sola bandera.</h3>
           <p className="lead">KBT es un equipo fundado por <b>Nikpau16</b> con la unión de dos antiguos equipos que jugaban a League of Legends de manera amateur en Las Palmas de Gran Canaria.</p>
@@ -643,7 +645,7 @@ export default function Home() {
               <video src="/kbt-historia.mp4#t=0.5" preload="metadata" muted playsInline onError={() => setVidOk(false)} />
               <i className="kvid-play" aria-hidden="true" />
               <b className="kvid-len">0:15</b>
-              <span className="kvid-tx"><strong>Así nació KBT</strong><small>Nikpau16, fundador</small></span>
+              <span className="kvid-tx"><strong>Así nació KBT</strong><small>Con Nikpau16</small></span>
             </button>
           )}
         </div>
