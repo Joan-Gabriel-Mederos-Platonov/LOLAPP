@@ -2,13 +2,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { queueName, eloValue, ALLOWED_QUEUES } from '@/lib/queues';
 import { TIER_COLOR, APEX, nick, pct, entry, tierName, iconUrl, hide, Emblem, Avatar, ago, kdaOf, short, CountUp, Wr, heatStyle } from './ui';
+import { MemberModal, MemberAdmin, LfgBar, VotesPanel, ChallengesPanel, ProfileLine, GoalBar, PTag, COMMUNITY_CSS } from './community';
 import { Distance, lpTotal, WeekRecap, TeamChamps, FormDots, LiveBadge, LiveBanner, Awards, LpChart, Hours, RolesGrid, Partners, Compare, Seasons, Profile, shareImage } from './extras';
 
-const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['ranked5s', 'Ranked 5s'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['roles', 'Roles'], ['duos', 'Duos'], ['premios', 'Premios'], ['evolucion', 'Evolución'], ['horarios', 'Horarios'], ['comparador', 'Comparar'], ['temporadas', 'Temporadas'], ['kbt', 'KBT'], ['integrantes', 'Integrantes']];
-const MORE_IDS = ['roles', 'horarios', 'temporadas', 'kbt', 'integrantes']; // en escritorio van dentro de «Más»
+const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['ranked5s', 'Ranked 5s'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['roles', 'Roles'], ['duos', 'Duos'], ['premios', 'Premios'], ['retos', 'Retos'], ['evolucion', 'Evolución'], ['horarios', 'Horarios'], ['comparador', 'Comparar'], ['temporadas', 'Temporadas'], ['kbt', 'KBT'], ['integrantes', 'Integrantes']];
+const MORE_IDS = ['roles', 'horarios', 'temporadas', 'retos', 'kbt', 'integrantes']; // en escritorio van dentro de «Más»
 // Integrantes con vídeo de presentación: nombre (para buscar la cuenta) y archivo en /public
 const MEMBERS = [[/monchitoo/i, '/integrante-monchitoo.mp4'], [/jerediaz03/i, '/integrante-jerediaz03.mp4'], [/dimo89/i, '/integrante-dimo89.mp4']];
-const TV_IDS = ['top', 'semana', 'ranking', 'winrates', 'ranked5s', 'maestrias', 'campeones', 'roles', 'duos', 'premios', 'evolucion', 'horarios', 'comparador', 'kbt', 'integrantes'];
+const TV_IDS = ['top', 'semana', 'ranking', 'winrates', 'ranked5s', 'maestrias', 'campeones', 'roles', 'duos', 'premios', 'retos', 'evolucion', 'horarios', 'comparador', 'kbt', 'integrantes'];
 
 export default function Home() {
   const [data, setData] = useState(null);
@@ -37,8 +38,10 @@ export default function Home() {
   const [standalone, setStandalone] = useState(false);
   const [installHint, setInstallHint] = useState(false);
   const [vidSrc, setVidSrc] = useState(null); // vídeo abierto en la ventana (null = cerrada)
-  const [tags, setTags] = useState({}); // etiquetas por id de jugador: { id: { t: texto, c: color } }
-  const [mem, setMem] = useState(null); // miembro con sesión iniciada
+  const [comm, setComm] = useState({}); // datos de miembros: etiquetas, perfiles, dúo, votos y retos
+  const tags = comm.tags || {};
+  const mem = comm.me || null; // miembro con sesión iniciada
+  const profs = comm.profiles || {};
   const [memberOpen, setMemberOpen] = useState(false);
   const [vidOk, setVidOk] = useState(true); // si el archivo no existe, la tarjeta se oculta sola
   useEffect(() => {
@@ -70,7 +73,7 @@ export default function Home() {
   }, []);
 
   const loadTags = useCallback(async () => {
-    try { const r = await fetch('/api/member', { cache: 'no-store' }); const d = await r.json(); setTags(d.tags || {}); setMem(d.me || null); } catch {}
+    try { const r = await fetch('/api/member', { cache: 'no-store' }); const d = await r.json(); if (!d.error) setComm(d); } catch {}
   }, []);
 
   useEffect(() => {
@@ -79,9 +82,10 @@ export default function Home() {
     fetch('https://ddragon.leagueoflegends.com/api/versions.json').then((r) => r.json()).then((v) => { setVer(v[0]); return fetch(`https://ddragon.leagueoflegends.com/cdn/${v[0]}/data/en_US/champion.json`); })
       .then((r) => r.json()).then((j) => setChampById(Object.fromEntries(Object.values(j.data).map((c) => [Number(c.key), c.id])))).catch(() => {});
     const tick = setInterval(() => setNow(Date.now()), 30000);
+    const poll = setInterval(() => { if (document.visibilityState === 'visible') loadTags(); }, 120000);
     const saved = sessionStorage.getItem('adminpw');
     if (saved) { setPw(saved); setAdminOk(true); }
-    return () => clearInterval(tick);
+    return () => { clearInterval(tick); clearInterval(poll); };
   }, [load, loadTags]);
 
   async function refresh() {
@@ -253,8 +257,9 @@ export default function Home() {
   // Ranked 5s: cola experimental de equipos de 5 (en Riot es RANKED_PREMADE_5x5). Tiene su propia clasificación.
   const r5 = (p) => entry(p, 'RANKED_PREMADE_5x5');
   // Cuenta que se muestra en Ranked 5s: la elegida; si no hay elección, la principal (o la secundaria si solo ella tiene rango)
+  const viewOf = (sec, main) => views[`${sec}:${main.id}`] ?? (profs[main.id]?.d === 'alt' ? 'alt' : 'main');
   const r5Pick = (main) => {
-    const v = views[`ranked5s:${main.id}`];
+    const v = views[`ranked5s:${main.id}`] ?? (profs[main.id]?.d === 'alt' ? 'alt' : undefined);
     if (main.alt && v) return v === 'alt' ? main.alt : main;
     return !r5(main) && main.alt && r5(main.alt) ? main.alt : main;
   };
@@ -263,6 +268,9 @@ export default function Home() {
     .map((main) => { const p = r5Pick(main); return { main, p, e: r5(p) }; })
     .sort((a, b) => (lpTotal(b.e) ?? -1) - (lpTotal(a.e) ?? -1));
   const members = MEMBERS.map(([re, src]) => ({ p: players.find((x) => re.test(x.name)), src })).filter((m) => m.p);
+  // Mejor LP total en Solo/Dúo entre cuenta principal y secundaria (para objetivos y retos)
+  const curOf = (m) => { const v = [m, m.alt].filter(Boolean).map((x) => lpTotal(solo(x))).filter((x) => x != null); return v.length ? Math.max(...v) : null; };
+  const champList = Object.values(champById).sort((a, b) => a.localeCompare(b));
   const modeEntry = (p) => (mode === 420 ? solo(p) : flex(p));
   const modeName = queueName(mode);
   const champsOf = (p) => p.champsQ?.[mode] || [];
@@ -280,11 +288,11 @@ export default function Home() {
   const rest = duoList.slice(1);
   const champOf = (n) => byName[n]?.champs?.[0]?.name;
   // Cuentas secundarias: cada sección recuerda por separado qué cuenta se está viendo
-  const pick = (sec, main) => (main.alt && views[`${sec}:${main.id}`] === 'alt' ? main.alt : main);
+  const pick = (sec, main) => (main.alt && viewOf(sec, main) === 'alt' ? main.alt : main);
   const acc = (p, main) => (p !== main ? <small className="acc">{p.name}</small> : null);
   const altSwitch = (sec, main, shownAlt) => {
     if (!main.alt) return null;
-    const on = shownAlt ?? views[`${sec}:${main.id}`] === 'alt';
+    const on = shownAlt ?? viewOf(sec, main) === 'alt';
     const set = (v) => setViews((o) => ({ ...o, [`${sec}:${main.id}`]: v }));
     return (
       <span className="altsw" role="group" aria-label="Cuenta a mostrar">
@@ -326,6 +334,7 @@ export default function Home() {
         {Array.from({ length: 16 }, (_, i) => <b key={i} className={`pt p${i % 4}`} style={{ left: `${(i * 37 + 8) % 100}%`, animationDelay: `${-(i * 2.7) % 22}s`, animationDuration: `${18 + (i % 5) * 4}s` }} />)}
         {[0, 1, 2].map((i) => <u key={i} className={`rune r${i}`} />)}
       </div>
+      <style>{COMMUNITY_CSS}</style>
       <style>{`
 .rails{position:fixed;inset:0;pointer-events:none;z-index:0}
 .rail{position:absolute;top:0;bottom:0;width:1px;--ex:clamp(12px,1.6vw,32px);
@@ -425,14 +434,14 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
         <i className="progress" aria-hidden="true" />
         <a className="brand" href="#top">KBT</a>
         <div className="links">
-          {SECTIONS.filter(([id]) => (id !== 'temporadas' || data.seasons?.length) && (id !== 'ranked5s' || r5List.length) && (id !== 'integrantes' || members.length)).map(([id, label]) => <a key={id} href={`#${id}`} className={`${active === id ? 'cur' : ''} ${MORE_IDS.includes(id) ? 'extra' : ''}`}>{label}</a>)}
+          {SECTIONS.filter(([id]) => (id !== 'temporadas' || data.seasons?.length) && (id !== 'ranked5s' || r5List.length) && (id !== 'integrantes' || members.length) && (id !== 'retos' || comm.challenges?.ok)).map(([id, label]) => <a key={id} href={`#${id}`} className={`${active === id ? 'cur' : ''} ${MORE_IDS.includes(id) ? 'extra' : ''}`}>{label}</a>)}
           <a href="#admin" className="extra" onClick={(e) => { e.preventDefault(); openAdmin(); }}>Gestionar</a>
         </div>
         <div className="more">
           <button className={`morebtn ${MORE_IDS.includes(active) ? 'cur' : ''}`} onClick={() => setMoreOpen(!moreOpen)} aria-expanded={moreOpen} aria-haspopup="true">Más <i>▾</i></button>
           {moreOpen && (
             <div className="moremenu" role="menu">
-              {SECTIONS.filter(([id]) => MORE_IDS.includes(id) && (id !== 'temporadas' || data.seasons?.length) && (id !== 'ranked5s' || r5List.length) && (id !== 'integrantes' || members.length)).map(([id, label]) => <a key={id} href={`#${id}`} role="menuitem" className={active === id ? 'cur' : ''} onClick={() => setMoreOpen(false)}>{label}</a>)}
+              {SECTIONS.filter(([id]) => MORE_IDS.includes(id) && (id !== 'temporadas' || data.seasons?.length) && (id !== 'ranked5s' || r5List.length) && (id !== 'integrantes' || members.length) && (id !== 'retos' || comm.challenges?.ok)).map(([id, label]) => <a key={id} href={`#${id}`} role="menuitem" className={active === id ? 'cur' : ''} onClick={() => setMoreOpen(false)}>{label}</a>)}
               <button type="button" role="menuitem" className="instbtn admbtn" onClick={openAdmin}>{showAdmin ? '⚙ Cerrar gestión' : '⚙ Gestionar grupos'}</button>
               {!standalone && (
                 <>
@@ -475,6 +484,7 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
       {data.unresolved?.length > 0 && <div className="notice">Cuentas sin vincular: {data.unresolved.join(', ')}. Revisa que el Riot ID esté bien escrito.</div>}
 
       <LiveBanner live={live} players={players} champById={champById} />
+      <LfgBar lfg={comm.lfg} players={players} me={mem} now={now} onChange={loadTags} />
       <span id="ranking" className="anchor" />
       <p className="podium-cap">Podio · {modeName} {podium.length > 0 && <button className="mini" onClick={doShare}>Compartir imagen</button>}</p>
       {podium.length === 0 && <div className="notice">Nadie del grupo tiene rango en {modeName} todavía.</div>}
@@ -684,6 +694,14 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
 
       <h2 className="sec" id="premios">Premios del grupo</h2>
       <Awards players={players} totalOf={totalOf} champById={champById} ver={ver} />
+      <VotesPanel votes={comm.votes} players={players} me={mem} onChange={loadTags} onLogin={() => setMemberOpen(true)} />
+
+      {comm.challenges?.ok && (
+        <>
+          <h2 className="sec" id="retos">Retos del grupo</h2>
+          <ChallengesPanel ch={comm.challenges} players={players} me={mem} curOf={curOf} ver={ver} now={now} adminPw={adminOk ? pw : ''} onChange={loadTags} onLogin={() => setMemberOpen(true)} />
+        </>
+      )}
 
       <h2 className="sec" id="evolucion">Evolución de LP · {modeName}</h2>
       <LpChart players={players} mode={mode} />
@@ -740,7 +758,7 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
         <>
           <h2 className="sec" id="integrantes">Conoce a nuestros integrantes</h2>
           <div className="mbrs">
-            {members.map((m) => <MemberCard key={m.p.id} p={m.p} src={m.src} onPlay={setVidSrc} tag={tagOf(m.p)} />)}
+            {members.map((m) => <MemberCard key={m.p.id} p={m.p} src={m.src} onPlay={setVidSrc} tag={tagOf(m.p)} prof={profs[m.p.id]} cur={curOf(m.p)} ver={ver} />)}
           </div>
         </>
       )}
@@ -768,140 +786,17 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
           </div>
         </div>
       )}
-      {memberOpen && <MemberModal me={mem} tags={tags} onClose={() => setMemberOpen(false)} onChange={loadTags} />}
+      {memberOpen && <MemberModal me={mem} tags={tags} prof={mem ? profs[mem.id] : null} champs={champList} onClose={() => setMemberOpen(false)} onChange={loadTags} />}
       {profile && players.find((m) => m.id === profile) && (
-        <Profile main={players.find((m) => m.id === profile)} mode={mode} ver={ver} champById={champById} duos={data.duos} stat={stat} onClose={() => setProfile(null)} />
+        <Profile main={players.find((m) => m.id === profile)} mode={mode} ver={ver} champById={champById} duos={data.duos} stat={stat} onClose={() => setProfile(null)} defAlt={profs[profile]?.d === 'alt'}
+          extra={(profs[profile] || curOf(players.find((m) => m.id === profile))) && <><ProfileLine prof={profs[profile]} ver={ver} /><GoalBar goal={profs[profile]?.g} cur={curOf(players.find((m) => m.id === profile))} /></>} />
       )}
     </main>
     </>
   );
 }
 
-/* ---------- Etiquetas y acceso de miembros ---------- */
-// Elige texto blanco o negro, el que más contraste dé sobre el color de fondo
-function readable(hex) {
-  const n = parseInt(String(hex).slice(1), 16);
-  const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
-  const L = 0.2126 * f((n >> 16) & 255) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255);
-  return L < 0.179 ? '#ffffff' : '#0b1220';
-}
-function PTag({ t }) {
-  if (!t) return null;
-  return <span className="ptag" style={{ background: t.c, color: readable(t.c) }}>{t.t}</span>;
-}
-const SWATCHES = ['#c8aa6e', '#19f0e0', '#ff4655', '#8b5cff', '#5ab0ff', '#7bd88f', '#ff9f43', '#ff6b9d', '#e8e8e8', '#27364a'];
-
-function MemberModal({ me, tags, onClose, onChange }) {
-  const [view, setView] = useState('login'); // login | first
-  const [user, setUser] = useState('');
-  const [pass, setPass] = useState('');
-  const [code, setCode] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
-  const [done, setDone] = useState('');
-  const [text, setText] = useState('');
-  const [color, setColor] = useState('#c8aa6e');
-  useEffect(() => { if (me) { const m = tags[me.id]; setText(m?.t || ''); setColor(m?.c || '#c8aa6e'); } }, [me?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  async function call(body) {
-    setBusy(true); setErr(''); setDone('');
-    try {
-      const r = await fetch('/api/member', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) { setErr(d.error || 'Ha habido un error.'); return null; }
-      return d;
-    } catch { setErr('Sin conexión. Inténtalo de nuevo.'); return null; } finally { setBusy(false); }
-  }
-  const enter = async (e) => {
-    e.preventDefault();
-    const d = view === 'login' ? await call({ action: 'login', username: user, password: pass }) : await call({ action: 'claim', username: user, code, password: pass });
-    if (d) { setPass(''); setCode(''); await onChange(); }
-  };
-  const saveTag = async () => { if (await call({ action: 'set_tag', text, color })) { await onChange(); setDone('Etiqueta guardada.'); } };
-  const clearTag = async () => { if (await call({ action: 'clear_tag' })) { setText(''); await onChange(); setDone('Etiqueta quitada.'); } };
-  const logout = async () => { await call({ action: 'logout' }); await onChange(); };
-
-  return (
-    <div className="kvmodal" role="dialog" aria-modal="true" aria-label="Acceso de miembros" onClick={onClose}>
-      <div className="mbox" onClick={(e) => e.stopPropagation()}>
-        <button type="button" className="kvclose" onClick={onClose} aria-label="Cerrar" />
-        {!me ? (
-          <>
-            <h3>Acceso de miembros</h3>
-            <div className="mtabs" role="group" aria-label="Tipo de acceso">
-              <button type="button" className={view === 'login' ? 'on' : ''} onClick={() => { setView('login'); setErr(''); }}>Entrar</button>
-              <button type="button" className={view === 'first' ? 'on' : ''} onClick={() => { setView('first'); setErr(''); }}>Primera vez o restablecer</button>
-            </div>
-            <form className="mf" onSubmit={enter}>
-              <label>Usuario<input type="text" value={user} onChange={(e) => setUser(e.target.value)} autoComplete="username" autoCapitalize="off" placeholder="Tu nombre en la web, por ejemplo Rusito" required /></label>
-              {view === 'first' && <label>Código de acceso<input type="text" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" autoCapitalize="characters" placeholder="XXXX-XXXX" required /></label>}
-              <label>{view === 'first' ? 'Contraseña nueva' : 'Contraseña'}<input type="password" value={pass} onChange={(e) => setPass(e.target.value)} autoComplete={view === 'first' ? 'new-password' : 'current-password'} minLength={view === 'first' ? 6 : undefined} required /></label>
-              {view === 'first' && <small className="mnote">Pide tu código a Rusito. Vale una vez y caduca en 7 días. Mínimo 6 caracteres.</small>}
-              {err && <div className="merr" role="alert">{err}</div>}
-              <button type="submit" className="on" disabled={busy}>{busy ? 'Un momento…' : view === 'first' ? 'Guardar contraseña y entrar' : 'Entrar'}</button>
-            </form>
-          </>
-        ) : (
-          <>
-            <h3>Hola, {nick(me.name)}</h3>
-            <p>Tu etiqueta sale junto a tu nombre en la web. Máximo 6 caracteres.</p>
-            <div className="mf">
-              <div className="mprev"><b>{nick(me.name)}</b><PTag t={text.trim() ? { t: text.trim(), c: color } : null} /></div>
-              <label>Texto<input type="text" value={text} onChange={(e) => setText(Array.from(e.target.value).slice(0, 6).join(''))} maxLength={12} placeholder="Ej. PRO, CAP, ADC…" /></label>
-              <div className="mcol">
-                <span>Color</span>
-                <div className="msw">
-                  {SWATCHES.map((c) => <button type="button" key={c} className={c === color ? 'on' : ''} style={{ background: c }} onClick={() => setColor(c)} aria-label={`Color ${c}`} />)}
-                  <input type="color" value={color} onChange={(e) => setColor(e.target.value)} aria-label="Elegir otro color" />
-                </div>
-              </div>
-              {err && <div className="merr" role="alert">{err}</div>}
-              {done && <div className="mok" role="status">{done}</div>}
-              <div className="mrow">
-                <button type="button" className="on" onClick={saveTag} disabled={busy || !text.trim()}>Guardar etiqueta</button>
-                <button type="button" onClick={clearTag} disabled={busy || !tags[me.id]}>Quitar</button>
-              </div>
-              <button type="button" className="mout" onClick={logout} disabled={busy}>Cerrar sesión</button>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function MemberAdmin({ pw, onTags }) {
-  const [list, setList] = useState([]);
-  const [sel, setSel] = useState('');
-  const [msg, setMsg] = useState('');
-  const [code, setCode] = useState(null);
-  const call = async (body) => {
-    const r = await fetch('/api/member', { method: 'POST', headers: { 'content-type': 'application/json', 'x-admin-password': pw }, body: JSON.stringify(body) });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) { setMsg(d.error || 'Error'); return null; }
-    return d;
-  };
-  const load = async () => { const d = await call({ action: 'admin_status' }); if (d) setList(d.members); };
-  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const who = list.find((m) => String(m.id) === String(sel));
-  return (
-    <>
-      <h4 className="subsec" style={{ margin: '18px 0 8px' }}>Acceso de miembros</h4>
-      <div className="row">
-        <select value={sel} onChange={(e) => { setSel(e.target.value); setCode(null); setMsg(''); }} aria-label="Miembro">
-          <option value="">Miembro…</option>
-          {list.map((m) => <option key={m.id} value={m.id}>{nick(m.name)} · {m.hasPw ? 'con contraseña' : 'sin contraseña'}</option>)}
-        </select>
-        <button disabled={!sel} onClick={async () => { setMsg(''); const d = await call({ action: 'admin_code', player_id: Number(sel) }); if (d) { setCode(d.code); load(); } }}>Generar código de acceso</button>
-        <button disabled={!sel || !who?.hasTag} onClick={async () => { if (await call({ action: 'clear_tag', player_id: Number(sel) })) { load(); onTags?.(); } }}>Quitar su etiqueta</button>
-      </div>
-      {code && who && <p className="dim" style={{ margin: 0 }}>Código para {nick(who.name)}: <b className="mcode">{code}</b>. Pásaselo; lo usa en «Primera vez o restablecer», vale una vez y caduca en 7 días. Si genera otro, el anterior deja de valer.</p>}
-      {msg && <p className="dim" style={{ margin: 0 }}>{msg}</p>}
-    </>
-  );
-}
-
-function MemberCard({ p, src, onPlay, tag }) {
+function MemberCard({ p, src, onPlay, tag, prof, cur, ver }) {
   const [ready, setReady] = useState(false);
   const [bad, setBad] = useState(false); // sin vídeo subido: se muestra la tarjeta sin botón de play
   const e = entry(p, 'RANKED_SOLO_5x5');
@@ -916,7 +811,9 @@ function MemberCard({ p, src, onPlay, tag }) {
       <span className="mbr-tx">
         <strong>{nick(p.name)}{tag}</strong>
         {e ? <span className="mbr-rk"><Emblem e={e} size={30} />{tierName(e)} · {e.leaguePoints} LP</span> : <span className="dim">Sin clasificar</span>}
-        {c && <small>Más jugado: {c}</small>}
+        {c && !prof?.c && <small>Más jugado: {c}</small>}
+        <ProfileLine prof={prof} ver={ver} />
+        <GoalBar goal={prof?.g} cur={cur} />
         {!bad && <em>Ver presentación</em>}
       </span>
     </>
