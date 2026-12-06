@@ -383,7 +383,8 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
 @media (max-width:1000px){.mbrs{grid-template-columns:minmax(0,1fr)}}
 .ptag{display:inline-flex;align-items:center;flex:none;height:18px;padding:0 7px;margin-left:8px;vertical-align:middle;font-size:11px;font-weight:700;line-height:1;letter-spacing:.05em;white-space:nowrap;box-shadow:0 0 0 1px rgba(255,255,255,.3),0 0 0 2px rgba(0,0,0,.35)}
 [data-theme="light"] .ptag{box-shadow:0 0 0 1px rgba(0,0,0,.4)}
-.mebtn.on{color:var(--gold,#c8aa6e)}
+.ico-btn.mebtn.on{color:#0b1220}
+.ico-btn.mebtn.on svg{stroke-width:2.4}
 .mbox{position:relative;width:min(400px,94vw);max-height:92vh;overflow:auto;padding:24px 22px 22px;background:#06101f;color:#e8dcc4;border:1px solid rgba(200,170,110,.55);box-shadow:0 20px 60px rgba(0,0,0,.6)}
 .mbox h3{margin:0 40px 6px 0;font-size:22px;line-height:1.15}
 .mbox p{margin:0 0 14px;font-size:13px;opacity:.75}
