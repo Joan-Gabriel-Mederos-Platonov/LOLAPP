@@ -14,7 +14,15 @@ const COOLDOWN_MS = 5 * 60_000; // refrescos públicos: máximo uno cada 5 min (
 // Historial de LP + aviso a Discord cuando alguien sube de división o liga
 const QT = ['RANKED_SOLO_5x5', 'RANKED_FLEX_SR', 'RANKED_PREMADE_5x5'];
 const QN = { RANKED_SOLO_5x5: 'Solo/Dúo', RANKED_FLEX_SR: 'Flex', RANKED_PREMADE_5x5: 'Ranked 5s' };
-const division = (e) => Math.floor(eloValue(e) / 250);
+// Total de LP desde Hierro IV 0 LP: 400 LP por liga, 100 por división. Maestro o superior no tiene divisiones.
+const LIGAS = ['IRON', 'BRONZE', 'SILVER', 'GOLD', 'PLATINUM', 'EMERALD', 'DIAMOND', 'MASTER', 'GRANDMASTER', 'CHALLENGER'];
+const DIV_LP = { IV: 0, III: 100, II: 200, I: 300 };
+const lpTotal = (e) => {
+  const t = Math.max(0, LIGAS.indexOf(e.tier));
+  return t >= 7 ? 2800 + (e.leaguePoints || 0) : t * 400 + (DIV_LP[e.rank] || 0) + (e.leaguePoints || 0);
+};
+// Escalón de división: sube cada 100 LP; Maestro+ cuenta como uno solo (así no avisa cada vez que cruza 100 LP)
+const division = (e) => { const v = lpTotal(e); return v >= 2800 ? 28 : Math.floor(v / 100); };
 async function trackElo(sb, p, entries) {
   try {
     const prevRanks = Array.isArray(p.ranks) ? p.ranks : [];
