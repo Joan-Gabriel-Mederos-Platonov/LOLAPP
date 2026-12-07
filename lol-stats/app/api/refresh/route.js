@@ -2,7 +2,9 @@ import { NextResponse } from 'next/server';
 import { db, fetchAll } from '@/lib/supabase';
 import { getAccount, getLeagueEntries, getMatchIds, getMatchIdsByQueue, getMatch, getTopMastery } from '@/lib/riot';
 import { isCron, isAdmin } from '@/lib/auth';
-import { ALLOWED_QUEUES, eloValue, TIER_ES } from '@/lib/queues';
+import { ALLOWED_QUEUES } from '@/lib/queues';
+import { canSeeData, getSession } from '@/lib/session';
+import { adminGuard, BLOCKED_MSG } from '@/lib/guard';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -11,18 +13,8 @@ const BUDGET_MS = 38_000; // visitantes y admin: margen antes del límite de la 
 const CRON_BUDGET_MS = 22_000; // cron-job.org corta a los 30 s y desactiva el job tras 25 fallos seguidos
 const COOLDOWN_MS = 5 * 60_000; // refrescos públicos: máximo uno cada 5 min (salvo si hay cola pendiente)
 
-// Historial de LP + aviso a Discord cuando alguien sube de división o liga
+// Historial de LP. El aviso de subida de división lo hace /api/alerts (un solo mensaje por ascenso, sin duplicados).
 const QT = ['RANKED_SOLO_5x5', 'RANKED_FLEX_SR', 'RANKED_PREMADE_5x5'];
-const QN = { RANKED_SOLO_5x5: 'Solo/Dúo', RANKED_FLEX_SR: 'Flex', RANKED_PREMADE_5x5: 'Ranked 5s' };
-// Total de LP desde Hierro IV 0 LP: 400 LP por liga, 100 por división. Maestro o superior no tiene divisiones.
-const LIGAS = ['IRON', 'BRONZE', 'SILVER', 'GOLD', 'PLATINUM', 'EMERALD', 'DIAMOND', 'MASTER', 'GRANDMASTER', 'CHALLENGER'];
-const DIV_LP = { IV: 0, III: 100, II: 200, I: 300 };
-const lpTotal = (e) => {
-  const t = Math.max(0, LIGAS.indexOf(e.tier));
-  return t >= 7 ? 2800 + (e.leaguePoints || 0) : t * 400 + (DIV_LP[e.rank] || 0) + (e.leaguePoints || 0);
-};
-// Escalón de división: sube cada 100 LP; Maestro+ cuenta como uno solo (así no avisa cada vez que cruza 100 LP)
-const division = (e) => { const v = lpTotal(e); return v >= 2800 ? 28 : Math.floor(v / 100); };
 async function trackElo(sb, p, entries) {
   try {
     const prevRanks = Array.isArray(p.ranks) ? p.ranks : [];
@@ -34,11 +26,6 @@ async function trackElo(sb, p, entries) {
       const same = before && before.tier === now.tier && before.rank === now.rank && before.leaguePoints === now.leaguePoints;
       if (same) continue;
       rows.push({ player_id: p.id, queue_type: qt, tier: now.tier, rank: now.rank, lp: now.leaguePoints, wins: now.wins, losses: now.losses, at: Math.floor(Date.now() / 1000) });
-      if (before && process.env.DISCORD_WEBHOOK_URL && division(now) > division(before)) {
-        const nm = `${p.game_name}#${p.tag_line}`;
-        const txt = `🔥 **${nm}** ha subido a **${TIER_ES[now.tier] || now.tier} ${now.rank}** en ${QN[qt]} (${now.leaguePoints} LP)`;
-        await fetch(process.env.DISCORD_WEBHOOK_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: txt }), signal: AbortSignal.timeout(5000) }).catch(() => {});
-      }
     }
     if (rows.length) await sb.from('lp_history').insert(rows);
   } catch (e) { console.error('trackElo', e?.message || e); }
@@ -54,22 +41,46 @@ export async function POST(req) {
 }
 
 async function run(req) {
+  const ctx = { held: false };
   try {
-    return await runInner(req);
+    return await runInner(req, ctx);
   } catch (e) {
     console.error('refresh error', e);
+    // Se guarda el último error: /api/alerts lo incluye en el aviso si los datos llevan horas sin actualizarse
+    try { await db().from('meta').upsert({ key: 'refresh_error', value: JSON.stringify({ at: Date.now(), msg: String(e?.message || e).slice(0, 300) }) }); } catch {}
     // Para el cron siempre respondemos 200 (p. ej. clave de Riot caducada), así cron-job.org no cuenta fallos ni se desactiva
     return NextResponse.json({ error: String(e?.message || e) }, { status: isCron(req) ? 200 : 500 });
+  } finally {
+    if (ctx.held) { try { await db().from('meta').upsert({ key: 'refresh_lock', value: '0' }); } catch {} }
   }
 }
 
-async function runInner(req) {
+async function runInner(req, ctx) {
   const t0 = Date.now();
   const elapsed = () => Date.now() - t0;
+  const sb = db();
+  const guard = await adminGuard(req, sb);
+  if (guard.blocked) return NextResponse.json({ error: BLOCKED_MSG }, { status: 429 });
   const privileged = isCron(req) || isAdmin(req);
   const budget = isCron(req) ? CRON_BUDGET_MS : BUDGET_MS;
   const timeLeft = () => budget - elapsed();
-  const sb = db();
+
+  // Solo miembros con sesión (o administrador / cron) pueden gastar cuota de Riot
+  if (!privileged) {
+    const gate = await canSeeData(req, sb);
+    if (gate.reason === 'maintenance') return NextResponse.json({ error: 'La web está en mantenimiento.' }, { status: 503 });
+    const s = await getSession(req, sb).catch(() => null);
+    if (!s) return NextResponse.json({ error: 'Inicia sesión como miembro para actualizar los datos.' }, { status: 401 });
+  }
+
+  // Candado: una sola actualización a la vez (el cron no se bloquea a sí mismo, solo respeta a los demás 45 s)
+  const { data: lk } = await sb.from('meta').select('value').eq('key', 'refresh_lock').maybeSingle();
+  if (lk && Date.now() - Number(lk.value) < 45_000) {
+    const { count: pend } = await sb.from('match_queue').select('*', { count: 'exact', head: true });
+    return NextResponse.json({ skipped: true, busy: true, pending: pend || 0, message: 'Ya se está actualizando. Espera unos segundos.' });
+  }
+  await sb.from('meta').upsert({ key: 'refresh_lock', value: String(Date.now()) });
+  ctx.held = true;
 
   // Cooldown para visitantes
   const { count: pendingBefore } = await sb.from('match_queue').select('*', { count: 'exact', head: true });
@@ -191,5 +202,6 @@ async function runInner(req) {
 
   const { count: pending } = await sb.from('match_queue').select('*', { count: 'exact', head: true });
   if (!pending) await sb.from('meta').upsert({ key: 'last_refresh', value: String(Date.now()) });
+  await sb.from('meta').delete().eq('key', 'refresh_error'); // ejecución sin fallos: se borra el último error
   return NextResponse.json({ processed, pending: pending || 0, log });
 }
