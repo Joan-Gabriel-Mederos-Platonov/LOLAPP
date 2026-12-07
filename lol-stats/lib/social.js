@@ -343,3 +343,32 @@ export async function sendSummary(sb, force = false) {
   await sb.from('site_flags').upsert({ key: 'weekly_sent', value: key }, { onConflict: 'key' });
   return { ok: true, sent: true, text };
 }
+
+// ---------- Aviso de subida de división (Discord) ----------
+const divOf = (v) => (v >= 2800 ? 28 : Math.floor(v / 100));
+export async function checkPromotions(sb) {
+  resetHistoryCache();
+  const now = Date.now();
+  const { data: flag } = await sb.from('site_flags').select('value').eq('key', 'alerts_last').maybeSingle();
+  const saved = Number(flag?.value) || null;
+  const save = (v) => sb.from('site_flags').upsert({ key: 'alerts_last', value: String(v) }, { onConflict: 'key' });
+  if (!saved) { await save(now); return { ok: true, sent: false, reason: 'Primera ejecución: a partir de ahora se avisará de las subidas.' }; }
+  const since = Math.max(saved, now - 3 * DAY);
+  const { data: players } = await sb.from('players').select('*');
+  const mains = pickMains(players);
+  const acc = accountsOf(players, mains);
+  const S = buildSeries(await loadHistory(sb), acc);
+  const nm = (id) => { const p = (players || []).find((x) => x.id === Number(id)); return p ? String(p.game_name).replace(/^kbt\s*/i, '').replace(/#.*/, '') : '—'; };
+  const lines = [];
+  for (const m of Object.values(mains)) {
+    const a = valueAt(S, m.id, since), b = valueAt(S, m.id, now);
+    if (a && b && divOf(b.v) > divOf(a.v)) lines.push(`**${nm(m.id)}** ha subido a **${rankLabel(b.v)}** en Solo/Dúo.`);
+  }
+  if (!lines.length) { await save(now); return { ok: true, sent: false, reason: 'Nadie ha subido de división.' }; }
+  const url = process.env.DISCORD_WEBHOOK_URL;
+  if (!url) { await save(now); return { ok: true, sent: false, reason: 'Falta la variable DISCORD_WEBHOOK_URL en Vercel.', text: lines.join('\n') }; }
+  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: lines.join('\n').slice(0, 1900), allowed_mentions: { parse: [] } }) });
+  if (!r.ok) return { ok: false, sent: false, reason: `Discord respondió ${r.status}.`, text: lines.join('\n') }; // no avanza: se reintenta
+  await save(now);
+  return { ok: true, sent: true, text: lines.join('\n') };
+}
