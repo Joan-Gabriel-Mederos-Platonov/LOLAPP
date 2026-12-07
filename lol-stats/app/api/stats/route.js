@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { db, fetchAll } from '@/lib/supabase';
 import { ALLOWED_QUEUES, eloValue } from '@/lib/queues';
 import { canSeeData } from '@/lib/session';
+import { isAdmin } from '@/lib/auth';
 import { buildSeries, valueAt, lpTotal, toMs } from '@/lib/social';
 import { buildRecords, buildGoals, monthlyLp } from '@/lib/teamstats';
 
@@ -36,6 +37,18 @@ async function compute(req) {
   if (!gate.ok) return NextResponse.json({ error: gate.reason === 'maintenance' ? 'La web está en mantenimiento.' : 'Web privada: inicia sesión como miembro.', locked: true, reason: gate.reason }, { status: 401 });
   const gid = Number(new URL(req.url).searchParams.get('group')) || null;
 
+  // Caché corta en memoria: se reutiliza mientras no haya datos nuevos (cambia la última actualización
+  // o la cola de partidas) y como mucho 60 s. El administrador siempre ve los datos recién calculados.
+  const [{ data: lr }, { count: pending }] = await Promise.all([
+    sb.from('meta').select('value').eq('key', 'last_refresh').maybeSingle(),
+    sb.from('match_queue').select('*', { count: 'exact', head: true }),
+  ]);
+  const lastRefresh = lr ? Number(lr.value) : null;
+  const sig = `${lastRefresh}|${pending || 0}`;
+  const cache = (globalThis.__KBT_STATS ||= {});
+  const hit = cache[gid || 0];
+  if (hit && hit.sig === sig && Date.now() - hit.t < 60000 && !isAdmin(req)) return NextResponse.json(hit.body);
+
   const { data: groups } = await sb.from('groups').select('id,name').order('id');
   if (!groups?.length) return NextResponse.json({ groups: [], group: null });
   const group = groups.find((g) => g.id === gid) || groups[0];
@@ -43,13 +56,13 @@ async function compute(req) {
   const { data: links } = await sb.from('group_players').select('player_id').eq('group_id', group.id);
   const ids = (links || []).map((l) => l.player_id);
   const COLS = 'id,game_name,tag_line,puuid,ranks,updated_at,mastery,parent_id';
-  const { data: mains } = ids.length
-    ? await sb.from('players').select(COLS).in('id', ids).order('id')
-    : { data: [] };
-  // Cuentas secundarias: jugadores cuyo parent_id apunta a una principal del grupo
-  const { data: alts } = ids.length
-    ? await sb.from('players').select(COLS).in('parent_id', ids).order('id')
-    : { data: [] };
+  // Cuentas principales y secundarias (jugadores cuyo parent_id apunta a una principal del grupo), a la vez
+  const [{ data: mains }, { data: alts }] = ids.length
+    ? await Promise.all([
+        sb.from('players').select(COLS).in('id', ids).order('id'),
+        sb.from('players').select(COLS).in('parent_id', ids).order('id'),
+      ])
+    : [{ data: [] }, { data: [] }];
   const players = [...mains, ...(alts || [])]; // todas las cuentas
   const mainSet = new Set(mains.map((p) => p.puuid).filter(Boolean));
 
@@ -135,13 +148,15 @@ async function compute(req) {
   const lp = {};
   let seasons = [];
   if (pidAll.length) {
-    const { data: hist, error: he } = await sb.from('lp_history').select('player_id,queue_type,tier,rank,lp,at').in('player_id', pidAll).order('at');
-    if (!he) for (const h of hist || []) {
+    // Historial paginado (Supabase corta en 1000 filas por petición) y temporadas guardadas, a la vez
+    const histP = fetchAll(() => sb.from('lp_history').select('player_id,queue_type,tier,rank,lp,at').in('player_id', pidAll).order('at').order('player_id')).catch(() => []);
+    const snapsP = sb.from('season_snapshots').select('label,player_id,player_name,ranks,saved_at').in('player_id', pidAll).order('saved_at', { ascending: false });
+    const [hist, { data: snaps, error: se }] = await Promise.all([histP, snapsP]);
+    for (const h of hist || []) {
       const q = h.queue_type === 'RANKED_SOLO_5x5' ? 420 : 440;
       const pl = (lp[h.player_id] ||= { 420: [], 440: [] });
       pl[q].push([h.at, eloValue({ tier: h.tier, rank: h.rank, leaguePoints: h.lp }), h.tier, h.rank, h.lp]);
     }
-    const { data: snaps, error: se } = await sb.from('season_snapshots').select('label,player_id,player_name,ranks,saved_at').in('player_id', pidAll).order('saved_at', { ascending: false });
     if (!se) {
       const by = {};
       for (const r of snaps || []) {
@@ -166,10 +181,9 @@ async function compute(req) {
     const lpNet = monthlyLp(buildSeries(hrows, acc), out.map((p) => p.id), valueAt);
     goals = buildGoals(Object.values(gamesById).flat().map((x) => ({ t: x.t, w: x.w, k: x.k, d: x.d, a: x.a })), lpNet);
   } catch (e) { console.error('records/goals', e); }
-  const { count: pending } = await sb.from('match_queue').select('*', { count: 'exact', head: true });
   const unresolved = players.filter((p) => !p.puuid).map((p) => `${p.game_name}#${p.tag_line}`);
 
-  const { data: lr } = await sb.from('meta').select('value').eq('key', 'last_refresh').maybeSingle();
-  const lastRefresh = lr ? Number(lr.value) : null;
-  return NextResponse.json({ groups, group, records, goals, players: out2, duos, seasons, teamChamps, pending: pending || 0, unresolved, seasonStart: seasonStartMs, lastRefresh });
+  const body = { groups, group, records, goals, players: out2, duos, seasons, teamChamps, pending: pending || 0, unresolved, seasonStart: seasonStartMs, lastRefresh };
+  cache[gid || 0] = { sig, t: Date.now(), body };
+  return NextResponse.json(body);
 }
