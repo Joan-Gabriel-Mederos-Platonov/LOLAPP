@@ -1,6 +1,8 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
 import { nick, iconUrl, hide, Avatar } from './ui';
+import { Empty } from './empty';
+import { useDialog } from './a11y';
 
 /* =====================================================================
    Funciones de miembros: etiqueta, perfil, objetivo, «Busco dúo»,
@@ -126,10 +128,11 @@ export function MemberModal({ me, tags, prof, champs, players, myFavs, startTab,
   const logout = async () => { await call({ action: 'logout' }); await onChange(true); };
   const go = (t) => { setTab(t); setErr(''); setDone(''); };
   const msgs = <>{err && <div className="merr" role="alert">{err}</div>}{done && <div className="mok" role="status">{done}</div>}</>;
+  const dlg = useDialog();
 
   return (
     <div className="kvmodal" role="dialog" aria-modal="true" aria-label="Acceso de miembros" onClick={onClose}>
-      <div className="mbox" onClick={(e) => e.stopPropagation()}>
+      <div className="mbox" ref={dlg} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
         <button type="button" className="kvclose" onClick={onClose} aria-label="Cerrar" />
         {!me ? (
           <>
@@ -477,7 +480,7 @@ export function VotesPanel({ votes, players, me, onChange, onLogin }) {
       </div>
       {hist && (
         <div className="cm-card">
-          {!votes.history?.length && <p className="dim cm-none">Todavía no hay semanas cerradas.</p>}
+          {!votes.history?.length && <Empty wrap={false} title="Aún no hay semanas cerradas" hint="Cuando termine esta semana, los ganadores de cada categoría quedarán guardados aquí." />}
           {votes.history?.length > 0 && (
             <div className="cm-hs">
               <div className="cm-h cm-hh"><span>Semana</span>{CATS.map((c) => <span key={c.id} title={c.title}>{c.icon} {c.title.split(' ').slice(-1)[0]}</span>)}</div>
@@ -516,7 +519,7 @@ export function VotesPanel({ votes, players, me, onChange, onLogin }) {
                     </li>
                   );
                 })}
-                {!shown.length && <li className="dim cm-none">Aún sin votos esta semana.</li>}
+                {!shown.length && <li className="cm-zero"><b>Sin votos esta semana</b><span>{me ? 'Pulsa «Votar» y haz el primero.' : 'Entra como miembro para votar.'}</span></li>}
               </ul>
               <footer>
                 {me
@@ -606,12 +609,12 @@ export function ChallengesPanel({ ch, players, me, curOf, ver, now, preds, onCha
               })}
             </ul>
             <footer>
-              <small className="dim">{me ? 'Toca a quien creas que llegará primero (con la apuesta elegida arriba).' : 'Entra para hacer tu predicción.'}</small>
+              <small className="dim">{me ? 'Toca a quien creas que llegará primero (con la apuesta elegida arriba).' : 'Entra para hacer tu predicción.'}{Object.values(c.picks || {}).some(Boolean) ? '' : ' Todavía no hay predicciones: la tuya sería la primera.'}</small>
               {me?.id === c.creator && <button type="button" className="mini" disabled={busy} onClick={() => confirm('¿Cancelar este reto?') && run({ action: 'challenge_cancel', id: c.id })}>Cancelar</button>}
             </footer>
           </article>
         ))}
-        {!ch.open.length && <div className="empty">No hay retos abiertos. ¡Crea el primero!</div>}
+        {!ch.open.length && <Empty title="No hay retos abiertos" hint={me ? 'Crea el primero: elige una liga objetivo y quien llegue antes se lleva el bote.' : 'Entra como miembro para crear el primero.'} />}
       </div>
 
       {(ch.done.length > 0 || board.length > 0) && (
@@ -767,8 +770,8 @@ export function TeamGoals({ goals }) {
 const fmtDate = (ms) => new Date(ms).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
 export function HallOfFame({ hof, extra, players, ver }) {
   const items = [...(hof || []), ...(extra || [])];
-  if (!items.length) return null;
   const byId = Object.fromEntries(players.map((p) => [p.id, p]));
+  if (!items.length) return <><h3 className="subsec">Salón de la fama</h3><Empty title="El salón de la fama está vacío" hint="Los récords del grupo se registran con las partidas descargadas y aparecerán aquí con su fecha." /></>;
   return (
     <>
       <h3 className="subsec">Salón de la fama</h3>

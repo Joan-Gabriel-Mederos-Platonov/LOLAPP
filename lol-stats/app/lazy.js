@@ -1,0 +1,47 @@
+'use client';
+import { Component, Suspense, lazy, useEffect, useRef, useState } from 'react';
+
+// Carga un trozo de código (otro archivo) solo cuando hace falta.
+//   const Hours = part(() => import('./more'), 'Hours');
+export const part = (loader, name) => lazy(() => loader().then((m) => ({ default: m[name] })));
+
+// Si el archivo no se puede descargar (sin conexión, o la web se actualizó con la pestaña abierta) no se cae toda la página.
+class Boundary extends Component {
+  state = { err: false };
+  static getDerivedStateFromError() { return { err: true }; }
+  render() {
+    if (!this.state.err) return this.props.children;
+    return (
+      <div className="wrap">
+        <div className="empty2" role="alert">
+          <i aria-hidden="true" />
+          <b>No se pudo cargar esta sección</b>
+          <p>Puede que la web se haya actualizado o que no haya conexión.</p>
+          <button type="button" className="mini" onClick={() => location.reload()}>Recargar la página</button>
+        </div>
+      </div>
+    );
+  }
+}
+
+// Descarga el contenido en cuanto se monta (con hueco reservado mientras llega y protección si falla)
+export function Lazy({ h = 240, children }) {
+  return <Boundary><Suspense fallback={h ? <div className="defer" style={{ minHeight: h }} role="status" aria-label="Cargando" /> : null}>{children}</Suspense></Boundary>;
+}
+
+// Solo monta (y descarga) su contenido cuando está cerca de la pantalla. Mientras tanto reserva el hueco para que la página no salte.
+export function Defer({ h = 240, margin = 900, children }) {
+  const ref = useRef(null);
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    if (on) return undefined;
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === 'undefined') { setOn(true); return undefined; }
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { setOn(true); io.disconnect(); } }, { rootMargin: `${margin}px 0px` });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [on, margin]);
+  const hole = <div className="defer" style={{ minHeight: h }} aria-hidden="true" />;
+  if (!on) return <div ref={ref}>{hole}</div>;
+  return <Lazy h={h}>{children}</Lazy>;
+}

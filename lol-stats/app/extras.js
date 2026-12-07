@@ -1,20 +1,16 @@
 'use client';
-import { Fragment, useEffect, useMemo, useState } from 'react';
-import { eloValue, TIERS, TIER_ES } from '@/lib/queues';
-import { TIER_COLOR, APEX, nick, pct, entry, tierName, Emblem, Avatar, Wr, kdaOf, short, iconUrl, hide } from './ui';
+import { useEffect, useRef, useState } from 'react';
+import { TIERS, TIER_ES } from '@/lib/queues';
+import { APEX, nick, pct, entry, tierName, Avatar, Wr, kdaOf, iconUrl, hide } from './ui';
+import { Empty } from './empty';
 
 const ROLE = { TOP: 'Top', JUNGLE: 'Jungla', MIDDLE: 'Mid', BOTTOM: 'ADC', UTILITY: 'Soporte' };
 const ROLE_KEYS = Object.keys(ROLE);
-const DAYS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 const PALETTE = ['#f5d36b', '#19f0e0', '#ff6b9d', '#8b5cff', '#7bd88f', '#ff9f43', '#5ab0ff', '#e0525c', '#c9a0ff', '#a0e7e5'];
 const DIVN = ['IV', 'III', 'II', 'I'];
 
 const kdaNum = (p) => (p.k + p.a) / Math.max(p.d, 1);
 const topChamp = (p) => p.champs?.[0];
-const favRole = (p) => {
-  const r = Object.entries(p.roles || {}).sort((a, b) => b[1] - a[1])[0];
-  return r ? ROLE[r[0]] || r[0] : null;
-};
 
 /* ---------- Forma reciente + racha ---------- */
 export function FormDots({ p }) {
@@ -66,7 +62,7 @@ export function Awards({ players: mains, totalOf, champById, ver }) {
     const ranked = players.map((p) => ({ p, v: d.score(p) })).filter((x) => x.v != null).sort((a, b) => b.v - a.v);
     return { d, ranked };
   }).filter((c) => c.ranked.length);
-  if (!cards.length) return <div className="wrap"><div className="empty">Los premios aparecerán cuando haya partidas descargadas.</div></div>;
+  if (!cards.length) return <Empty title="Los premios aparecerán pronto" hint="Se reparten con las partidas descargadas de la temporada. Pulsa «Actualizar» en la barra superior si acabas de añadir jugadores." />;
   const groups = [
     ['Constancia y resultados', ['El adicto', 'Rey del winrate', 'Racha histórica', 'En llamas ahora']],
     ['Estilo de juego', ['Mejor KDA', 'El que más muere', 'El generoso', 'Maestro de uno solo']],
@@ -110,37 +106,88 @@ function rankLabel(v, withDiv) {
   return withDiv ? `${name} ${DIVN[Math.floor((v % 400) / 100)]}` : name;
 }
 
+const RANGES = [['7', '7 días', 7], ['30', '30 días', 30], ['all', 'Temporada', 0]];
+const lvlOf = (v) => (v >= 2800 ? 28 : Math.floor(v / 100)); // 0 = Hierro IV … 27 = Diamante I, 28 = Maestro o más
+
+// Ancho real del contenedor: así la gráfica se dibuja a tamaño 1:1 y no se estira en pantallas anchas
+function useWidth(ref, fallback = 1100) {
+  const [w, setW] = useState(fallback);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const set = () => {
+      const cs = getComputedStyle(el); // ancho útil: sin el relleno interior de la caja
+      const w = el.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      setW(Math.max(260, Math.min(1700, Math.floor(w) || fallback)));
+    };
+    set();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(set);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref, fallback]);
+  return w;
+}
+
 export function LpChart({ players, mode, compact = false }) {
   const [hidden, setHidden] = useState({});
   const [which, setWhich] = useState('main'); // main | alt | both
+  const [range, setRange] = useState('all'); // 7 | 30 | all
+  const box = useRef(null);
+  const width = useWidth(box);
   const hasAlt = players.some((m) => m.alt);
   // Cada punto guardado es [fecha, valor, liga, división, LP]. La altura se calcula con liga + división + LP (400 LP por liga),
   // así no depende de cómo se guardara el valor y sigue siendo correcta si cambia en el futuro.
   const val = (q) => (q[2] ? lpTotal({ tier: q[2], rank: q[3], leaguePoints: q[4] }) : q[1]);
   const mk = (p, i, alt) => ({ id: alt ? `a${p.id}` : p.id, name: nick(p.name) + (alt ? ' (sec.)' : ''), alt, color: PALETTE[i % PALETTE.length], pts: (p.lp?.[mode] || []).map((q) => [q[0], val(q), q[2], q[3], q[4]]) });
+  const nowS = Math.floor(Date.now() / 1000);
+  const days = compact ? 0 : RANGES.find((r) => r[0] === range)?.[2] || 0;
+  const t0 = days ? nowS - days * 86400 : 0;
+  // Una subida de división = un punto cuyo nivel (liga + división) es mayor que el del punto anterior
+  const prep = (s) => {
+    const promos = s.pts.filter((p, i) => i > 0 && lvlOf(p[1]) > lvlOf(s.pts[i - 1][1]));
+    if (!days) return { ...s, win: s.pts, real: s.pts.length, promos };
+    const inside = s.pts.filter((p) => p[0] >= t0);
+    const before = s.pts.filter((p) => p[0] < t0).pop(); // el último elo anterior al periodo marca dónde empieza la línea
+    return { ...s, win: before ? [[t0, before[1], before[2], before[3], before[4], true], ...inside] : inside, real: inside.length, promos: promos.filter((p) => p[0] >= t0) };
+  };
   const series = players.flatMap((m, i) => [
     ...(which !== 'alt' ? [mk(m, i, false)] : []),
     ...(which !== 'main' && m.alt ? [mk(m.alt, i, true)] : []),
-  ]).filter((s) => s.pts.length);
-  const toggle = hasAlt && !compact ? (
-    <div className="lp-which altsw" role="group" aria-label="Cuentas a mostrar">
-      <button type="button" className={which === 'main' ? 'on' : ''} onClick={() => setWhich('main')}>Principales</button>
-      <button type="button" className={which === 'alt' ? 'on' : ''} onClick={() => setWhich('alt')}>Secundarias</button>
-      <button type="button" className={which === 'both' ? 'on' : ''} onClick={() => setWhich('both')}>Ambas</button>
+  ]).map(prep).filter((s) => s.win.length);
+  const ctl = !compact ? (
+    <div className="lp-ctl">
+      <div className="altsw" role="group" aria-label="Periodo">
+        {RANGES.map(([k, l]) => <button key={k} type="button" className={range === k ? 'on' : ''} aria-pressed={range === k} onClick={() => setRange(k)}>{l}</button>)}
+      </div>
+      {hasAlt && (
+        <div className="altsw" role="group" aria-label="Cuentas a mostrar">
+          <button type="button" className={which === 'main' ? 'on' : ''} aria-pressed={which === 'main'} onClick={() => setWhich('main')}>Principales</button>
+          <button type="button" className={which === 'alt' ? 'on' : ''} aria-pressed={which === 'alt'} onClick={() => setWhich('alt')}>Secundarias</button>
+          <button type="button" className={which === 'both' ? 'on' : ''} aria-pressed={which === 'both'} onClick={() => setWhich('both')}>Ambas</button>
+        </div>
+      )}
     </div>
   ) : null;
-  const total = series.reduce((a, s) => a + s.pts.length, 0);
-  if (total < 2 || !series.some((s) => s.pts.length >= 2)) {
-    return <div className="chartbox">{toggle}<div className="wrap"><div className="empty">{which === 'alt' ? 'Todavía no hay historial de las cuentas secundarias.' : 'La evolución se irá dibujando con cada actualización (cada 30 min se guarda una foto del elo si ha cambiado).'}</div></div></div>;
+  const enough = days ? series.some((s) => s.real >= 1) : series.some((s) => s.pts.length >= 2);
+  if (!enough) {
+    const e = days
+      ? <Empty title={`Sin cambios de elo en ${days === 7 ? 'los últimos 7 días' : 'los últimos 30 días'}`} hint="Prueba con un periodo más largo. La gráfica se dibuja con las partidas clasificatorias nuevas." />
+      : which === 'alt'
+        ? <Empty title="Aún no hay historial de las secundarias" hint="Se irá dibujando cuando sus cuentas jueguen clasificatorias." />
+        : <Empty title="La evolución se está empezando a dibujar" hint="Cada 30 minutos se guarda una foto del elo si ha cambiado. Con un par de partidas más aparecerán las líneas." />;
+    return <div className="chartbox" ref={box}>{ctl}{e}</div>;
   }
-  const nowS = Math.floor(Date.now() / 1000);
   const vis = series.filter((s) => !hidden[s.id]);
   const use = vis.length ? vis : series;
-  const xs = use.flatMap((s) => s.pts.map((p) => p[0]));
-  const x0 = Math.min(...xs), x1 = Math.max(nowS, ...xs);
-  const ys = use.flatMap((s) => s.pts.map((p) => p[1]));
+  const xs = use.flatMap((s) => s.win.map((p) => p[0]));
+  const x0 = days ? t0 : Math.min(...xs), x1 = Math.max(nowS, ...xs);
+  const ys = use.flatMap((s) => s.win.map((p) => p[1]));
   const y0 = Math.max(0, Math.floor((Math.min(...ys) - 30) / 100) * 100), y1 = Math.ceil((Math.max(...ys) + 30) / 100) * 100;
-  const W = 1100, H = compact ? 240 : 360, L = 92, R = 70, T = 14, B = 28;
+  const W = width, H = compact ? 240 : W < 560 ? 300 : 360;
+  const narrow = W < 560;
+  const longest = Math.max(...use.map((s) => s.name.length));
+  const L = narrow ? 70 : 92, R = narrow || compact ? 18 : Math.min(Math.round(W * 0.2), Math.max(80, longest * 7.4 + 20)), T = 16, B = 30;
   const X = (t) => L + ((t - x0) / Math.max(1, x1 - x0)) * (W - L - R);
   const Y = (v) => T + (1 - (v - y0) / Math.max(1, y1 - y0)) * (H - T - B);
   // Una línea por división (100 LP) si el rango es corto; una por liga (400 LP) o cada dos ligas si es largo
@@ -148,24 +195,45 @@ export function LpChart({ players, mode, compact = false }) {
   const step = nDiv <= 8 ? 100 : nDiv <= 32 ? 400 : 800;
   const grid = [];
   for (let v = Math.ceil(y0 / step) * step; v <= y1; v += step) grid.push({ v, label: rankLabel(v, step < 400) });
-  const fmt = (t) => new Date(t * 1000).toLocaleDateString('es-ES', { day: '2-digit', month: 'short' });
+  const span = x1 - x0;
+  const fmt = (t) => new Date(t * 1000).toLocaleDateString('es-ES', span <= 9 * 86400 ? { weekday: 'short', day: 'numeric' } : { day: '2-digit', month: 'short' });
+  const fmtFull = (t) => new Date(t * 1000).toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' });
+  const nTicks = Math.max(2, Math.min(8, Math.floor((W - L - R) / 120)));
+  const ticks = Array.from({ length: nTicks }, (_, i) => x0 + ((x1 - x0) * i) / (nTicks - 1));
+  const promoCount = use.reduce((a, s) => a + s.promos.length, 0);
+  // Altura de cada nombre al final de la línea: separados al menos 14 px para que no se pisen
+  const endY = {};
+  let prevY = -99;
+  [...use].sort((a, b) => Y(a.win[a.win.length - 1][1]) - Y(b.win[b.win.length - 1][1])).forEach((s) => {
+    const y = Math.max(Y(s.win[s.win.length - 1][1]) + 4, prevY + 14);
+    endY[s.id] = y; prevY = y;
+  });
   return (
-    <div className="chartbox">
-      {toggle}
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Evolución del elo">
+    <div className="chartbox" ref={box}>
+      {ctl}
+      <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={`Evolución del elo de ${use.length} ${use.length === 1 ? 'cuenta' : 'cuentas'} entre ${fmtFull(x0)} y ${fmtFull(x1)}${promoCount ? `, con ${promoCount} ${promoCount === 1 ? 'subida' : 'subidas'} de división` : ''}`}>
         {grid.map((g) => (
           <g key={g.v}><line x1={L} x2={W - R} y1={Y(g.v)} y2={Y(g.v)} className="gl" /><text x={L - 8} y={Y(g.v) + 4} textAnchor="end" className="gt">{g.label}</text></g>
         ))}
-        <text x={L} y={H - 6} className="gt">{fmt(x0)}</text>
-        <text x={W - R} y={H - 6} textAnchor="end" className="gt">{fmt(x1)}</text>
+        {ticks.map((t, i) => <text key={i} x={X(t)} y={H - 8} textAnchor={i === 0 ? 'start' : i === nTicks - 1 ? 'end' : 'middle'} className="gt">{fmt(t)}</text>)}
         {use.map((s) => {
-          const pts = [...s.pts.map((p) => [p[0], p[1]]), [x1, s.pts[s.pts.length - 1][1]]];
+          const pts = [...s.win.map((p) => [p[0], p[1]]), [x1, s.win[s.win.length - 1][1]]];
           const last = pts[pts.length - 1];
+          const dots = s.win.length <= 90; // con muchísimos puntos solo se dibuja la línea (más ligero)
           return (
             <g key={s.id}>
               <polyline points={pts.map((p) => `${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(' ')} fill="none" stroke={s.color} strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" strokeDasharray={s.alt ? '7 5' : undefined} />
-              {s.pts.map((p, i) => <circle key={i} cx={X(p[0])} cy={Y(p[1])} r="3" fill={s.color}><title>{`${s.name} · ${TIER_ES[p[2]] || p[2]} ${p[3]} ${p[4]} LP · ${fmt(p[0])}`}</title></circle>)}
-              {!compact && <text x={X(last[0]) + 8} y={Y(last[1]) + 4} fill={s.color} className="gt end">{s.name}</text>}
+              {dots && s.win.map((p, i) => (p[5] ? null : <circle key={i} cx={X(p[0])} cy={Y(p[1])} r="3" fill={s.color}><title>{`${s.name} · ${TIER_ES[p[2]] || p[2]} ${p[3]} ${p[4]} LP · ${fmtFull(p[0])}`}</title></circle>))}
+              {s.promos.map((p, i) => {
+                const cx = X(p[0]), cy = Y(p[1]);
+                return (
+                  <g key={`p${i}`} className="lp-promo" transform={`translate(${cx.toFixed(1)} ${cy.toFixed(1)})`}>
+                    <rect x="-5.5" y="-5.5" width="11" height="11" transform="rotate(45)" fill="var(--gold-hi, #f0e6d2)" stroke={s.color} strokeWidth="2" />
+                    <title>{`${s.name} · Subida a ${rankLabel(lvlOf(p[1]) >= 28 ? 2800 : lvlOf(p[1]) * 100, true)} · ${fmtFull(p[0])}`}</title>
+                  </g>
+                );
+              })}
+              {!compact && !narrow && <text x={X(last[0]) + 8} y={endY[s.id]} fill={s.color} className="gt end">{s.name}</text>}
             </g>
           );
         })}
@@ -173,56 +241,11 @@ export function LpChart({ players, mode, compact = false }) {
       {!compact && (
         <div className="legend">
           {series.map((s) => (
-            <button key={s.id} className={hidden[s.id] ? 'off' : ''} onClick={() => setHidden((h) => ({ ...h, [s.id]: !h[s.id] }))} style={{ '--c': s.color }}><i />{s.name}</button>
+            <button key={s.id} type="button" className={hidden[s.id] ? 'off' : ''} aria-pressed={!hidden[s.id]} onClick={() => setHidden((h) => ({ ...h, [s.id]: !h[s.id] }))} style={{ '--c': s.color }}><i />{s.name}</button>
           ))}
+          {promoCount > 0 && <span className="lp-key"><u aria-hidden="true" />Subida de división</span>}
         </div>
       )}
-    </div>
-  );
-}
-
-/* ---------- Horarios ---------- */
-export function Hours({ players }) {
-  const accs = players.flatMap((m) => [m, m.alt].filter(Boolean));
-  const g = new Array(168).fill(0), w = new Array(168).fill(0);
-  for (const p of accs) for (let i = 0; i < 168; i++) { g[i] += p.hg?.[i] || 0; w[i] += p.hw?.[i] || 0; }
-  const max = Math.max(...g);
-  if (!max) return <div className="wrap"><div className="empty">Aún no hay partidas para dibujar el mapa de horarios.</div></div>;
-  const slot = (i) => `${DAYS[Math.floor(i / 24)]} ${String(i % 24).padStart(2, '0')}:00`;
-  const busiest = g.indexOf(max);
-  let bestI = -1, bestV = -1;
-  g.forEach((n, i) => { if (n >= 8 && w[i] / n > bestV) { bestV = w[i] / n; bestI = i; } });
-  const dayT = DAYS.map((_, d) => g.slice(d * 24, d * 24 + 24).reduce((a, b) => a + b, 0));
-  const hourT = Array.from({ length: 24 }, (_, h) => DAYS.reduce((a, _, d) => a + g[d * 24 + h], 0));
-  const dayMax = Math.max(...dayT), hourMax = Math.max(...hourT);
-  return (
-    <div className="hours">
-      <div className="hm">
-        <div className="hm-grid" role="img" aria-label="Mapa de calor de partidas por día y hora">
-          <span />
-          {Array.from({ length: 24 }, (_, h) => <small key={h} className={`hm-h ${h % 6 === 0 ? 'm' : ''}`}>{h % 3 === 0 ? h : ''}</small>)}
-          <small className="hm-th">Total</small>
-          {DAYS.map((d, di) => (
-            <Fragment key={d}>
-              <small className="hm-d">{d.slice(0, 3)}</small>
-              {Array.from({ length: 24 }, (_, h) => {
-                const i = di * 24 + h, n = g[i];
-                return <i key={h} className={i === busiest ? 'peak' : ''} style={{ opacity: n ? 0.2 + (0.8 * n) / max : 0.06 }} title={`${slot(i)} · ${n} partidas${n ? ` · ${pct(w[i], n)}% victorias` : ''}`} />;
-              })}
-              <span className="hm-tot"><b>{dayT[di]}</b><u style={{ width: `${(dayT[di] / dayMax) * 100}%` }} /></span>
-            </Fragment>
-          ))}
-          <small className="hm-d">Hora</small>
-          {hourT.map((n, h) => <span key={h} className="hm-hb" title={`${String(h).padStart(2, '0')}:00 · ${n} partidas`}><u style={{ height: `${Math.max(4, (n / hourMax) * 100)}%` }} /></span>)}
-          <span />
-        </div>
-        <div className="hsum">
-          <div><b>{slot(busiest)}</b><span>Franja más activa · {max} partidas</span></div>
-          <div><b>{DAYS[dayT.indexOf(dayMax)]}</b><span>Día en que más se juega</span></div>
-          <div><b>{hourT.indexOf(hourMax)}:00</b><span>Hora favorita del equipo</span></div>
-          <div><b>{bestI >= 0 ? slot(bestI) : '—'}</b><span>{bestI >= 0 ? `Mejor franja · ${Math.round(bestV * 100)}% de victorias` : 'Mejor franja (mín. 8 partidas)'}</span></div>
-        </div>
-      </div>
     </div>
   );
 }
@@ -231,7 +254,7 @@ export function Hours({ players }) {
 export function RolesGrid({ players, ver, pick, altSw }) {
   const accOf = (m) => (pick ? pick('roles', m) : m);
   const any = players.some((m) => Object.keys(m.roles || {}).length || Object.keys(m.alt?.roles || {}).length);
-  if (!any) return <div className="wrap"><div className="empty">El rol se guarda en las partidas nuevas: aparecerá a medida que se descarguen.</div></div>;
+  if (!any) return <Empty title="Todavía no hay roles registrados" hint="El rol se guarda en las partidas nuevas, así que irá apareciendo a medida que se descarguen." />;
   return (
     <div className="cards roles">
       {players.map((m) => {
@@ -287,222 +310,6 @@ export function Partners({ players, duos, pick, altSw, memberOf }) {
       </tbody>
     </table></div>
   );
-}
-
-/* ---------- Comparador 1 vs 1 ---------- */
-export function Compare({ players, mode, duos, totalOf, champById, pick, altSw }) {
-  const [ia, setIa] = useState(0);
-  const [ib, setIb] = useState(1);
-  if (players.length < 2) return <div className="wrap"><div className="empty">Hacen falta al menos dos jugadores.</div></div>;
-  const MA = players[Math.min(ia, players.length - 1)], MB = players[Math.min(ib, players.length - 1)];
-  const A = pick ? pick('compA', MA) : MA, B = pick ? pick('compB', MB) : MB;
-  const key = mode === 420 ? 'RANKED_SOLO_5x5' : 'RANKED_FLEX_SR';
-  const rows = [];
-  const num = (label, fa, fb, fmt, low = false) => rows.push({ label, a: fa, b: fb, fmt, low });
-  num('Elo ' + (mode === 420 ? 'Solo/Dúo' : 'Flex'), entry(A, key) ? eloValue(entry(A, key)) : null, entry(B, key) ? eloValue(entry(B, key)) : null, (v, p) => { const e = entry(p, key); return e ? `${tierName(e)} · ${e.leaguePoints} LP` : '–'; });
-  num('Partidas clasificatorias', totalOf(A).games, totalOf(B).games, (v) => v);
-  const wr = (p) => { const t = totalOf(p); return t.games ? (t.wins / t.games) * 100 : null; };
-  num('Winrate', wr(A), wr(B), (v) => (v == null ? '–' : `${Math.round(v)}%`));
-  num('KDA medio', A.games ? kdaNum(A) : null, B.games ? kdaNum(B) : null, (v) => (v == null ? '–' : v.toFixed(2)));
-  num('Muertes por partida', A.games ? A.d / A.games : null, B.games ? B.d / B.games : null, (v) => (v == null ? '–' : v.toFixed(1)), true);
-  num('Mejor racha de victorias', A.bestStreak || 0, B.bestStreak || 0, (v) => v);
-  const tc = (p) => topChamp(p);
-  rows.push({ label: 'Campeón más jugado', text: [tc(A) ? `${tc(A).name} (${tc(A).games})` : '–', tc(B) ? `${tc(B).name} (${tc(B).games})` : '–'] });
-  const mt = (p) => (p.mastery?.[0] && champById[p.mastery[0].id] ? `${champById[p.mastery[0].id]} · ${short(p.mastery[0].points)}` : '–');
-  rows.push({ label: 'Mayor maestría', text: [mt(A), mt(B)] });
-  rows.push({ label: 'Rol favorito', text: [favRole(A) || '–', favRole(B) || '–'] });
-  const together = (duos?.all || []).find((d) => (d.a === A.name && d.b === B.name) || (d.a === B.name && d.b === A.name));
-  return (
-    <div className="cmp">
-      <div className="cmp-head">
-        <div className="cmp-side">
-          <select value={ia} onChange={(e) => setIa(Number(e.target.value))} aria-label="Jugador A">{players.map((p, i) => <option key={p.id} value={i}>{nick(p.name)}</option>)}</select>
-          {altSw && <span className="cmp-sw">{altSw('compA', MA)}</span>}
-        </div>
-        <span className="vs">VS</span>
-        <div className="cmp-side">
-          <select value={ib} onChange={(e) => setIb(Number(e.target.value))} aria-label="Jugador B">{players.map((p, i) => <option key={p.id} value={i}>{nick(p.name)}</option>)}</select>
-          {altSw && <span className="cmp-sw">{altSw('compB', MB)}</span>}
-        </div>
-      </div>
-      <div className="wrap"><table>
-        <thead><tr><th></th><th className="num">{nick(A.name)}</th><th className="num">{nick(B.name)}</th></tr></thead>
-        <tbody>
-          {rows.map((r) => {
-            if (r.text) return <tr key={r.label}><td className="dim">{r.label}</td><td className="num">{r.text[0]}</td><td className="num">{r.text[1]}</td></tr>;
-            const ok = r.a != null && r.b != null && r.a !== r.b;
-            const aw = ok && (r.low ? r.a < r.b : r.a > r.b), bw = ok && (r.low ? r.b < r.a : r.b > r.a);
-            return <tr key={r.label}><td className="dim">{r.label}</td><td className={`num ${aw ? 'cwin' : ''}`}>{r.fmt(r.a, A)}</td><td className={`num ${bw ? 'cwin' : ''}`}>{r.fmt(r.b, B)}</td></tr>;
-          })}
-          <tr><td className="dim">Partidas jugando juntos</td><td className="num" colSpan="2">{A === B ? '–' : together ? `${together.games} partidas · ${together.wins}V ${together.games - together.wins}D (${pct(together.wins, together.games)}%)` : 'Ninguna registrada'}</td></tr>
-        </tbody>
-      </table></div>
-    </div>
-  );
-}
-
-/* ---------- Temporadas guardadas ---------- */
-export function Seasons({ seasons }) {
-  if (!seasons?.length) return null;
-  return (
-    <>
-      {seasons.map((s) => (
-        <div key={s.label} style={{ marginBottom: 18 }}>
-          <p className="hint" style={{ margin: '0 0 8px' }}>{s.label} · guardada el {new Date(s.saved_at * 1000).toLocaleDateString('es-ES')}</p>
-          <div className="wrap"><table>
-            <thead><tr><th>Jugador</th><th>Solo/Dúo</th><th>Flex</th></tr></thead>
-            <tbody>
-              {[...s.rows].sort((a, b) => eloValue(b.solo) - eloValue(a.solo)).map((r) => (
-                <tr key={r.name}>
-                  <td><span className="who">{nick(r.name)}</span></td>
-                  {[r.solo, r.flex].map((e, k) => <td key={k}>{e ? <span className="eloc"><Emblem e={e} size={30} /><span className="t">{tierName(e)}<small>{e.leaguePoints} LP · {e.wins}V {e.losses}D</small></span></span> : <span className="dim">Sin clasificar</span>}</td>)}
-                </tr>
-              ))}
-            </tbody>
-          </table></div>
-        </div>
-      ))}
-    </>
-  );
-}
-
-/* ---------- Ficha de jugador ---------- */
-export function Profile({ main, mode, ver, champById, duos, stat, onClose, extra, defAlt, memberOf }) {
-  const [v, setV] = useState(defAlt && main.alt ? 'alt' : 'main');
-  useEffect(() => {
-    const k = (e) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', k);
-    document.body.style.overflow = 'hidden';
-    return () => { window.removeEventListener('keydown', k); document.body.style.overflow = ''; };
-  }, [onClose]);
-  const p = v === 'alt' && main.alt ? main.alt : main;
-  const solo = entry(p, 'RANKED_SOLO_5x5'), flex = entry(p, 'RANKED_FLEX_SR'), r5 = entry(p, 'RANKED_PREMADE_5x5');
-  const champs = p.champsQ?.[mode] || [];
-  const roles = Object.entries(p.roles || {});
-  const rt = roles.reduce((a, [, n]) => a + n, 0);
-  const { best, worst } = partnersOf(p.name, duos?.all, memberOf);
-  const sm = stat(p, mode) || { games: 0, wins: 0 };
-  return (
-    <div className="modal" role="dialog" aria-modal="true" aria-label={`Ficha de ${nick(main.name)}`} onClick={onClose}>
-      <div className="mbox" onClick={(e) => e.stopPropagation()}>
-        <button className="mclose" onClick={onClose} aria-label="Cerrar">✕</button>
-        <header className="mhead">
-          <Avatar champ={topChamp(p)?.name} ver={ver} size={72} color={solo ? TIER_COLOR[solo.tier] : 'var(--gold)'} />
-          <div>
-            <h3>{nick(p.name)}</h3>
-            <p className="dim">{p.name}</p>
-            {main.alt && (
-              <span className="altsw" role="group" aria-label="Cuenta">
-                <button className={v === 'main' ? 'on' : ''} onClick={() => setV('main')}>Principal</button>
-                <button className={v === 'alt' ? 'on' : ''} onClick={() => setV('alt')}>Secundaria</button>
-              </span>
-            )}
-            {extra}
-          </div>
-        </header>
-        <div className="mranks">
-          {[['Solo/Dúo', solo], ['Flex', flex], ...(r5 ? [['Ranked 5s', r5]] : [])].map(([n, e]) => (
-            <div key={n} className="eloc"><Emblem e={e} size={44} /><span className="t">{e ? tierName(e) : 'Sin clasificar'}<small>{n}{e ? ` · ${e.leaguePoints} LP · ${e.wins}V ${e.losses}D` : ''}</small></span></div>
-          ))}
-        </div>
-        <div className="mkpis">
-          <div><b>{sm.games}</b><span>Partidas {mode === 420 ? 'Solo/Dúo' : 'Flex'}</span></div>
-          <div><b>{pct(sm.wins, sm.games)}%</b><span>Winrate</span></div>
-          <div><b>{p.games ? kdaOf(p.k, p.d, p.a) : '–'}</b><span>KDA medio</span></div>
-          <div><b>{p.bestStreak || 0}</b><span>Mejor racha</span></div>
-        </div>
-        <h4>Últimas partidas</h4>
-        <div className="mrecent">
-          {(p.recent || []).length === 0 && <span className="dim">Sin partidas descargadas</span>}
-          {(p.recent || []).map((g, i) => (
-            <span key={i} className={`mg ${g.w ? 'w' : 'l'}`} title={`${g.w ? 'Victoria' : 'Derrota'} · ${g.c} ${g.k}/${g.d}/${g.a}`}>
-              <img src={iconUrl(ver, g.c)} alt="" loading="lazy" onError={hide} /><small>{g.k}/{g.d}/{g.a}</small>
-            </span>
-          ))}
-        </div>
-        {p.streak && p.streak.n >= 2 && <p className={`streak-line ${p.streak.win ? 'w' : 'l'}`}>{p.streak.win ? '🔥 Racha de' : '❄️ Racha de'} {p.streak.n} {p.streak.win ? 'victorias' : 'derrotas'}</p>}
-        <div className="mcols">
-          <div>
-            <h4>Campeones · {mode === 420 ? 'Solo/Dúo' : 'Flex'}</h4>
-            {champs.length === 0 && <p className="dim">Sin partidas</p>}
-            {champs.map((c) => (
-              <div className="champ" key={c.name}>
-                <img src={iconUrl(ver, c.name)} alt="" loading="lazy" onError={hide} />
-                <span className="n">{c.name}</span><span className="dim">{c.games}</span>
-                <span className="kda">{kdaOf(c.k, c.d, c.a)}</span><Wr wins={c.wins} games={c.games} />
-              </div>
-            ))}
-          </div>
-          <div>
-            <h4>Maestrías</h4>
-            <div className="mmast">
-              {p.mastery.length === 0 && <p className="dim">Sin datos</p>}
-              {p.mastery.map((m) => <span key={m.id} className="mm"><img src={iconUrl(ver, champById[m.id] || '')} alt="" onError={hide} /><b>M{m.level}</b><small>{champById[m.id] || '…'} · {short(m.points)}</small></span>)}
-            </div>
-            <h4>Roles</h4>
-            {rt === 0 ? <p className="dim">Aún sin datos de rol</p> : ROLE_KEYS.map((k) => (
-              <div className="rbar" key={k}><span>{ROLE[k]}</span><i><b style={{ width: `${pct(p.roles?.[k] || 0, rt)}%` }} /></i><em>{pct(p.roles?.[k] || 0, rt)}%</em></div>
-            ))}
-            <h4>Compañeros</h4>
-            <p className="dim" style={{ margin: 0 }}>
-              {best ? <>Mejor: <b className="good">{nick(best.who)}</b> ({pct(best.wins, best.games)}% en {best.games})</> : 'Sin datos suficientes'}
-              {worst && <><br />Peor: <b className="bad">{nick(worst.who)}</b> ({pct(worst.wins, worst.games)}% en {worst.games})</>}
-            </p>
-          </div>
-        </div>
-        <h4>Evolución de LP · {mode === 420 ? 'Solo/Dúo' : 'Flex'}</h4>
-        <LpChart players={[p]} mode={mode} compact />
-      </div>
-    </div>
-  );
-}
-
-/* ---------- Imagen para compartir (canvas, sin librerías) ---------- */
-export async function shareImage(podium, modeName, ranking, modeEntry) {
-  const W = 1200, H = 675;
-  const c = document.createElement('canvas'); c.width = W; c.height = H;
-  const x = c.getContext('2d');
-  const bg = x.createLinearGradient(0, 0, W, H); bg.addColorStop(0, '#010a13'); bg.addColorStop(1, '#0c1b2e');
-  x.fillStyle = bg; x.fillRect(0, 0, W, H);
-  const g1 = x.createRadialGradient(W * 0.2, 0, 0, W * 0.2, 0, 600); g1.addColorStop(0, 'rgba(25,240,224,.16)'); g1.addColorStop(1, 'transparent');
-  x.fillStyle = g1; x.fillRect(0, 0, W, H);
-  const g2 = x.createRadialGradient(W * 0.9, H * 0.2, 0, W * 0.9, H * 0.2, 560); g2.addColorStop(0, 'rgba(200,170,110,.18)'); g2.addColorStop(1, 'transparent');
-  x.fillStyle = g2; x.fillRect(0, 0, W, H);
-  x.strokeStyle = '#c8aa6e'; x.lineWidth = 3; x.strokeRect(18, 18, W - 36, H - 36);
-  x.strokeStyle = 'rgba(200,170,110,.35)'; x.lineWidth = 1; x.strokeRect(30, 30, W - 60, H - 60);
-  x.textAlign = 'left'; x.fillStyle = '#f0e6d2'; x.font = '700 78px Georgia, serif'; x.fillText('KBT', 70, 130);
-  x.fillStyle = '#c8aa6e'; x.font = '28px Georgia, serif'; x.fillText(`Podio · ${modeName}`, 70, 172);
-  x.fillStyle = '#8f9aa8'; x.font = '20px sans-serif'; x.textAlign = 'right';
-  x.fillText(new Date().toLocaleDateString('es-ES', { day: '2-digit', month: 'long', year: 'numeric' }), W - 70, 120);
-  const order = podium.length === 3 ? [podium[1], podium[0], podium[2]] : podium; // 2º, 1º, 3º
-  const colW = 330, gap = 40, total = order.length * colW + (order.length - 1) * gap, sx = (W - total) / 2;
-  order.forEach((p, i) => {
-    const e = modeEntry(p), place = ranking.indexOf(p) + 1, first = place === 1;
-    const px = sx + i * (colW + gap), top = first ? 215 : 255, h = first ? 380 : 340;
-    x.fillStyle = first ? 'rgba(200,170,110,.14)' : 'rgba(9,20,40,.85)'; x.fillRect(px, top, colW, h);
-    x.strokeStyle = first ? '#c8aa6e' : 'rgba(200,170,110,.45)'; x.lineWidth = first ? 2.5 : 1.5; x.strokeRect(px, top, colW, h);
-    x.textAlign = 'left'; x.fillStyle = '#c8aa6e'; x.font = '700 64px Georgia, serif'; x.fillText(String(place), px + 22, top + 74);
-    const col = e ? TIER_COLOR[e.tier] || '#c8aa6e' : '#3a4656', cx = px + colW - 62, cy = top + 62, r = 40;
-    x.beginPath(); for (let k = 0; k < 6; k++) { const a = (Math.PI / 3) * k - Math.PI / 2; x.lineTo(cx + r * Math.cos(a), cy + r * Math.sin(a)); } x.closePath();
-    x.fillStyle = '#091428'; x.fill(); x.strokeStyle = col; x.lineWidth = 4; x.stroke();
-    if (e) { x.fillStyle = col; x.font = '700 28px Georgia, serif'; x.textAlign = 'center'; x.fillText(['MASTER', 'GRANDMASTER', 'CHALLENGER'].includes(e.tier) ? e.tier[0] : e.rank, cx, cy + 10); }
-    x.textAlign = 'left'; x.fillStyle = '#f0e6d2'; x.font = '700 38px Georgia, serif';
-    let nm = nick(p.name); while (x.measureText(nm).width > colW - 44 && nm.length > 3) nm = nm.slice(0, -1); x.fillText(nm, px + 22, top + h - 150);
-    x.fillStyle = '#c8aa6e'; x.font = '600 26px sans-serif'; x.fillText(e ? `${tierName(e)} · ${e.leaguePoints} LP` : 'Sin clasificar', px + 22, top + h - 108);
-    const w = e ? e.wins : 0, l = e ? e.losses : 0;
-    x.fillStyle = '#8f9aa8'; x.font = '22px sans-serif'; x.fillText(`${w + l} partidas · ${pct(w, w + l)}% winrate`, px + 22, top + h - 68);
-    x.fillStyle = 'rgba(255,255,255,.12)'; x.fillRect(px + 22, top + h - 44, colW - 44, 6);
-    x.fillStyle = '#c8aa6e'; x.fillRect(px + 22, top + h - 44, ((colW - 44) * (e ? (['MASTER', 'GRANDMASTER', 'CHALLENGER'].includes(e.tier) ? 100 : e.leaguePoints) : 0)) / 100, 6);
-  });
-  x.textAlign = 'center'; x.fillStyle = '#8f9aa8'; x.font = '18px sans-serif'; x.fillText(location.host, W / 2, H - 46);
-  const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
-  const file = new File([blob], 'kbt-podio.png', { type: 'image/png' });
-  if (navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: 'KBT · Podio' }); return 'shared'; } catch { /* cancelado: se descarga */ }
-  }
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'kbt-podio.png'; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  return 'downloaded';
 }
 
 /* ---------- Distancia: LP para subir de división ---------- */
@@ -569,7 +376,7 @@ export function WeekRecap({ players, mode, pick, altSw }) {
   const up = [...withDelta].sort((a, b) => b.delta - a.delta)[0];
   const down = [...withDelta].sort((a, b) => a.delta - b.delta)[0];
   const busiest = [...rows].sort((a, b) => b.g - a.g)[0];
-  if (!totalG && !withDelta.length) return <div className="wrap"><div className="empty">Aún no hay movimientos en los últimos 7 días. Aparecerán con las próximas partidas.</div></div>;
+  if (!totalG && !withDelta.length) return <Empty title="Semana tranquila por ahora" hint="Todavía no hay partidas clasificatorias en los últimos 7 días. Los movimientos aparecerán con las próximas partidas." />;
   const list = [...rows].sort((a, b) => (b.delta ?? -1e9) - (a.delta ?? -1e9) || b.g - a.g);
   return (
     <div className="week">
@@ -598,7 +405,7 @@ export function WeekRecap({ players, mode, pick, altSw }) {
 /* ---------- Campeones del equipo ---------- */
 export function TeamChamps({ list, ver, modeName }) {
   const all = list || [];
-  if (!all.length) return <div className="wrap"><div className="empty">Aún no hay campeones suficientes en {modeName} (mín. 3 partidas).</div></div>;
+  if (!all.length) return <Empty title={`Aún no hay campeones del equipo en ${modeName}`} hint="Cada campeón necesita al menos 3 partidas de un jugador para entrar en esta lista." />;
   let min = 15;
   if (all.filter((c) => c.games >= min).length < 3) min = 8;
   if (all.filter((c) => c.games >= min).length < 3) min = 3;

@@ -1,125 +1,23 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { queueName, eloValue, ALLOWED_QUEUES } from '@/lib/queues';
-import { TIER_COLOR, APEX, nick, pct, entry, tierName, iconUrl, hide, Emblem, Avatar, ago, kdaOf, short, CountUp, Wr, heatStyle } from './ui';
-import { MemberModal, MemberAdmin, LfgBar, VotesPanel, ChallengesPanel, ProfileLine, GoalBar, PTag, FavStrip, PredictionsPanel, HallOfFame, TeamGoals, MaintenanceSwitch, MaintenanceScreen, COMMUNITY_CSS } from './community';
-import { Distance, lpTotal, WeekRecap, TeamChamps, FormDots, LiveBadge, LiveBanner, Awards, LpChart, Hours, RolesGrid, Partners, Compare, Seasons, Profile, shareImage } from './extras';
+import { TIER_COLOR, APEX, nick, pct, entry, tierName, iconUrl, hide, Emblem, Avatar, ago, kdaOf, short, Wr, heatStyle } from './ui';
+import { MemberModal, LfgBar, VotesPanel, ChallengesPanel, ProfileLine, GoalBar, PTag, FavStrip, PredictionsPanel, HallOfFame, TeamGoals, MaintenanceScreen, COMMUNITY_CSS } from './community';
+import { Distance, lpTotal, WeekRecap, TeamChamps, FormDots, LiveBadge, LiveBanner, Awards, LpChart, RolesGrid, Partners } from './extras';
+import { PAGE_CSS } from './pagecss';
+import { Defer, Lazy, part } from './lazy';
+import { Empty } from './empty';
+import { useDialog } from './a11y';
 
-const PAGE_CSS = `
-/* Celda de jugador: nombre y etiqueta arriba, botón de cuenta debajo (así la fila no se alarga al ver la secundaria) */
-.c-who .wbox{display:flex;flex-direction:column;align-items:flex-start;gap:5px;min-width:0}
-.c-who .wline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
-.c-who .wsub{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.who .wsub .altsw{margin-left:0}
-/* Roles y Objetivos suben a la barra cuando caben */
-@media (min-width:1480px){.nav .links a.wide{display:inline-block}.nav .links a{padding:8px 6px}.moremenu a.wide{display:none}}
-/* La barra superior sigue el mismo ancho que el contenido */
-@media (min-width:1400px){.nav{padding-inline:max(24px,calc((100vw - 1480px)/2 + 28px))}}
-@media (min-width:1700px){.nav{padding-inline:max(24px,calc((100vw - 1600px)/2 + 28px))}}
-/* Clasificación con más aire cuando hay sitio */
-@media (min-width:1400px){
-  .rank th,.rank td{padding:13px 12px}
-  .rank .pos{width:44px}
-  .rank .wr i{width:56px}
-  .rank .form{gap:4px}.rank .form i{width:9px;height:9px}
-  .rank .dist{font-size:.9rem}
-}
-/* Texto largo en dos columnas para no dejar medio bloque vacío */
-@media (min-width:1100px){.about{max-width:none;columns:2;column-gap:56px}.about p{break-inside:avoid}}
-/* En pantallas anchas la página se extiende por los dos lados a la vez */
-@media (min-width:1400px){main#top{max-width:1480px}}
-@media (min-width:1700px){main#top{max-width:1600px}}
-
-.rails{position:fixed;inset:0;pointer-events:none;z-index:0}
-.rail{position:absolute;top:0;bottom:0;width:1px;--ex:clamp(12px,1.6vw,32px);
-  background:linear-gradient(to bottom,transparent,rgba(200,170,110,.34) 14%,rgba(200,170,110,.34) 86%,transparent)}
-.rail.l{left:var(--ex)}
-.rail.r{right:var(--ex)}
-/* rombos repartidos a lo largo de la línea */
-.rail::before{content:"";position:absolute;top:0;bottom:0;left:-6px;width:13px;
-  background:var(--gold,#c8aa6e);opacity:.6;
-  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='260'%3E%3Cpath d='M6.5 124.5l5 5-5 5-5-5z'/%3E%3C/svg%3E") repeat-y center top/13px 260px,linear-gradient(to bottom,transparent,#000 14%,#000 86%,transparent);
-  -webkit-mask-composite:source-in;
-  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='260'%3E%3Cpath d='M6.5 124.5l5 5-5 5-5-5z'/%3E%3C/svg%3E") repeat-y center top/13px 260px,linear-gradient(to bottom,transparent,#000 14%,#000 86%,transparent);
-  mask-composite:intersect}
-/* segunda línea fina, hacia dentro, a modo de marco doble */
-.rail::after{content:"";position:absolute;top:9%;bottom:9%;width:1px;background:linear-gradient(to bottom,transparent,rgba(200,170,110,.16) 20%,rgba(200,170,110,.16) 80%,transparent)}
-.rail.l::after{left:11px}
-.rail.r::after{right:11px}
-/* tramo recorrido: crece con el scroll (solo transform, sin repintar) */
-.rail .fill{position:absolute;left:-1px;top:0;bottom:0;width:3px;transform-origin:top;transform:scaleY(var(--sp,0));
-  background:linear-gradient(to bottom,transparent,var(--gold,#c8aa6e));opacity:.75;will-change:transform}
-.rail .gem{position:absolute;left:-4px;top:0;width:9px;height:9px;margin-top:-5px;background:var(--gold,#c8aa6e);
-  box-shadow:0 0 10px var(--gold,#c8aa6e);transform:translateY(calc(var(--sp,0)*(100vh - 9px))) rotate(45deg);will-change:transform}
-@media (max-width:1300px){.rails{display:none}}
-/* Cabecera de la historia: texto a la izquierda, vídeo a la derecha (alineado con la tercera columna de abajo) */
-.story .story-hero.kh{display:grid;grid-template-columns:minmax(0,760px) auto;justify-content:space-between;column-gap:32px;max-width:none;width:100%}
-.story .story-hero.kh>:not(.kvid){grid-column:1}
-.kvid{grid-column:2;grid-row:1 / span 3;align-self:center;justify-self:end;position:relative;display:block;width:120px;aspect-ratio:9/16;padding:0;overflow:hidden;cursor:pointer;color:#fff;font:inherit;text-align:left;background:#05101c;
-  border:1px solid rgba(200,170,110,.55);box-shadow:0 12px 34px rgba(0,0,0,.45);transition:border-color .15s,box-shadow .15s,transform .15s}
-.kvid:hover{border-color:var(--gold,#c8aa6e);box-shadow:0 14px 40px rgba(0,0,0,.55),0 0 0 1px rgba(200,170,110,.25);transform:translateY(-2px)}
-.kvid:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3px}
-.kvid video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
-.kvid::after{content:"";position:absolute;inset:0;background:linear-gradient(to top,rgba(2,9,18,.92) 0,rgba(2,9,18,.35) 40%,transparent 64%)}
-.kvid-play{position:absolute;z-index:1;left:50%;top:44%;width:40px;height:40px;margin:-20px 0 0 -20px;border-radius:50%;background:rgba(2,9,18,.72);border:1px solid var(--gold,#c8aa6e);transition:transform .15s}
-.kvid-play::after{content:"";position:absolute;left:15px;top:11px;border-left:12px solid var(--gold,#c8aa6e);border-top:8px solid transparent;border-bottom:8px solid transparent}
-.kvid:hover .kvid-play{transform:scale(1.1)}
-.kvid-len{position:absolute;z-index:1;right:6px;top:6px;padding:1px 5px;font-size:11px;font-weight:600;color:#fff;background:rgba(2,9,18,.78)}
-.kvid-tx{position:absolute;z-index:1;left:10px;right:10px;bottom:9px;display:flex;flex-direction:column;gap:2px}
-.kvid-tx strong{font-size:14px;line-height:1.15}
-.kvid-tx small{font-size:11px;opacity:.75}
-.mbrs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
-.mbr{display:grid;grid-template-columns:120px minmax(0,1fr);gap:16px;align-items:center;padding:12px;text-align:left;color:inherit;font:inherit;background:transparent;border:1px solid rgba(200,170,110,.3);transition:border-color .15s,transform .15s}
-button.mbr{cursor:pointer}
-button.mbr:hover{border-color:var(--gold,#c8aa6e);transform:translateY(-2px)}
-button.mbr:hover .kvid-play{transform:scale(1.1)}
-button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3px}
-.mbr-th{position:relative;display:block;aspect-ratio:9/16;overflow:hidden;background:#05101c;border:1px solid rgba(200,170,110,.5)}
-.mbr-th img,.mbr-th video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.mbr-th video{opacity:0;transition:opacity .2s;pointer-events:none}
-.mbr-th video.ok{opacity:1}
-.mbr-tx{display:flex;flex-direction:column;gap:6px;min-width:0}
-.mbr-tx strong{font-size:22px;line-height:1.1;overflow-wrap:anywhere}
-.mbr-rk{display:flex;align-items:center;gap:8px;font-size:14px}
-.mbr-tx small{opacity:.7;font-size:13px}
-.mbr-tx em{margin-top:6px;font-style:normal;font-size:13px;color:var(--gold,#c8aa6e)}
-@media (max-width:1000px){.mbrs{grid-template-columns:minmax(0,1fr)}}
-.ptag{display:inline-flex;align-items:center;flex:none;height:18px;padding:0 7px;margin-left:8px;vertical-align:middle;font-size:11px;font-weight:700;line-height:1;letter-spacing:.05em;white-space:nowrap;box-shadow:0 0 0 1px rgba(255,255,255,.3),0 0 0 2px rgba(0,0,0,.35)}
-[data-theme="light"] .ptag{box-shadow:0 0 0 1px rgba(0,0,0,.4)}
-.ico-btn.mebtn.on{color:#0b1220}
-.ico-btn.mebtn.on svg{stroke-width:2.4}
-.kvmodal .mbox{position:relative;width:min(400px,94vw);max-height:92vh;overflow:auto;padding:24px 22px 22px;background:#06101f;color:#e8dcc4;border:1px solid rgba(200,170,110,.55);box-shadow:0 20px 60px rgba(0,0,0,.6)}
-.kvmodal .mbox h3{margin:0 40px 6px 0;font-size:22px;line-height:1.15}
-.kvmodal .mbox p{margin:0 0 14px;font-size:13px;opacity:.75}
-.mtabs{display:flex;gap:6px;margin:12px 0 14px}
-.mtabs button{flex:1;min-width:0}
-.mf{display:flex;flex-direction:column;gap:12px}
-.mf label{display:flex;flex-direction:column;gap:5px;font-size:12px;opacity:.9}
-.mf input[type=text],.mf input[type=password]{width:100%;box-sizing:border-box}
-.mnote{font-size:12px;opacity:.7}
-.merr{padding:8px 10px;font-size:13px;color:#ff8a93;background:rgba(255,70,85,.1);border:1px solid rgba(255,70,85,.4)}
-.mok{padding:8px 10px;font-size:13px;color:#7fe3c0;background:rgba(25,240,224,.08);border:1px solid rgba(25,240,224,.35)}
-.mprev{display:flex;align-items:center;min-height:44px;padding:0 14px;font-size:17px;background:rgba(255,255,255,.03);border:1px solid rgba(200,170,110,.3)}
-.mcol{display:flex;flex-direction:column;gap:6px;font-size:12px}
-.msw{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-.msw button{width:24px;height:24px;min-width:0;padding:0;border-radius:50%;border:2px solid rgba(255,255,255,.18)}
-.msw button.on{border-color:#fff;box-shadow:0 0 0 2px rgba(0,0,0,.5)}
-.msw input[type=color]{width:34px;height:28px;padding:0;border:1px solid rgba(255,255,255,.25);background:none;cursor:pointer}
-.mfrow{display:flex;gap:8px}
-.mfrow button{flex:1}
-.mout{align-self:flex-start;background:none;border:0;text-decoration:underline;opacity:.7;cursor:pointer;padding:4px 0}
-.mcode{font-size:16px;letter-spacing:.12em;color:var(--gold,#c8aa6e)}
-@media (max-width:900px){.story .story-hero.kh{grid-template-columns:minmax(0,1fr)}.kvid{grid-column:1;grid-row:auto;justify-self:start;margin-top:20px}}
-.kvmodal{position:fixed;inset:0;z-index:2000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(1,6,12,.88)}
-.kvbox{position:relative;height:min(84vh,780px);aspect-ratio:9/16;max-width:94vw;background:#000;border:1px solid rgba(200,170,110,.55);box-shadow:0 20px 60px rgba(0,0,0,.6)}
-.kvbox video{width:100%;height:100%;object-fit:contain;display:block}
-.kvclose{position:absolute;right:10px;top:10px;z-index:1;width:34px;height:34px;padding:0;border-radius:50%;cursor:pointer;background:rgba(2,9,18,.72);border:1px solid var(--gold,#c8aa6e)}
-.kvclose::before,.kvclose::after{content:"";position:absolute;left:50%;top:50%;width:14px;height:2px;margin:-1px 0 0 -7px;background:#fff;border-radius:1px}
-.kvclose::before{transform:rotate(45deg)}
-.kvclose::after{transform:rotate(-45deg)}
-.kvclose:hover{border-color:#fff}
-.kvclose:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:2px}
-`;
+// Partes que no hacen falta para el primer pintado: se descargan solo cuando se van a ver
+const Hours = part(() => import('./more'), 'Hours');
+const Compare = part(() => import('./more'), 'Compare');
+const Seasons = part(() => import('./more'), 'Seasons');
+const Profile = part(() => import('./more'), 'Profile');
+const DuoMap = part(() => import('./more'), 'DuoMap');
+const Story = part(() => import('./story'), 'Story');
+const MembersGrid = part(() => import('./story'), 'MembersGrid');
+const AdminPanel = part(() => import('./admin'), 'default');
 
 const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['ranked5s', 'Ranked 5s'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['roles', 'Roles'], ['duos', 'Duos'], ['premios', 'Premios'], ['objetivos', 'Objetivos'], ['retos', 'Retos'], ['evolucion', 'Evolución'], ['horarios', 'Horarios'], ['comparador', 'Comparar'], ['temporadas', 'Temporadas'], ['kbt', 'KBT'], ['integrantes', 'Integrantes']];
 const WIDE_IDS = ['roles', 'objetivos']; // en pantallas muy anchas salen en la barra, no en «Más»
@@ -140,6 +38,7 @@ export default function Home() {
   const [scrolled, setScrolled] = useState(false);
   const [duoQ, setDuoQ] = useState('all');
   const [duoSort, setDuoSort] = useState('games');
+  const [duoView, setDuoView] = useState('list'); // list | map
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [pw, setPw] = useState('');
@@ -208,11 +107,19 @@ export default function Home() {
     loadTags();
     fetch('https://ddragon.leagueoflegends.com/api/versions.json').then((r) => r.json()).then((v) => { setVer(v[0]); return fetch(`https://ddragon.leagueoflegends.com/cdn/${v[0]}/data/en_US/champion.json`); })
       .then((r) => r.json()).then((j) => setChampById(Object.fromEntries(Object.values(j.data).map((c) => [Number(c.key), c.id])))).catch(() => {});
-    const tick = setInterval(() => setNow(Date.now()), 30000);
-    const poll = setInterval(() => { if (document.visibilityState === 'visible') loadTags(); }, 120000);
+    // Con la pestaña oculta no se hace nada; al volver, se pone el reloj al día y se recarga lo que esté antiguo
+    let lastSync = Date.now();
+    const tick = setInterval(() => { if (!document.hidden) setNow(Date.now()); }, 30000);
+    const poll = setInterval(() => { if (document.visibilityState === 'visible') { lastSync = Date.now(); loadTags(); } }, 120000);
+    const onVis = () => {
+      if (document.hidden) return;
+      setNow(Date.now());
+      if (Date.now() - lastSync > 120000) { lastSync = Date.now(); loadTags(); }
+    };
+    document.addEventListener('visibilitychange', onVis);
     const saved = sessionStorage.getItem('adminpw');
     if (saved) { setPw(saved); setAdminOk(true); }
-    return () => { clearInterval(tick); clearInterval(poll); };
+    return () => { clearInterval(tick); clearInterval(poll); document.removeEventListener('visibilitychange', onVis); };
   }, [load, loadTags]);
 
   async function refresh() {
@@ -289,16 +196,28 @@ export default function Home() {
     return () => { window.removeEventListener('scroll', onScroll); if (raf) cancelAnimationFrame(raf); };
   }, []);
 
-  // Quién está en partida (se comparte y se cachea en el servidor 2,5 min)
+  // Quién está en partida (se comparte y se cachea en el servidor 2,5 min). Con la pestaña oculta no se pregunta.
   useEffect(() => {
-    let stop = false;
+    let stop = false, last = 0;
     const go = async () => {
       if (document.hidden) return;
+      last = Date.now();
       try { const saved = sessionStorage.getItem('adminpw'); const r = await fetch('/api/live', { cache: 'no-store', headers: saved ? { 'x-admin-password': saved } : {} }); const d = await r.json(); if (!stop) setLive(d.live || {}); } catch {}
     };
     go();
     const t = setInterval(go, 180000);
-    return () => { stop = true; clearInterval(t); };
+    const onVis = () => { if (!document.hidden && Date.now() - last > 90000) go(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { stop = true; clearInterval(t); document.removeEventListener('visibilitychange', onVis); };
+  }, []);
+
+  // Fondo animado y raíles: se pausan cuando la pestaña no se ve (ahorra batería y procesador)
+  useEffect(() => {
+    const root = document.documentElement;
+    const sync = () => root.classList.toggle('bg-paused', document.hidden);
+    sync();
+    document.addEventListener('visibilitychange', sync);
+    return () => { document.removeEventListener('visibilitychange', sync); root.classList.remove('bg-paused'); };
   }, []);
 
   useEffect(() => {
@@ -448,14 +367,14 @@ export default function Home() {
     const set = (v) => setViews((o) => ({ ...o, [`${sec}:${main.id}`]: v }));
     return (
       <span className="altsw" role="group" aria-label="Cuenta a mostrar">
-        <button className={!on ? 'on' : ''} onClick={() => set('main')} title={main.name}>Principal</button>
-        <button className={on ? 'on' : ''} onClick={() => set('alt')} title={main.alt.name}>Secundaria</button>
+        <button type="button" className={!on ? 'on' : ''} aria-pressed={!on} onClick={() => set('main')} title={main.name}>Principal</button>
+        <button type="button" className={on ? 'on' : ''} aria-pressed={on} onClick={() => set('alt')} title={main.alt.name}>Secundaria</button>
       </span>
     );
   };
   const duoBlock = (list) => {
     const [first, ...others] = list;
-    if (!first) return <div className="wrap"><div className="empty">Aún no hay duos con partidas suficientes.</div></div>;
+    if (!first) return <Empty title="Aún no hay duos con partidas suficientes" hint={duoSort === 'wr' ? `Para entrar en el ranking de winrate, una pareja necesita al menos ${duoMin} partidas juntos.` : 'Los duos aparecen en cuanto dos miembros juegan partidas juntos.'} />;
     return (
       <>
         <div className="duo-top">
@@ -515,7 +434,7 @@ export default function Home() {
     </th>
   );
   const liveOf = (m) => live[m.id] || (m.alt && live[m.alt.id]) || null;
-  async function doShare() { setMsg('Generando imagen…'); const r = await shareImage(podium.length === 3 ? [top[0], top[1], top[2]] : top, modeName, ranking, modeEntry).catch(() => null); setMsg(r === 'downloaded' ? 'Imagen del podio descargada.' : r === 'shared' ? '' : 'No se pudo crear la imagen.'); }
+  async function doShare() { setMsg('Generando imagen…'); const r = await import('./share').then((m) => m.shareImage(podium.length === 3 ? [top[0], top[1], top[2]] : top, modeName, ranking, modeEntry)).catch(() => null); setMsg(r === 'downloaded' ? 'Imagen del podio descargada.' : r === 'shared' ? '' : 'No se pudo crear la imagen.'); }
 
   const founder = players.find((p) => /nikpau16/i.test(p.name));
   const totalRanked = players.reduce((a, p) => a + (stat(p, 420)?.games || 0) + (stat(p, 440)?.games || 0), 0);
@@ -534,18 +453,19 @@ export default function Home() {
         <div className="rail l"><i className="fill" /><b className="gem" /></div>
         <div className="rail r"><i className="fill" /><b className="gem" /></div>
       </div>
+      <a className="skip" href="#top">Saltar al contenido</a>
       <nav className={`nav ${scrolled ? 'solid' : ''}`} aria-label="Secciones">
         <i className="progress" aria-hidden="true" />
         <a className="brand" href="#top">KBT</a>
         <div className="links">
-          {SECTIONS.filter(([id]) => (id !== 'temporadas' || data.seasons?.length) && (id !== 'ranked5s' || r5List.length) && (id !== 'integrantes' || members.length) && (id !== 'retos' || comm.challenges?.ok) && (id !== 'objetivos' || data.goals?.items?.length)).map(([id, label]) => <a key={id} href={`#${id}`} className={`${active === id ? 'cur' : ''} ${MORE_IDS.includes(id) ? 'extra' : ''} ${WIDE_IDS.includes(id) ? 'wide' : ''}`}>{label}</a>)}
+          {SECTIONS.filter(([id]) => (id !== 'temporadas' || data.seasons?.length) && (id !== 'ranked5s' || r5List.length) && (id !== 'integrantes' || members.length) && (id !== 'retos' || comm.challenges?.ok) && (id !== 'objetivos' || data.goals?.items?.length)).map(([id, label]) => <a key={id} href={`#${id}`} aria-current={active === id ? 'location' : undefined} className={`${active === id ? 'cur' : ''} ${MORE_IDS.includes(id) ? 'extra' : ''} ${WIDE_IDS.includes(id) ? 'wide' : ''}`}>{label}</a>)}
           <a href="#admin" className="extra" onClick={(e) => { e.preventDefault(); openAdmin(); }}>Gestionar</a>
         </div>
         <div className="more">
           <button className={`morebtn ${MORE_IDS.includes(active) ? 'cur' : ''}`} onClick={() => setMoreOpen(!moreOpen)} aria-expanded={moreOpen} aria-haspopup="true">Más <i>▾</i></button>
           {moreOpen && (
             <div className="moremenu" role="menu">
-              {SECTIONS.filter(([id]) => MORE_IDS.includes(id) && (id !== 'temporadas' || data.seasons?.length) && (id !== 'ranked5s' || r5List.length) && (id !== 'integrantes' || members.length) && (id !== 'retos' || comm.challenges?.ok) && (id !== 'objetivos' || data.goals?.items?.length)).map(([id, label]) => <a key={id} href={`#${id}`} role="menuitem" className={`${active === id ? 'cur' : ''} ${WIDE_IDS.includes(id) ? 'wide' : ''}`} onClick={() => setMoreOpen(false)}>{label}</a>)}
+              {SECTIONS.filter(([id]) => MORE_IDS.includes(id) && (id !== 'temporadas' || data.seasons?.length) && (id !== 'ranked5s' || r5List.length) && (id !== 'integrantes' || members.length) && (id !== 'retos' || comm.challenges?.ok) && (id !== 'objetivos' || data.goals?.items?.length)).map(([id, label]) => <a key={id} href={`#${id}`} role="menuitem" aria-current={active === id ? 'location' : undefined} className={`${active === id ? 'cur' : ''} ${WIDE_IDS.includes(id) ? 'wide' : ''}`} onClick={() => setMoreOpen(false)}>{label}</a>)}
               <button type="button" role="menuitem" className="instbtn admbtn" onClick={openAdmin}>{showAdmin ? '⚙ Cerrar gestión' : '⚙ Gestionar grupos'}</button>
               {!standalone && (
                 <>
@@ -557,8 +477,8 @@ export default function Home() {
           )}
         </div>
         <div className="seg" role="group" aria-label="Modo de clasificación">
-          <button className={mode === 420 ? 'on' : ''} onClick={() => setMode(420)}>Solo/Dúo</button>
-          <button className={mode === 440 ? 'on' : ''} onClick={() => setMode(440)}>Flex</button>
+          <button type="button" className={mode === 420 ? 'on' : ''} aria-pressed={mode === 420} onClick={() => setMode(420)}>Solo/Dúo</button>
+          <button type="button" className={mode === 440 ? 'on' : ''} aria-pressed={mode === 440} onClick={() => setMode(440)}>Flex</button>
         </div>
         <div className="tools">
           <button className="ico-btn" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} title={theme === 'dark' ? 'Modo claro' : 'Modo oscuro'} aria-label="Cambiar tema">{theme === 'dark' ? '☀' : '☾'}</button>
@@ -567,7 +487,7 @@ export default function Home() {
         </div>
         <button className={`cta ${busy ? 'busy' : ''}`} onClick={refresh} disabled={busy} aria-label={busy ? 'Actualizando datos' : 'Actualizar datos'}><span className="lbl">{busy ? 'Actualizando…' : 'Actualizar'}</span><span className="ric" aria-hidden="true">⟳</span></button>
       </nav>
-    <main id="top">
+    <main id="top" tabIndex={-1}>
       <header className="top">
         <div>
           <h1 className="mark">KBT</h1>
@@ -583,7 +503,7 @@ export default function Home() {
           ))}
         </div>
       )}
-      {msg && <div className="notice">{msg}</div>}
+      {msg && <div className="notice" role="status" aria-live="polite">{msg}</div>}
       {data.pending > 0 && !busy && <div className="notice">Quedan {data.pending} partidas por descargar. Pulsa «Actualizar datos» para continuar.</div>}
       {data.unresolved?.length > 0 && <div className="notice">Cuentas sin vincular: {data.unresolved.join(', ')}. Revisa que el Riot ID esté bien escrito.</div>}
 
@@ -734,7 +654,7 @@ export default function Home() {
               <h3 title={p.name}>{nick(p.name)}{tagOf(main)}{acc(p, main)}</h3>
               <span className="altsw-ban">{altSwitch('campeones', main)}</span>
             </div>
-            {champsOf(p).length === 0 && <div className="empty">Sin partidas descargadas en {modeName}</div>}
+            {champsOf(p).length === 0 && <Empty wrap={false} title={`Sin partidas en ${modeName}`} hint="Aparecerán cuando se descarguen sus partidas." />}
             {champsOf(p).map((c) => (
               <div className="champ" key={c.name}>
                 <img src={iconUrl(ver, c.name)} alt="" loading="lazy" onError={hide} />
@@ -760,10 +680,16 @@ export default function Home() {
           <option value="all">Todos los modos</option>
           {duoQueues.map((q) => <option key={q} value={q}>{queueName(q)}</option>)}
         </select>
-        <button className={duoSort === 'games' ? 'on' : ''} onClick={() => setDuoSort('games')}>Más partidas juntos</button>
-        <button className={duoSort === 'wr' ? 'on' : ''} onClick={() => setDuoSort('wr')}>Mejor winrate (mín. {duoMin} partidas)</button>
+        <span className="altsw duoview" role="group" aria-label="Vista de los duos">
+          <button type="button" className={duoView === 'list' ? 'on' : ''} aria-pressed={duoView === 'list'} onClick={() => setDuoView('list')}>Lista</button>
+          <button type="button" className={duoView === 'map' ? 'on' : ''} aria-pressed={duoView === 'map'} onClick={() => setDuoView('map')}>Mapa</button>
+        </span>
+        {duoView === 'list' && <button type="button" className={duoSort === 'games' ? 'on' : ''} aria-pressed={duoSort === 'games'} onClick={() => setDuoSort('games')}>Más partidas juntos</button>}
+        {duoView === 'list' && <button type="button" className={duoSort === 'wr' ? 'on' : ''} aria-pressed={duoSort === 'wr'} onClick={() => setDuoSort('wr')}>Mejor winrate (mín. {duoMin} partidas)</button>}
       </div>
-      {duoBlock(duoSort === 'games' ? duosByGames : duosByWr)}
+      {duoView === 'map'
+        ? <Lazy h={320}><DuoMap players={players} duos={duoAll} min={2} modeLabel={duoQ === 'all' ? 'todos los modos' : queueName(Number(duoQ))} /></Lazy>
+        : duoBlock(duoSort === 'games' ? duosByGames : duosByWr)}
 
       <h3 className="subsec">Mejor y peor compañero de cada jugador</h3>
       <Partners players={players} duos={data.duos} pick={pick} altSw={altSwitch} memberOf={memberOf} />
@@ -793,59 +719,25 @@ export default function Home() {
       <LpChart players={players} mode={mode} />
 
       <h2 className="sec" id="horarios">¿Cuándo juega KBT?</h2>
-      <Hours players={players} />
+      <Defer h={470}><Hours players={players} /></Defer>
 
       <h2 className="sec" id="comparador">Comparador 1 vs 1</h2>
-      <Compare players={players} mode={mode} duos={data.duos} totalOf={totalMain} champById={champById} pick={pick} altSw={altSwitch} />
+      <Defer h={520}><Compare players={players} mode={mode} duos={data.duos} totalOf={totalMain} champById={champById} pick={pick} altSw={altSwitch} /></Defer>
 
       {data.seasons?.length > 0 && (
         <>
           <h2 className="sec" id="temporadas">Temporadas anteriores</h2>
-          <Seasons seasons={data.seasons} />
+          <Defer h={220}><Seasons seasons={data.seasons} /></Defer>
         </>
       )}
 
       <h2 className="sec" id="kbt">La historia de KBT</h2>
-      <section className="story">
-        <div className={`story-hero ${vidOk ? 'kh' : ''}`}>
-          <span className="kicker">Las Palmas de Gran Canaria</span>
-          <h3>Dos equipos. Una sola bandera.</h3>
-          <p className="lead">KBT es un equipo fundado por <b>Nikpau16</b> con la unión de dos antiguos equipos que jugaban a League of Legends de manera amateur en Las Palmas de Gran Canaria.</p>
-          {vidOk && (
-            <button type="button" className="kvid" onClick={() => setVidSrc('/kbt-historia.mp4')} aria-label="Ver el vídeo de cómo nació KBT">
-              <video src="/kbt-historia.mp4#t=0.5" preload="metadata" muted playsInline onError={() => setVidOk(false)} />
-              <i className="kvid-play" aria-hidden="true" />
-              <b className="kvid-len">0:15</b>
-              <span className="kvid-tx"><strong>Así nació KBT</strong><small>Con Nikpau16</small></span>
-            </button>
-          )}
-        </div>
-        <div className="timeline">
-          <div className="tl"><b>01</b><h4>Los orígenes</h4><p>Dos equipos amateur de la misma ciudad, con las mismas ganas de jugar, mejorar y pasarlo bien en la Grieta del Invocador. Cada uno con su historia, sus rachas y sus partidas inolvidables.</p></div>
-          <div className="tl"><b>02</b><h4>La unión</h4><p>Con Nikpau16 al frente, los dos grupos decidieron dejar de ir cada uno por su lado y juntar lo mejor de ambos. De esa fusión nació KBT.</p></div>
-          <div className="tl"><b>03</b><h4>Hoy</h4><p>Un equipo de amigos que sube de rango juntos, comparte duos y no se pierde una noche de clasificatoria. Aquí queda todo registrado: elos, maestrías, campeones y las mejores parejas.</p></div>
-        </div>
-        <div className="founder">
-          {founder && <Avatar champ={(founder.champs[0] || {}).name} ver={ver} size={64} color="var(--gold)" />}
-          <div>
-            <span className="badge">Fundador</span>
-            <h3>Nikpau16</h3>
-            <p className="dim">Fundó KBT y reunió a dos equipos de Las Palmas de Gran Canaria bajo un mismo nombre.</p>
-          </div>
-        </div>
-        <div className="kpis">
-          <div><b><CountUp to={players.length} /></b><span>Miembros</span></div>
-          <div><b><CountUp to={totalRanked} /></b><span>Partidas clasificatorias</span></div>
-          <div><b>{bestSolo ? tierName(solo(bestSolo)) : '—'}</b><span>Mejor rango del equipo{bestSolo ? ` · ${nick(bestSolo.name)}` : ''}</span></div>
-        </div>
-      </section>
+      <Defer h={900}><Story players={players} ver={ver} founder={founder} totalRanked={totalRanked} bestSolo={bestSolo} vidOk={vidOk} setVidOk={setVidOk} setVidSrc={setVidSrc} /></Defer>
 
       {members.length > 0 && (
         <>
           <h2 className="sec" id="integrantes">Conoce a nuestros integrantes</h2>
-          <div className="mbrs">
-            {members.map((m) => <MemberCard key={m.p.id} p={m.p} src={m.src} onPlay={setVidSrc} tag={tagOf(m.p)} prof={profs[m.p.id]} cur={curOf(m.p)} ver={ver} />)}
-          </div>
+          <Defer h={260}><MembersGrid members={members} onPlay={setVidSrc} tagOf={tagOf} profs={profs} curOf={curOf} ver={ver} /></Defer>
         </>
       )}
 
@@ -861,172 +753,28 @@ export default function Home() {
               <input type="password" placeholder="Contraseña de administrador" value={pw} onChange={(e) => setPw(e.target.value)} />
               <button onClick={login}>Entrar</button>
             </div>
-          ) : <AdminPanel data={data} gid={gid} admin={admin} pw={pw} maint={!!comm.maintenance} membersOnly={comm.membersOnly !== false} challenges={comm.challenges} reloadTags={loadTags} reload={() => load(gid)} load={load} />}
+          ) : <Lazy h={260}><AdminPanel data={data} gid={gid} admin={admin} pw={pw} maint={!!comm.maintenance} membersOnly={comm.membersOnly !== false} challenges={comm.challenges} reloadTags={loadTags} reload={() => load(gid)} load={load} /></Lazy>}
         </div>
       )}
-      {vidSrc && (
-        <div className="kvmodal" role="dialog" aria-modal="true" aria-label="Vídeo" onClick={() => setVidSrc(null)}>
-          <div className="kvbox" onClick={(e) => e.stopPropagation()}>
-            <button type="button" className="kvclose" onClick={() => setVidSrc(null)} aria-label="Cerrar vídeo" />
-            <video key={vidSrc} src={vidSrc} controls autoPlay playsInline />
-          </div>
-        </div>
-      )}
+      {vidSrc && <VideoModal src={vidSrc} onClose={() => setVidSrc(null)} />}
       {memberOpen && <MemberModal me={mem} tags={tags} prof={mem ? profs[mem.id] : null} champs={champList} players={players} myFavs={comm.myFavs} startTab={memberTab} onClose={() => { setMemberOpen(false); setMemberTab(''); }} onChange={refreshAll} />}
       {profile && players.find((m) => m.id === profile) && (
-        <Profile main={players.find((m) => m.id === profile)} mode={mode} ver={ver} champById={champById} duos={data.duos} stat={stat} onClose={() => setProfile(null)} memberOf={memberOf} defAlt={profs[profile]?.d === 'alt'}
-          extra={<><ProfileLine prof={profs[profile]} ver={ver} /><GoalBar goal={profs[profile]?.g} cur={curOf(players.find((m) => m.id === profile))} /></>} />
+        <Lazy h={0}><Profile main={players.find((m) => m.id === profile)} mode={mode} ver={ver} champById={champById} duos={data.duos} stat={stat} onClose={() => setProfile(null)} memberOf={memberOf} defAlt={profs[profile]?.d === 'alt'}
+          extra={<><ProfileLine prof={profs[profile]} ver={ver} /><GoalBar goal={profs[profile]?.g} cur={curOf(players.find((m) => m.id === profile))} /></>} /></Lazy>
       )}
     </main>
     </>
   );
 }
 
-function MemberCard({ p, src, onPlay, tag, prof, cur, ver }) {
-  const [ready, setReady] = useState(false);
-  const [bad, setBad] = useState(false); // sin vídeo subido: se muestra la tarjeta sin botón de play
-  const e = entry(p, 'RANKED_SOLO_5x5');
-  const c = p.champs[0]?.name;
-  const inner = (
-    <>
-      <span className="mbr-th">
-        {c && <img src={`https://ddragon.leagueoflegends.com/cdn/img/champion/loading/${c}_0.jpg`} alt="" loading="lazy" onError={hide} />}
-        {!bad && <video src={`${src}#t=0.5`} preload="metadata" muted playsInline className={ready ? 'ok' : ''} onLoadedData={() => setReady(true)} onError={() => setBad(true)} />}
-        {!bad && <i className="kvid-play" aria-hidden="true" />}
-      </span>
-      <span className="mbr-tx">
-        <strong>{nick(p.name)}{tag}</strong>
-        {e ? <span className="mbr-rk"><Emblem e={e} size={30} />{tierName(e)} · {e.leaguePoints} LP</span> : <span className="dim">Sin clasificar</span>}
-        {c && !prof?.c && <small>Más jugado: {c}</small>}
-        <ProfileLine prof={prof} ver={ver} />
-        <GoalBar goal={prof?.g} cur={cur} />
-        {!bad && <em>Ver presentación</em>}
-      </span>
-    </>
-  );
-  return bad
-    ? <article className="mbr">{inner}</article>
-    : <button type="button" className="mbr" onClick={() => onPlay(src)} aria-label={`Ver el vídeo de ${nick(p.name)}`}>{inner}</button>;
-}
-
-const ADM_TABS = [['estado', 'Estado'], ['jugadores', 'Jugadores'], ['grupos', 'Grupos y temporadas'], ['miembros', 'Miembros'], ['avisos', 'Avisos y copias']];
-
-function AdminPanel({ data, gid, admin, pw, maint, membersOnly, challenges, reloadTags, reload, load }) {
-  const [tab, setTab] = useState('estado');
-  const [rid, setRid] = useState('');
-  const [gname, setGname] = useState('');
-  const [altOf, setAltOf] = useState('');
-  const [altRid, setAltRid] = useState('');
-  const [slabel, setSlabel] = useState('');
-  const groupName = data.groups?.find((g) => g.id === (gid || data.group))?.name || '';
-  const alts = data.players.filter((p) => p.alt).length;
-  const when = data.lastRefresh ? new Date(data.lastRefresh).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : '–';
+function VideoModal({ src, onClose }) {
+  const ref = useDialog();
   return (
-    <>
-      <div className="adm-head">
-        <div><h3>Panel de administración</h3><p className="dim">{groupName ? `Grupo activo: ${groupName}` : 'Gestión del grupo'}</p></div>
-        <div className="adm-chips">
-          <span className={`adm-chip ${maint ? 'bad' : 'ok'}`}>{maint ? 'Web cerrada' : 'Web abierta'}</span>
-          <span className="adm-chip">{membersOnly ? 'Datos solo para miembros' : 'Datos públicos'}</span>
-        </div>
+    <div className="kvmodal" role="dialog" aria-modal="true" aria-label="Vídeo" onClick={onClose}>
+      <div className="kvbox" ref={ref} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="kvclose" onClick={onClose} aria-label="Cerrar vídeo" />
+        <video key={src} src={src} controls autoPlay playsInline />
       </div>
-      <div className="adm-tabs" role="tablist" aria-label="Secciones de administración">
-        {ADM_TABS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
-      </div>
-
-      {tab === 'estado' && (
-        <>
-          <div className="adm-kpis">
-            <div><b>{data.players.length}</b><span>Jugadores en el grupo</span></div>
-            <div><b>{alts}</b><span>Cuentas secundarias</span></div>
-            <div><b>{data.groups?.length || 0}</b><span>Grupos</span></div>
-            <div><b>{data.seasons?.length || 0}</b><span>Temporadas guardadas</span></div>
-            <div><b>{challenges?.open?.length || 0}</b><span>Retos abiertos</span></div>
-            <div><b>{data.pending || 0}</b><span>Partidas en cola</span></div>
-            <div><b>{data.unresolved?.length || 0}</b><span>Cuentas sin vincular</span></div>
-            <div><b style={{ fontSize: '1.15rem' }}>{when}</b><span>Última actualización</span></div>
-          </div>
-          <section className="adm-card">
-            <MaintenanceSwitch pw={pw} on={maint} membersOnly={membersOnly} onChange={reloadTags} />
-          </section>
-        </>
-      )}
-
-      {tab === 'jugadores' && (
-        <div className="adm-grid">
-          <section className="adm-card">
-            <h4>Añadir jugador</h4>
-            <p className="dim adm-help">Después pulsa «Actualizar» en la barra superior para vincular la cuenta y descargar sus partidas.</p>
-            <div className="row">
-              <input placeholder="Nombre#TAG" value={rid} onChange={(e) => setRid(e.target.value)} />
-              <button type="button" onClick={async () => { if (await admin({ action: 'add_player', group_id: gid, riot_id: rid })) { setRid(''); reload(); } }}>Añadir al grupo</button>
-            </div>
-          </section>
-          <section className="adm-card">
-            <h4>Añadir cuenta secundaria</h4>
-            <p className="dim adm-help">Elige al jugador y escribe la cuenta. Cuenta para sus premios, récords y objetivos.</p>
-            <div className="row">
-              <select value={altOf} onChange={(e) => setAltOf(e.target.value)} aria-label="Cuenta principal">
-                <option value="">Secundaria de…</option>
-                {data.players.filter((p) => !p.alt).map((p) => <option key={p.id} value={p.id}>{nick(p.name)}</option>)}
-              </select>
-              <input placeholder="Nombre#TAG" value={altRid} onChange={(e) => setAltRid(e.target.value)} />
-              <button type="button" onClick={async () => { if (await admin({ action: 'add_alt', parent_id: Number(altOf), riot_id: altRid })) { setAltRid(''); setAltOf(''); reload(); } }}>Añadir</button>
-            </div>
-          </section>
-          <section className="adm-card wide">
-            <h4>Jugadores de este grupo</h4>
-            <div className="adm-list">
-              {data.players.map((p) => (
-                <div className="adm-row" key={p.id}>
-                  <span><b>{nick(p.name)}</b>{p.alt && <small className="dim">Secundaria: {p.alt.name}</small>}</span>
-                  <span className="row">
-                    {p.alt && <button type="button" onClick={async () => { if (confirm(`¿Quitar la secundaria ${p.alt.name} de ${p.name}?`) && await admin({ action: 'remove_alt', id: p.alt.id })) reload(); }}>Quitar secundaria</button>}
-                    <button type="button" className="adm-danger" onClick={async () => { if (confirm(`¿Quitar a ${p.name} de este grupo?`) && await admin({ action: 'remove_player', group_id: gid, player_id: p.id })) reload(); }}>Quitar del grupo</button>
-                  </span>
-                </div>
-              ))}
-            </div>
-          </section>
-        </div>
-      )}
-
-      {tab === 'grupos' && (
-        <div className="adm-grid">
-          <section className="adm-card">
-            <h4>Grupos</h4>
-            <p className="dim adm-help">Crea un grupo nuevo o borra el actual. Los jugadores y las partidas guardadas no se pierden.</p>
-            <div className="row">
-              <input placeholder="Nombre del nuevo grupo" value={gname} onChange={(e) => setGname(e.target.value)} />
-              <button type="button" onClick={async () => { const d = await admin({ action: 'add_group', name: gname }); if (d) { setGname(''); load(d.id); } }}>Crear grupo</button>
-            </div>
-            <div className="row">
-              <button type="button" className="adm-danger" onClick={async () => { if (confirm('¿Borrar este grupo? Los jugadores y partidas guardadas no se pierden.') && await admin({ action: 'delete_group', id: gid })) load(null); }}>Borrar este grupo</button>
-            </div>
-          </section>
-          <section className="adm-card">
-            <h4>Temporadas</h4>
-            <p className="dim adm-help">Guarda una foto de los elos actuales para compararla más adelante.</p>
-            <div className="row">
-              <input placeholder="Ej. Season 2026" value={slabel} onChange={(e) => setSlabel(e.target.value)} />
-              <button type="button" onClick={async () => { const r = await admin({ action: 'save_season', label: slabel }); if (r) { setSlabel(''); reload(); } }}>Guardar temporada</button>
-            </div>
-            {(data.seasons || []).length > 0 && (
-              <div className="adm-list">
-                {data.seasons.map((t) => (
-                  <div className="adm-row" key={t.label}>
-                    <span>{t.label}</span>
-                    <button type="button" className="adm-danger" onClick={async () => { if (confirm(`¿Borrar la temporada guardada "${t.label}"?`) && await admin({ action: 'delete_season', label: t.label })) reload(); }}>Borrar</button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-        </div>
-      )}
-
-      {tab === 'miembros' && <MemberAdmin part="access" pw={pw} onTags={reloadTags} challenges={challenges} players={data.players} />}
-      {tab === 'avisos' && <MemberAdmin part="tools" pw={pw} onTags={reloadTags} challenges={challenges} players={data.players} />}
-    </>
+    </div>
   );
 }
