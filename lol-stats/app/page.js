@@ -114,7 +114,6 @@ export default function Home() {
   const [active, setActive] = useState('');
   const [scrolled, setScrolled] = useState(false);
   const [duoQ, setDuoQ] = useState('all');
-  const [duoSort, setDuoSort] = useState('games');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [pw, setPw] = useState('');
@@ -367,7 +366,8 @@ export default function Home() {
     }
     return p.modes[q];
   };
-  const totalOf = (p) => ALLOWED_QUEUES.reduce((a, q) => { const m = stat(p, q); if (m) { a.games += m.games; a.wins += m.wins; } return a; }, { games: 0, wins: 0 });
+  const totalMain = (p) => ALLOWED_QUEUES.reduce((a, q) => { const m = stat(p, q); if (m) { a.games += m.games; a.wins += m.wins; } return a; }, { games: 0, wins: 0 });
+  const totalOf = (p) => { const t = totalMain(p); if (p.alt) { const u = totalMain(p.alt); t.games += u.games; t.wins += u.wins; } return t; }; // principal + secundaria juntas
   // Ranked 5s: cola experimental de equipos de 5 (en Riot es RANKED_PREMADE_5x5). Tiene su propia clasificación.
   const r5 = (p) => entry(p, 'RANKED_PREMADE_5x5');
   // Cuenta que se muestra en Ranked 5s: la elegida; si no hay elección, la principal (o la secundaria si solo ella tiene rango)
@@ -393,13 +393,24 @@ export default function Home() {
   const podium = top.length === 3 ? [top[1], top[0], top[2]] : top;
   const byName = Object.fromEntries(players.map((p) => [p.name, p]));
   const queuesInUse = ALLOWED_QUEUES.filter((q) => players.some((p) => stat(p, q)));
-  const duoQueues = ALLOWED_QUEUES.filter((q) => data.duos?.[String(q)]);
-  const duoList = (data.duos?.[duoQ] || [])
-    .filter((d) => duoSort === 'games' || d.games >= 5)
-    .sort((a, b) => duoSort === 'games' ? b.games - a.games || pct(b.wins, b.games) - pct(a.wins, a.games) : pct(b.wins, b.games) - pct(a.wins, a.games) || b.games - a.games)
-    .slice(0, 15);
-  const best = duoList[0];
-  const rest = duoList.slice(1);
+  // Dúos: cada cuenta (principal o secundaria) cuenta para su jugador. Los modos salen de los que tengan partidas, Ranked 5s incluido.
+  const memberOf = {};
+  for (const m of players) { memberOf[m.name] = m.name; if (m.alt) memberOf[m.alt.name] = m.name; }
+  const duoQueues = Object.keys(data.duos || {}).filter((k) => k !== 'all').map(Number).sort((a, b) => a - b);
+  const duoAll = (() => {
+    const t = {};
+    for (const d of data.duos?.[duoQ] || []) {
+      const a = memberOf[d.a], b = memberOf[d.b];
+      if (!a || !b || a === b) continue;
+      const [x, y] = a < b ? [a, b] : [b, a];
+      const e = (t[`${x}|${y}`] ||= { a: x, b: y, games: 0, wins: 0 });
+      e.games += d.games; e.wins += d.wins;
+    }
+    return Object.values(t);
+  })();
+  const duoMin = duoQ === 'all' ? 5 : 3;
+  const duosByGames = [...duoAll].sort((a, b) => b.games - a.games || pct(b.wins, b.games) - pct(a.wins, a.games)).slice(0, 15);
+  const duosByWr = duoAll.filter((d) => d.games >= duoMin).sort((a, b) => pct(b.wins, b.games) - pct(a.wins, a.games) || b.games - a.games).slice(0, 15);
   const champOf = (n) => byName[n]?.champs?.[0]?.name;
   // Cuentas secundarias: cada sección recuerda por separado qué cuenta se está viendo
   const pick = (sec, main) => (main.alt && viewOf(sec, main) === 'alt' ? main.alt : main);
@@ -413,6 +424,41 @@ export default function Home() {
         <button className={!on ? 'on' : ''} onClick={() => set('main')} title={main.name}>Principal</button>
         <button className={on ? 'on' : ''} onClick={() => set('alt')} title={main.alt.name}>Secundaria</button>
       </span>
+    );
+  };
+  const duoBlock = (list) => {
+    const [first, ...others] = list;
+    if (!first) return <div className="wrap"><div className="empty">Aún no hay duos con partidas suficientes.</div></div>;
+    return (
+      <>
+        <div className="duo-top">
+          <span className="pair">
+            <Avatar champ={champOf(first.a)} ver={ver} size={84} color={colorOf(first.a)} />
+            <Avatar champ={champOf(first.b)} ver={ver} size={84} color={colorOf(first.b)} />
+          </span>
+          <div>
+            <h3>{nick(first.a)} + {nick(first.b)}</h3>
+            <span className="dim">{first.wins}V {first.games - first.wins}D</span>
+          </div>
+          <div className="big">{pct(first.wins, first.games)}%<small>{first.games} partidas</small></div>
+        </div>
+        {others.length > 0 && (
+          <div className="wrap">
+            {others.map((d, i) => (
+              <div className="duo" key={d.a + d.b}>
+                <span className="pos">{i + 2}</span>
+                <span className="pair">
+                  <Avatar champ={champOf(d.a)} ver={ver} size={38} color={colorOf(d.a)} />
+                  <Avatar champ={champOf(d.b)} ver={ver} size={38} color={colorOf(d.b)} />
+                </span>
+                <span className="who">{nick(d.a)} <span className="dim">+</span> {nick(d.b)}</span>
+                <span className="dim">{d.games} partidas · {d.wins}V {d.games - d.wins}D</span>
+                <Wr wins={d.wins} games={d.games} />
+              </div>
+            ))}
+          </div>
+        )}
+      </>
     );
   };
   const tagOf = (main) => <PTag t={tags[main.id]} />;
@@ -552,7 +598,7 @@ export default function Home() {
       )}
 
       <h2 className="sec" id="semana">Resumen de la semana</h2>
-      <WeekRecap players={players} mode={mode} />
+      <WeekRecap players={players} mode={mode} pick={pick} altSw={altSwitch} />
 
       <h2 className="sec" id="clasificacion">Clasificación</h2>
       <div className="wrap"><table className="rank">
@@ -679,53 +725,26 @@ export default function Home() {
       <TeamChamps list={data.teamChamps?.[mode]} ver={ver} modeName={modeName} />
 
       <h2 className="sec" id="roles">Roles favoritos</h2>
-      <RolesGrid players={players} ver={ver} />
+      <RolesGrid players={players} ver={ver} pick={pick} altSw={altSwitch} />
 
       <h2 className="sec" id="duos">Ranking de duos</h2>
       <div className="row" style={{ marginBottom: 16 }}>
         <select value={duoQ} onChange={(e) => setDuoQ(e.target.value)} aria-label="Modo de juego">
           <option value="all">Todos los modos</option>
-          {duoQueues.map((q) => <option key={q} value={q}>{queueName(Number(q))}</option>)}
+          {duoQueues.map((q) => <option key={q} value={q}>{queueName(q)}</option>)}
         </select>
-        <button className={duoSort === 'games' ? 'on' : ''} onClick={() => setDuoSort('games')}>Más partidas juntos</button>
-        <button className={duoSort === 'wr' ? 'on' : ''} onClick={() => setDuoSort('wr')}>Mejor winrate (mín. 5 partidas)</button>
+        <span className="dim">Cuentan la principal y la secundaria de cada jugador</span>
       </div>
-      {best ? (
-        <>
-          <div className="duo-top">
-            <span className="pair">
-              <Avatar champ={champOf(best.a)} ver={ver} size={84} color={colorOf(best.a)} />
-              <Avatar champ={champOf(best.b)} ver={ver} size={84} color={colorOf(best.b)} />
-            </span>
-            <div>
-              <h3>{nick(best.a)} + {nick(best.b)}</h3>
-              <span className="dim">{duoSort === 'games' ? 'El dúo que más ha jugado junto' : 'El dúo con mejor winrate'} · {best.wins}V {best.games - best.wins}D</span>
-            </div>
-            <div className="big">{pct(best.wins, best.games)}%<small>{best.games} partidas</small></div>
-          </div>
-          {rest.length > 0 && (
-            <div className="wrap">
-              {rest.map((d, i) => (
-                <div className="duo" key={d.a + d.b}>
-                  <span className="pos">{i + 2}</span>
-                  <span className="pair">
-                    <Avatar champ={champOf(d.a)} ver={ver} size={38} color={colorOf(d.a)} />
-                    <Avatar champ={champOf(d.b)} ver={ver} size={38} color={colorOf(d.b)} />
-                  </span>
-                  <span className="who">{nick(d.a)} <span className="dim">+</span> {nick(d.b)}</span>
-                  <span className="dim">{d.games} partidas · {d.wins}V {d.games - d.wins}D</span>
-                  <Wr wins={d.wins} games={d.games} />
-                </div>
-              ))}
-            </div>
-          )}
-        </>
-      ) : <div className="wrap"><div className="empty">Aún no hay duos con partidas suficientes.</div></div>}
+      <h3 className="subsec">Los 15 dúos con más partidas juntos</h3>
+      {duoBlock(duosByGames)}
+      <h3 className="subsec">Los 15 dúos con mejor winrate (mín. {duoMin} partidas)</h3>
+      {duoBlock(duosByWr)}
 
       <h3 className="subsec">Mejor y peor compañero de cada jugador</h3>
-      <Partners players={players} duos={data.duos} />
+      <Partners players={players} duos={data.duos} pick={pick} altSw={altSwitch} memberOf={memberOf} />
 
       <h2 className="sec" id="premios">Premios del grupo</h2>
+      <p className="cm-note">En los premios cuentan la cuenta principal y la secundaria de cada jugador juntas.</p>
       <Awards players={players} totalOf={totalOf} champById={champById} ver={ver} />
       <VotesPanel votes={comm.votes} players={players} me={mem} onChange={loadTags} onLogin={() => setMemberOpen(true)} />
       <HallOfFame hof={comm.hof} extra={liveRecords} players={players} ver={ver} />
@@ -752,7 +771,7 @@ export default function Home() {
       <Hours players={players} />
 
       <h2 className="sec" id="comparador">Comparador 1 vs 1</h2>
-      <Compare players={players} mode={mode} duos={data.duos} totalOf={totalOf} champById={champById} />
+      <Compare players={players} mode={mode} duos={data.duos} totalOf={totalMain} champById={champById} pick={pick} altSw={altSwitch} />
 
       {data.seasons?.length > 0 && (
         <>
@@ -830,7 +849,7 @@ export default function Home() {
       )}
       {memberOpen && <MemberModal me={mem} tags={tags} prof={mem ? profs[mem.id] : null} champs={champList} players={players} myFavs={comm.myFavs} startTab={memberTab} onClose={() => { setMemberOpen(false); setMemberTab(''); }} onChange={refreshAll} />}
       {profile && players.find((m) => m.id === profile) && (
-        <Profile main={players.find((m) => m.id === profile)} mode={mode} ver={ver} champById={champById} duos={data.duos} stat={stat} onClose={() => setProfile(null)} defAlt={profs[profile]?.d === 'alt'}
+        <Profile main={players.find((m) => m.id === profile)} mode={mode} ver={ver} champById={champById} duos={data.duos} stat={stat} onClose={() => setProfile(null)} memberOf={memberOf} defAlt={profs[profile]?.d === 'alt'}
           extra={<><ProfileLine prof={profs[profile]} ver={ver} /><GoalBar goal={profs[profile]?.g} cur={curOf(players.find((m) => m.id === profile))} /></>} />
       )}
     </main>
