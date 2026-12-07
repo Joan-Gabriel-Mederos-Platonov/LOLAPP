@@ -534,8 +534,7 @@ export function WeekRecap({ players, mode }) {
             <span className="who">{nick(m.name)}</span>
             <span className="dim">{g ? `${g} partidas · ${pct(w, g)}% de victorias` : 'Sin partidas'}</span>
             <span className="wk-elo">{cur ? tierName(cur) : '–'}</span>
-            {moved > 0 && <span className="promo up">⬆ Subió de división</span>}
-            {moved < 0 && <span className="promo down">⬇ Bajó de división</span>}
+            <span className={`promo ${moved > 0 ? 'up' : moved < 0 ? 'down' : 'none'}`} aria-hidden={!moved}>{moved > 0 ? '⬆ Subió de división' : moved < 0 ? '⬇ Bajó de división' : ''}</span>
             <span className={`delta ${delta > 0 ? 'good' : delta < 0 ? 'bad' : 'dim'}`}>{delta == null ? '–' : delta > 0 ? `▲ +${delta} LP` : delta < 0 ? `▼ ${delta} LP` : '= 0 LP'}</span>
           </div>
         ))}
