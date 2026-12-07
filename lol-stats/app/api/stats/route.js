@@ -30,6 +30,23 @@ const hourSlot = (ms) => {
 };
 const top5 = (m) => Object.entries(m).map(([name, v]) => ({ name, ...v })).sort((a, b) => b.games - a.games).slice(0, 5);
 
+// Combos de campeones: partidas donde un equipo entero del grupo jugó junto. Se agrupan por campeones + rol.
+const POS_ORDER = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
+const posIdx = (r) => { const i = POS_ORDER.indexOf(r); return i < 0 ? 9 : i; };
+function buildCombos(rows, size) {
+  const teams = {};
+  for (const r of rows) (teams[`${r.match_id}:${r.team_id}`] ||= []).push(r);
+  const agg = {};
+  for (const team of Object.values(teams)) {
+    if (team.length !== size) continue; // dúo: justo 2 del grupo en el equipo; 5 jugadores: equipo completo
+    const champs = team.map((r) => ({ c: r.champion, r: r.position || '' })).sort((a, b) => posIdx(a.r) - posIdx(b.r) || a.c.localeCompare(b.c));
+    const key = champs.map((m) => `${m.r}:${m.c}`).join('|');
+    const g = (agg[key] ||= { champs, games: 0, wins: 0 });
+    g.games++; if (team[0].win) g.wins++;
+  }
+  return Object.values(agg).filter((g) => g.games >= 2).sort((a, b) => b.wins / b.games - a.wins / a.games || b.games - a.games).slice(0, 150);
+}
+
 async function compute(req) {
   const sb = db();
   // Solo miembros con sesión (o el administrador) pueden ver los datos
@@ -118,6 +135,24 @@ async function compute(req) {
     q, Object.values(m).map((d) => ({ a: nameOf(d.a), b: nameOf(d.b), games: d.games, wins: d.wins })),
   ]));
 
+  // Combos de campeones (Solo/Dúo en pareja, Flex y Ranked 5s con equipo completo)
+  let combos = { duo: [], flex: [], r5: [], r5Known: false };
+  try {
+    let r5ids = [];
+    try { const { data: m } = await sb.from('meta').select('value').eq('key', 'r5_queue').maybeSingle(); r5ids = String(m?.value || '').split(',').map(Number).filter(Boolean); } catch {}
+    let r5rows = [];
+    if (puuids.length && r5ids.length) {
+      const cols = `${BASE},position`;
+      r5rows = await fetchAll(() => sb.from('participants').select(cols).in('puuid', puuids).in('queue_id', r5ids).gte('game_start', seasonStartMs).order('match_id').order('puuid')).catch(() => []);
+    }
+    combos = {
+      duo: buildCombos(rows.filter((r) => r.queue_id === 420), 2),
+      flex: buildCombos(rows.filter((r) => r.queue_id === 440), 5),
+      r5: buildCombos(r5rows, 5),
+      r5Known: r5ids.length > 0,
+    };
+  } catch (e) { console.error('combos', e); }
+
   const extras = (p) => {
     const g = [...p._g].sort((x, y) => y.t - x.t); // más recientes primero
     const recent = g.slice(0, 10).map((x) => ({ w: x.w, c: x.c, k: x.k, d: x.d, a: x.a, q: x.q, t: x.t }));
@@ -194,7 +229,7 @@ async function compute(req) {
   } catch (e) { console.error('records/goals', e); }
   const unresolved = players.filter((p) => !p.puuid).map((p) => `${p.game_name}#${p.tag_line}`);
 
-  const body = { groups, group, records, goals, players: out2, duos, seasons, teamChamps, pending: pending || 0, unresolved, seasonStart: seasonStartMs, lastRefresh };
+  const body = { groups, group, records, goals, players: out2, duos, combos, seasons, teamChamps, pending: pending || 0, unresolved, seasonStart: seasonStartMs, lastRefresh };
   cache[gid || 0] = { sig, t: Date.now(), body };
   return NextResponse.json(body);
 }
