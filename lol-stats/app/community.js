@@ -238,42 +238,85 @@ export function MemberModal({ me, tags, prof, champs, players, myFavs, startTab,
 }
 
 /* ---------- Panel del administrador ---------- */
-export function MemberAdmin({ pw, onTags, challenges, players }) {
+export function MemberAdmin({ pw, onTags, challenges, players, part = 'access' }) {
   const [list, setList] = useState([]);
   const [sel, setSel] = useState('');
   const [msg, setMsg] = useState('');
   const [code, setCode] = useState(null);
   const call = async (body) => { const r = await memberApi(body, pw); if (!r.ok) { setMsg(r.error); return null; } return r.data; };
   const load = async () => { const d = await call({ action: 'admin_status' }); if (d) setList(d.members); };
-  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (part === 'access') load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const who = list.find((m) => String(m.id) === String(sel));
-  return (
-    <>
-      <h4 className="subsec" style={{ margin: '18px 0 8px' }}>Acceso de miembros</h4>
-      <div className="row">
-        <select value={sel} onChange={(e) => { setSel(e.target.value); setCode(null); setMsg(''); }} aria-label="Miembro">
-          <option value="">Miembro…</option>
-          {list.map((m) => <option key={m.id} value={m.id}>{nick(m.name)} · {m.hasPw ? 'con contraseña' : 'sin contraseña'}</option>)}
-        </select>
-        <button disabled={!sel} onClick={async () => { setMsg(''); const d = await call({ action: 'admin_code', player_id: Number(sel) }); if (d) { setCode(d.code); load(); } }}>Generar código de acceso</button>
-        <button disabled={!sel || !who?.hasTag} onClick={async () => { if (await call({ action: 'clear_tag', player_id: Number(sel) })) { load(); onTags?.(); } }}>Quitar su etiqueta</button>
-        <button onClick={async () => { setMsg('Enviando…'); const d = await call({ action: 'send_summary' }); if (d) setMsg(d.sent ? 'Resumen enviado a Discord.' : d.reason || 'No se envió.'); }}>Enviar resumen a Discord</button>
-        <button disabled={!sel} onClick={async () => { if (await call({ action: 'clear_profile', player_id: Number(sel) })) { setMsg('Frase y aviso de dúo borrados.'); onTags?.(); } }}>Borrar su frase</button>
+  const open = challenges?.open || [];
+
+  if (part === 'tools') {
+    return (
+      <div className="adm-grid">
+        <section className="adm-card">
+          <h4>Avisos de Discord</h4>
+          <p className="dim adm-help">El resumen semanal se envía solo los domingos. Aquí puedes lanzarlo o comprobar las subidas de liga cuando quieras.</p>
+          <div className="row">
+            <button type="button" onClick={async () => { setMsg('Enviando…'); const d = await call({ action: 'send_summary' }); if (d) setMsg(d.sent ? 'Resumen enviado a Discord.' : d.reason || 'No se envió.'); }}>Enviar resumen semanal ahora</button>
+            <button type="button" onClick={async () => {
+              setMsg('Comprobando…');
+              try {
+                const r = await fetch('/api/alerts', { headers: { 'x-admin-password': pw }, cache: 'no-store' });
+                const d = await r.json();
+                setMsg(d.sent ? 'Aviso de subida enviado a Discord.' : d.reason || d.error || 'Comprobado.');
+              } catch { setMsg('No se pudo comprobar.'); }
+            }}>Comprobar subidas de liga</button>
+          </div>
+          {msg && <p className="adm-msg" role="status">{msg}</p>}
+        </section>
+        <section className="adm-card">
+          <h4>Retos abiertos</h4>
+          {open.length === 0 ? <p className="dim adm-help">No hay retos abiertos ahora mismo.</p> : (
+            <div className="adm-list">
+              {open.map((c) => (
+                <div className="adm-row" key={c.id}>
+                  <span>¿Quién llega antes a <b>{rankLabel(c.target)}</b>?<small className="dim"> Creado por {nick((players || []).find((p) => p.id === c.creator)?.name || '—')}</small></span>
+                  <button type="button" className="adm-danger" onClick={async () => { if (confirm('¿Cancelar este reto?') && await call({ action: 'challenge_cancel', id: c.id })) onTags?.(); }}>Cancelar</button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       </div>
-      {code && who && <p className="dim" style={{ margin: 0 }}>Código para {nick(who.name)}: <b className="mcode">{code}</b>. Pásaselo; lo usa en «Primera vez o restablecer», vale una vez y caduca en 7 días. Si genera otro, el anterior deja de valer.</p>}
-      {msg && <p className="dim" style={{ margin: 0 }}>{msg}</p>}
-      {challenges?.open?.length > 0 && (
-        <>
-          <h4 className="subsec" style={{ margin: '18px 0 8px' }}>Retos abiertos</h4>
-          {challenges.open.map((c) => (
-            <div className="row" key={c.id}>
-              <span>¿Quién llega antes a {rankLabel(c.target)}? · creado por {nick((players || []).find((p) => p.id === c.creator)?.name || '—')}</span>
-              <button type="button" onClick={async () => { if (confirm('¿Cancelar este reto?') && await call({ action: 'challenge_cancel', id: c.id })) onTags?.(); }}>Cancelar reto</button>
+    );
+  }
+
+  return (
+    <div className="adm-grid">
+      <section className="adm-card">
+        <h4>Código de acceso</h4>
+        <p className="dim adm-help">Elige a un miembro y genera su código. Lo usa en «Primera vez o restablecer»; vale una vez y caduca en 7 días.</p>
+        <div className="row">
+          <select value={sel} onChange={(e) => { setSel(e.target.value); setCode(null); setMsg(''); }} aria-label="Miembro">
+            <option value="">Miembro…</option>
+            {list.map((m) => <option key={m.id} value={m.id}>{nick(m.name)}</option>)}
+          </select>
+          <button type="button" disabled={!sel} onClick={async () => { setMsg(''); const d = await call({ action: 'admin_code', player_id: Number(sel) }); if (d) { setCode(d.code); load(); } }}>Generar código</button>
+        </div>
+        {code && who && <p className="adm-msg">Código para {nick(who.name)}: <b className="mcode">{code}</b>. Si genera otro, el anterior deja de valer.</p>}
+        <div className="row">
+          <button type="button" disabled={!sel || !who?.hasTag} onClick={async () => { if (await call({ action: 'clear_tag', player_id: Number(sel) })) { load(); onTags?.(); } }}>Quitar su etiqueta</button>
+          <button type="button" disabled={!sel} onClick={async () => { if (await call({ action: 'clear_profile', player_id: Number(sel) })) { setMsg('Frase y aviso de dúo borrados.'); onTags?.(); } }}>Borrar su frase</button>
+        </div>
+        {msg && <p className="adm-msg" role="status">{msg}</p>}
+      </section>
+      <section className="adm-card">
+        <h4>Estado de las cuentas</h4>
+        <div className="adm-list">
+          {list.map((m) => (
+            <div className="adm-row" key={m.id}>
+              <span>{nick(m.name)}</span>
+              <span className="adm-tags"><em className={m.hasPw ? 'ok' : ''}>{m.hasPw ? 'Con contraseña' : 'Sin contraseña'}</em>{m.hasTag && <em>Etiqueta</em>}</span>
             </div>
           ))}
-        </>
-      )}
-    </>
+          {!list.length && <p className="dim adm-help">Cargando…</p>}
+        </div>
+      </section>
+    </div>
   );
 }
 
@@ -866,6 +909,50 @@ button.can:hover{border-color:var(--gold,#c8aa6e);background:rgba(200,170,110,.0
   .hm .hsum{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media (max-width:640px){.cards.teamc,.awards.aw4{grid-template-columns:minmax(0,1fr)}}
+
+/* Panel de administración */
+.admin{border-style:solid;padding:22px 24px;gap:18px}
+.adm-head{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.adm-head h3{font-size:1.6rem;color:var(--gold-hi)}
+.adm-head p{margin:2px 0 0}
+.adm-chips{display:flex;gap:8px;flex-wrap:wrap}
+.adm-chip{padding:3px 12px;border:1px solid var(--goldline);font-size:.82rem;color:var(--muted)}
+.adm-chip.ok{color:var(--win);border-color:rgba(10,200,185,.5)}
+.adm-chip.bad{color:var(--loss);border-color:rgba(232,64,87,.55)}
+.adm-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border:1px solid var(--goldline)}
+.adm-tabs button{border:0;border-radius:0;padding:11px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.adm-tabs button+button{border-left:1px solid var(--goldline)}
+.adm-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.adm-grid.one{grid-template-columns:minmax(0,1fr)}
+.adm-card{display:grid;gap:12px;padding:18px 20px;border:1px solid var(--goldline);background:rgba(9,20,40,.72);min-width:0}
+.adm-card h4{font-family:var(--head);font-weight:400;font-size:1.2rem;color:var(--gold-hi);margin:0}
+.adm-card.wide{grid-column:1 / -1}
+.adm-help{margin:0;font-size:.9rem}
+.adm-msg{margin:0;padding:8px 12px;border-left:3px solid var(--gold);background:rgba(200,170,110,.07);font-size:.92rem}
+.adm-card .row input{flex:1 1 200px;min-width:0}
+.adm-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.adm-kpis>div{padding:14px 16px;border:1px solid var(--goldline);background:rgba(9,20,40,.72)}
+.adm-kpis b{display:block;font-family:var(--head);font-weight:400;font-size:1.6rem;color:var(--gold);line-height:1.15}
+.adm-kpis span{color:var(--muted);font-size:.84rem}
+.adm-list{display:grid;border:1px solid var(--line)}
+.adm-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.adm-row:last-child{border-bottom:0}
+.adm-row small{display:block}
+.adm-row .row{gap:8px}
+.adm-row button,.adm-danger{padding:5px 12px;font-size:.86rem}
+.adm-danger{border-color:rgba(232,64,87,.55);color:var(--loss)}
+.adm-danger:hover{background:rgba(232,64,87,.1);border-color:var(--loss)}
+.adm-tags{display:flex;gap:6px;flex-wrap:wrap}
+.adm-tags em{font-style:normal;font-size:.76rem;padding:1px 8px;border:1px solid var(--goldline);color:var(--muted)}
+.adm-tags em.ok{color:var(--win);border-color:rgba(10,200,185,.5)}
+[data-theme="light"] .adm-card,[data-theme="light"] .adm-kpis>div{background:rgba(255,255,255,.8)}
+@media (max-width:860px){
+  .admin{padding:16px 14px}
+  .adm-tabs{display:flex;overflow-x:auto}
+  .adm-tabs button{flex:none;padding:11px 14px}
+  .adm-grid{grid-template-columns:minmax(0,1fr)}
+  .adm-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 
 @media (max-width:1000px){.cm-goals{grid-template-columns:repeat(2,minmax(0,1fr))}.cm-hof{grid-template-columns:repeat(2,minmax(0,1fr))}.cm-fg{grid-template-columns:minmax(0,1fr)}.cm-bank{margin-left:0}}
 @media (max-width:520px){.cm-goals{grid-template-columns:minmax(0,1fr)}.cm-tabs button{flex:1}.cm-hof{grid-template-columns:minmax(0,1fr)}}
