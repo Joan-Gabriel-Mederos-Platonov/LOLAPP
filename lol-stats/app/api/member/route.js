@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 import { db } from '@/lib/supabase';
 import { isAdmin } from '@/lib/auth';
+import { adminGuard, BLOCKED_MSG } from '@/lib/guard';
 import { COOKIE, SESSION_DAYS, mac, same, makeToken, cookieOpts, getSession, getFlags } from '@/lib/session';
 import { MEMBERS, asMember, pickMains, parentOf, soloLp, weekKey, weekStart, predClose, oneLine, communityData, sendSummary, resetHistoryCache, VOTE_CATS, PRED_CATS, STAKES } from '@/lib/social';
 
@@ -66,6 +67,7 @@ const ROLES = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
 export async function GET(req) {
   try {
     const sb = db();
+    if ((await adminGuard(req, sb)).blocked) return json({ error: BLOCKED_MSG }, 429);
     // Modo mantenimiento y «solo miembros»: sin sesión (ni administrador) no se entrega ningún dato
     const { maintenance, membersOnly } = await getFlags(sb);
     const adm = isAdmin(req);
@@ -94,6 +96,7 @@ export async function POST(req) {
   try {
     const body = await req.json().catch(() => ({}));
     const sb = db();
+    if ((await adminGuard(req, sb)).blocked) return json({ error: BLOCKED_MSG }, 429);
     const act = body.action;
 
     if (act === 'logout') { const res = json({ ok: true }); res.cookies.set(COOKIE, '', cookieOpts(0)); return res; }
@@ -274,6 +277,30 @@ export async function POST(req) {
       const { error } = await sb.from('site_flags').upsert({ key: body.key, value: body.on ? '1' : '0' }, { onConflict: 'key' });
       if (error) throw new Fail(/site_flags/i.test(error.message) ? 'Falta ejecutar member-extras.sql en Supabase.' : error.message, 500);
       return json({ ok: true });
+    }
+
+    // Copia de seguridad (solo administrador). 'social' = todo lo que no se puede recuperar de Riot salvo el historial de LP; 'lp' = historial de LP por tandas
+    if (act === 'export_backup') {
+      if (!admin) throw new Fail('Solo el administrador.', 403);
+      const SECRET = /pw|hash|salt|secret|code|token|fails|locked/i;
+      if (body.part === 'lp') {
+        const from = Math.max(0, Number(body.from) || 0), size = 20000;
+        const rows = [];
+        for (let o = from; o < from + size; o += 1000) {
+          const { data, error } = await sb.from('lp_history').select('*').order('at').order('player_id').range(o, o + 999);
+          if (error) throw new Fail(error.message, 500);
+          rows.push(...(data || []));
+          if (!data || data.length < 1000) return json({ ok: true, rows, next: null });
+        }
+        return json({ ok: true, rows, next: from + size });
+      }
+      const out = {};
+      for (const t of ['players', 'groups', 'group_players', 'season_snapshots', 'member_votes', 'challenges', 'challenge_picks', 'week_picks', 'member_auth', 'site_flags']) {
+        const { data, error } = await sb.from(t).select('*').limit(10000);
+        if (error) { out[t] = { error: error.message }; continue; }
+        out[t] = t === 'member_auth' ? (data || []).map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !SECRET.test(k)))) : t === 'site_flags' ? (data || []).filter((r) => !String(r.key).startsWith('admfail:')) : data || [];
+      }
+      return json({ ok: true, backup: { app: 'KBT Stats', kind: 'social', at: new Date().toISOString(), tables: out } });
     }
 
     if (act === 'send_summary') {
