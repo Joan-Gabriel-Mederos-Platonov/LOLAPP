@@ -11,6 +11,19 @@ const PAGE_CSS = `
 .c-who .wline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
 .c-who .wsub{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .who .wsub .altsw{margin-left:0}
+/* La barra superior sigue el mismo ancho que el contenido */
+@media (min-width:1400px){.nav{padding-inline:max(24px,calc((100vw - 1480px)/2 + 28px))}}
+@media (min-width:1700px){.nav{padding-inline:max(24px,calc((100vw - 1600px)/2 + 28px))}}
+/* Clasificación con más aire cuando hay sitio */
+@media (min-width:1400px){
+  .rank th,.rank td{padding:13px 12px}
+  .rank .pos{width:44px}
+  .rank .wr i{width:56px}
+  .rank .form{gap:4px}.rank .form i{width:9px;height:9px}
+  .rank .dist{font-size:.9rem}
+}
+/* Texto largo en dos columnas para no dejar medio bloque vacío */
+@media (min-width:1100px){.about{max-width:none;columns:2;column-gap:56px}.about p{break-inside:avoid}}
 /* En pantallas anchas la página se extiende por los dos lados a la vez */
 @media (min-width:1400px){main#top{max-width:1480px}}
 @media (min-width:1700px){main#top{max-width:1600px}}
