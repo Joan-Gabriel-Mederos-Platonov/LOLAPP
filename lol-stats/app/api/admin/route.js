@@ -1,12 +1,15 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/supabase';
 import { isAdmin } from '@/lib/auth';
+import { adminGuard, BLOCKED_MSG } from '@/lib/guard';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req) {
-  if (!isAdmin(req)) return NextResponse.json({ error: 'Contraseña incorrecta' }, { status: 401 });
   const sb = db();
+  const guard = await adminGuard(req, sb);
+  if (guard.blocked) return NextResponse.json({ error: BLOCKED_MSG }, { status: 429 });
+  if (!isAdmin(req)) return NextResponse.json({ error: 'Contraseña incorrecta' }, { status: 401 });
   const b = await req.json();
 
   if (b.action === 'check') return NextResponse.json({ ok: true });
