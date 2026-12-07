@@ -104,16 +104,27 @@ function firstFrom(S, mid, a) {
   for (const arr of Object.values(S[mid] || {})) for (const r of arr) { if (r.ms >= a) { if (!best || r.ms < best.ms) best = r; break; } }
   return best && { v: best.v, w: best.w };
 }
-// Cambio de LP y de victorias en [a, b]
+// Cambio de LP y de victorias en [a, b]: suma de lo que ha ganado cada cuenta del jugador (principal y secundarias)
+export function deltaAcc(S, mid, a, b) {
+  let lp = null, wins = 0;
+  for (const [pid, arr] of Object.entries(S[mid] || {})) {
+    const one = { x: { [pid]: arr } };
+    const end = valueAt(one, 'x', b);
+    if (!end) continue;
+    const start = valueAt(one, 'x', a - 1) || firstFrom(one, 'x', a);
+    if (!start) continue;
+    lp = (lp || 0) + (end.v - start.v);
+    wins += Math.max(0, end.w - start.w);
+  }
+  return lp == null ? null : { lp, wins };
+}
 export function deltas(S, mids, a, b) {
   const lp = {}, wins = {};
   for (const mid of mids) {
-    const end = valueAt(S, mid, b);
-    if (!end) continue;
-    const start = valueAt(S, mid, a - 1) || firstFrom(S, mid, a);
-    if (!start) continue;
-    lp[mid] = end.v - start.v;
-    wins[mid] = Math.max(0, end.w - start.w);
+    const d = deltaAcc(S, mid, a, b);
+    if (!d) continue;
+    lp[mid] = d.lp;
+    wins[mid] = d.wins;
   }
   return { lp, wins };
 }
@@ -128,15 +139,18 @@ function hallOfFame(S, mids) {
   const best = { peak: null, day: null, week: null, drop: null };
   const upd = (k, mid, val, at, hi = true) => { const c = best[k]; if (!c || (hi ? val > c.val : val < c.val)) best[k] = { mid: Number(mid), val, at }; };
   const nowMs = Date.now();
-  for (const mid of mids) {
-    const all = Object.values(S[mid] || {}).flat();
+  // Cada cuenta (principal o secundaria) se mide por separado y el récord se apunta al jugador
+  const units = [];
+  for (const mid of mids) for (const [pid, arr] of Object.entries(S[mid] || {})) units.push([mid, { x: { [pid]: arr } }]);
+  for (const [mid, one] of units) {
+    const all = Object.values(one.x).flat();
     if (!all.length) continue;
     all.sort((a, b) => a.ms - b.ms);
     for (const r of all) if (!best.peak || r.v > best.peak.val) upd('peak', mid, r.v, r.ms);
     const d0 = Math.floor(all[0].ms / DAY) * DAY;
     let prev = null; const ends = [];
     for (let d = d0; d <= nowMs; d += DAY) {
-      const cur = valueAt(S, mid, d + DAY - 1);
+      const cur = valueAt(one, 'x', d + DAY - 1);
       ends.push({ d, v: cur?.v ?? null });
       if (prev != null && cur) { const g = cur.v - prev; if (g > 0) upd('day', mid, g, d); if (g < 0) upd('drop', mid, g, d, false); }
       if (cur) prev = cur.v;
