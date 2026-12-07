@@ -6,9 +6,18 @@ import { Component, Suspense, lazy, useEffect, useRef, useState } from 'react';
 export const part = (loader, name) => lazy(() => loader().then((m) => ({ default: m[name] })));
 
 // Si el archivo no se puede descargar (sin conexión, o la web se actualizó con la pestaña abierta) no se cae toda la página.
+const CHUNK_ERR = /ChunkLoadError|Loading chunk|Loading CSS chunk|dynamically imported module|Importing a module script failed/i;
+if (typeof window !== 'undefined') setTimeout(() => { try { sessionStorage.removeItem('kbt-reload'); } catch {} }, 20000);
 class Boundary extends Component {
   state = { err: false };
   static getDerivedStateFromError() { return { err: true }; }
+  componentDidCatch(error) {
+    console.error('KBT: no se pudo cargar una sección', error);
+    // Web actualizada con la pestaña abierta (o caché antigua): se recarga sola una vez para coger la versión nueva
+    if (CHUNK_ERR.test(`${error?.name} ${error?.message}`)) {
+      try { if (!sessionStorage.getItem('kbt-reload')) { sessionStorage.setItem('kbt-reload', '1'); location.reload(); } } catch {}
+    }
+  }
   render() {
     if (!this.state.err) return this.props.children;
     return (
