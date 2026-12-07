@@ -20,6 +20,7 @@ export function buildRecords(members) {
       const k = x.k || 0, d = x.d || 0, a = x.a || 0;
       if (k + a >= 8) take('kda', true, (k + a) / Math.max(d, 1) + k / 1000, { id: m.id, at: x.t, k, d, a, c: x.c });
       take('kills', true, k, { id: m.id, at: x.t, c: x.c });
+      take('assists', true, a, { id: m.id, at: x.t, c: x.c });
     }
     const perDay = {};
     for (const x of g) { const dk = dayKey(x.t); (perDay[dk] ||= { n: 0, t: x.t }).n++; }
@@ -29,6 +30,7 @@ export function buildRecords(members) {
   if (best.streak && best.streak.val >= 3) out.push({ key: 'streak', icon: '🔥', title: 'Mayor racha de victorias', id: best.streak.id, value: `${best.streak.val} seguidas`, at: best.streak.at });
   if (best.kda) out.push({ key: 'kda', icon: '⚔️', title: 'Mejor partida (KDA)', id: best.kda.id, value: `${best.kda.k}/${best.kda.d}/${best.kda.a}`, detail: best.kda.c || '', at: best.kda.at });
   if (best.kills && best.kills.val >= 5) out.push({ key: 'kills', icon: '💥', title: 'Más kills en una partida', id: best.kills.id, value: `${best.kills.val} kills`, detail: best.kills.c || '', at: best.kills.at });
+  if (best.assists && best.assists.val >= 8) out.push({ key: 'assists', icon: '🤝', title: 'Más asistencias en una partida', id: best.assists.id, value: `${best.assists.val} asistencias`, detail: best.assists.c || '', at: best.assists.at });
   if (best.day && best.day.val >= 2) out.push({ key: 'dayg', icon: '📅', title: 'Más partidas en un día', id: best.day.id, value: `${best.day.val} partidas`, at: best.day.at });
   return out;
 }
