@@ -41,7 +41,7 @@ export default function AdminPanel({ data, gid, admin, pw, maint, membersOnly, c
             <div><b>{challenges?.open?.length || 0}</b><span>Retos abiertos</span></div>
             <div><b>{data.pending || 0}</b><span>Partidas en cola</span></div>
             <div><b>{data.unresolved?.length || 0}</b><span>Cuentas sin vincular</span></div>
-            <div><b style={{ fontSize: '1.15rem' }}>{when}</b><span>Última actualización</span></div>
+            <div><b>{when}</b><span>Última actualización</span></div>
           </div>
           <section className="adm-card">
             <MaintenanceSwitch pw={pw} on={maint} membersOnly={membersOnly} onChange={reloadTags} />
