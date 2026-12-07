@@ -2,6 +2,7 @@
 // La usan /api/member y /api/stats (para que los datos solo los vean miembros con sesión).
 import crypto from 'node:crypto';
 import { isAdmin } from '@/lib/auth';
+import { adminGuard } from '@/lib/guard';
 
 export const COOKIE = 'kbt_member';
 export const SESSION_DAYS = 30;
@@ -48,6 +49,8 @@ export async function getFlags(sb) {
 // ¿Puede esta petición ver los datos de la web?
 export async function canSeeData(req, sb) {
   const flags = await getFlags(sb);
+  const g = await adminGuard(req, sb);
+  if (g.blocked) return { ok: false, reason: 'blocked', flags };
   if (isAdmin(req)) return { ok: true, flags, admin: true };
   if (flags.maintenance) return { ok: false, reason: 'maintenance', flags };
   if (!flags.membersOnly) return { ok: true, flags };
