@@ -828,6 +828,44 @@ button.can:hover{border-color:var(--gold,#c8aa6e);background:rgba(200,170,110,.0
 .cmp-side select{width:100%}
 .cmp-sw{display:flex}
 
+/* Resumen de la semana: columnas fijas para que todo quede alineado en cada fila */
+.week .wk-row{display:grid;grid-template-columns:minmax(170px,1.1fr) minmax(0,1.5fr) 150px 190px 120px;gap:14px;align-items:center}
+.week .wk-row .wk-elo,.week .wk-row .promo{text-align:left}
+.week .wk-row .delta{text-align:right;white-space:nowrap}
+@media (max-width:860px){
+  .week .wk-row{grid-template-columns:minmax(0,1fr) auto;row-gap:4px}
+  .week .wk-row .dim{grid-column:1;order:3}
+  .week .wk-row .wk-elo{grid-column:2;order:4;text-align:right}
+  .week .wk-row .promo{grid-column:1 / -1;order:5}
+  .week .wk-row .promo.none{display:none}
+}
+/* Premios: dos grupos de 4 */
+.awards.aw4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:22px}
+/* Campeones del equipo: cuatro columnas */
+.cards.teamc{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+/* Mapa de horarios */
+.hm-grid{display:grid;grid-template-columns:46px repeat(24,minmax(0,1fr)) 90px;gap:5px;align-items:center}
+.hm-grid i{display:block;height:34px;background:#c8aa6e}
+.hm-grid i.top{outline:2px solid #19f0e0;outline-offset:1px}
+.hm-d,.hm-th{font-size:12px;opacity:.75}
+.hm-th{text-align:right}
+.hm-h{font-size:11px;opacity:.6;text-align:center;white-space:nowrap;overflow:visible}
+.hm-tot{display:flex;flex-direction:column;align-items:stretch;gap:4px;font-size:13px}
+.hm-tot b{font-weight:600;color:#c8aa6e;text-align:right}
+.hm-tot u{display:block;height:3px;background:#19f0e0;opacity:.75}
+.hm-hb{display:flex;align-items:flex-end;height:48px;margin-top:6px}
+.hm-hb u{display:block;width:100%;background:rgba(25,240,224,.55)}
+.hm .hsum{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:22px;padding-top:20px;border-top:1px solid rgba(200,170,110,.35)}
+.hm .hsum>div{padding:14px 16px;background:rgba(200,170,110,.06);border:1px solid rgba(200,170,110,.25)}
+@media (max-width:1299px){.cards.teamc{grid-template-columns:repeat(2,minmax(0,1fr))}.awards.aw4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:760px){
+  .hm-grid{grid-template-columns:34px repeat(24,minmax(0,1fr));gap:3px}
+  .hm-grid i{height:26px}.hm-tot,.hm-th{display:none}
+  .hm-h:not(.m){visibility:hidden}
+  .hm .hsum{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:640px){.cards.teamc,.awards.aw4{grid-template-columns:minmax(0,1fr)}}
+
 @media (max-width:1000px){.cm-goals{grid-template-columns:repeat(2,minmax(0,1fr))}.cm-hof{grid-template-columns:repeat(2,minmax(0,1fr))}.cm-fg{grid-template-columns:minmax(0,1fr)}.cm-bank{margin-left:0}}
 @media (max-width:520px){.cm-goals{grid-template-columns:minmax(0,1fr)}.cm-tabs button{flex:1}.cm-hof{grid-template-columns:minmax(0,1fr)}}
 
