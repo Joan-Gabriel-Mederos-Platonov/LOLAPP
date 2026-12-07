@@ -229,6 +229,7 @@ export default function Home() {
           setMsg('Tanda lenta, reintentando…');
           continue;
         }
+        if (r && (r.status === 401 || r.status === 429)) { setMsg(d.error || 'No autorizado.'); break; }
         if (d.error) throw new Error(d.error);
         if (d.skipped) { setMsg(d.message); break; }
         await load(gid);
@@ -293,7 +294,7 @@ export default function Home() {
     let stop = false;
     const go = async () => {
       if (document.hidden) return;
-      try { const r = await fetch('/api/live', { cache: 'no-store' }); const d = await r.json(); if (!stop) setLive(d.live || {}); } catch {}
+      try { const saved = sessionStorage.getItem('adminpw'); const r = await fetch('/api/live', { cache: 'no-store', headers: saved ? { 'x-admin-password': saved } : {} }); const d = await r.json(); if (!stop) setLive(d.live || {}); } catch {}
     };
     go();
     const t = setInterval(go, 180000);
@@ -908,7 +909,7 @@ function MemberCard({ p, src, onPlay, tag, prof, cur, ver }) {
     : <button type="button" className="mbr" onClick={() => onPlay(src)} aria-label={`Ver el vídeo de ${nick(p.name)}`}>{inner}</button>;
 }
 
-const ADM_TABS = [['estado', 'Estado'], ['jugadores', 'Jugadores'], ['grupos', 'Grupos y temporadas'], ['miembros', 'Miembros'], ['avisos', 'Discord y retos']];
+const ADM_TABS = [['estado', 'Estado'], ['jugadores', 'Jugadores'], ['grupos', 'Grupos y temporadas'], ['miembros', 'Miembros'], ['avisos', 'Avisos y copias']];
 
 function AdminPanel({ data, gid, admin, pw, maint, membersOnly, challenges, reloadTags, reload, load }) {
   const [tab, setTab] = useState('estado');
