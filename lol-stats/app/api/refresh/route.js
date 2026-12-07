@@ -131,6 +131,10 @@ async function runInner(req, ctx) {
     }
   }
 
+  // Ranked 5s: su número de cola no está en la lista fija; se descubre solo (equipo completo del grupo en una cola desconocida) y se guarda aquí
+  let r5ids = [];
+  try { const { data: r5m } = await sb.from('meta').select('value').eq('key', 'r5_queue').maybeSingle(); r5ids = String(r5m?.value || '').split(',').map(Number).filter(Boolean); } catch {}
+
   // 3) IDs de partidas nuevas -> cola
   const floor = seasonStartSec();
   const syncedFirst = (x, y) => (x.ids_synced_at || 0) - (y.ids_synced_at || 0);
@@ -142,7 +146,7 @@ async function runInner(req, ctx) {
     const ids = [];
     let complete = true;
     // Primera vez (o resincronización): se piden solo los modos permitidos, para no descargar partidas que luego se descartan
-    const modes = backfill ? ALLOWED_QUEUES : [null];
+    const modes = backfill ? [...ALLOWED_QUEUES, ...r5ids, ...(r5ids.length ? [] : [null])] : [null];
     outer: for (const q of modes) {
       for (let start = 0; ; start += 100) {
         if (timeLeft() < 6000) { complete = false; break outer; }
@@ -175,7 +179,20 @@ async function runInner(req, ctx) {
   for (const { match_id } of queue || []) {
     if (timeLeft() < 3000) break;
     const m = await getMatch(match_id);
-    if (m?.info && ALLOWED_QUEUES.includes(m.info.queueId)) {
+    let isR5 = false;
+    if (m?.info && !ALLOWED_QUEUES.includes(m.info.queueId)) {
+      isR5 = r5ids.includes(m.info.queueId);
+      if (!isR5 && m.info.queueId > 0 && m.info.mapId === 11 && m.info.gameMode === 'CLASSIC') {
+        // Cola desconocida en la Grieta con un equipo entero del grupo: es Ranked 5s
+        const mine = {};
+        for (const x of m.info.participants) if (trackedSet.has(x.puuid)) mine[x.teamId] = (mine[x.teamId] || 0) + 1;
+        if (Object.values(mine).some((n) => n >= 5)) {
+          isR5 = true; r5ids = [...r5ids, m.info.queueId];
+          await sb.from('meta').upsert({ key: 'r5_queue', value: r5ids.join(',') });
+        }
+      }
+    }
+    if (m?.info && (ALLOWED_QUEUES.includes(m.info.queueId) || isR5)) {
       const info = m.info;
       const remake = info.gameDuration < 300;
       const { error: e1 } = await sb.from('matches').upsert({ match_id, queue_id: info.queueId, game_start: info.gameStartTimestamp });
