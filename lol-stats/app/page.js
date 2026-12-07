@@ -2,14 +2,106 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { queueName, eloValue, ALLOWED_QUEUES } from '@/lib/queues';
 import { TIER_COLOR, APEX, nick, pct, entry, tierName, iconUrl, hide, Emblem, Avatar, ago, kdaOf, short, CountUp, Wr, heatStyle } from './ui';
-import { MemberModal, MemberAdmin, LfgBar, VotesPanel, ChallengesPanel, ProfileLine, GoalBar, PTag, FavStrip, PredictionsPanel, HallOfFame, MaintenanceSwitch, MaintenanceScreen, COMMUNITY_CSS } from './community';
+import { MemberModal, MemberAdmin, LfgBar, VotesPanel, ChallengesPanel, ProfileLine, GoalBar, PTag, FavStrip, PredictionsPanel, HallOfFame, TeamGoals, MaintenanceSwitch, MaintenanceScreen, COMMUNITY_CSS } from './community';
 import { Distance, lpTotal, WeekRecap, TeamChamps, FormDots, LiveBadge, LiveBanner, Awards, LpChart, Hours, RolesGrid, Partners, Compare, Seasons, Profile, shareImage } from './extras';
 
-const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['ranked5s', 'Ranked 5s'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['roles', 'Roles'], ['duos', 'Duos'], ['premios', 'Premios'], ['retos', 'Retos'], ['evolucion', 'Evolución'], ['horarios', 'Horarios'], ['comparador', 'Comparar'], ['temporadas', 'Temporadas'], ['kbt', 'KBT'], ['integrantes', 'Integrantes']];
-const MORE_IDS = ['roles', 'horarios', 'temporadas', 'retos', 'kbt', 'integrantes']; // en escritorio van dentro de «Más»
+const PAGE_CSS = `
+.rails{position:fixed;inset:0;pointer-events:none;z-index:0}
+.rail{position:absolute;top:0;bottom:0;width:1px;--ex:clamp(12px,1.6vw,32px);
+  background:linear-gradient(to bottom,transparent,rgba(200,170,110,.34) 14%,rgba(200,170,110,.34) 86%,transparent)}
+.rail.l{left:var(--ex)}
+.rail.r{right:var(--ex)}
+/* rombos repartidos a lo largo de la línea */
+.rail::before{content:"";position:absolute;top:0;bottom:0;left:-6px;width:13px;
+  background:var(--gold,#c8aa6e);opacity:.6;
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='260'%3E%3Cpath d='M6.5 124.5l5 5-5 5-5-5z'/%3E%3C/svg%3E") repeat-y center top/13px 260px,linear-gradient(to bottom,transparent,#000 14%,#000 86%,transparent);
+  -webkit-mask-composite:source-in;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='260'%3E%3Cpath d='M6.5 124.5l5 5-5 5-5-5z'/%3E%3C/svg%3E") repeat-y center top/13px 260px,linear-gradient(to bottom,transparent,#000 14%,#000 86%,transparent);
+  mask-composite:intersect}
+/* segunda línea fina, hacia dentro, a modo de marco doble */
+.rail::after{content:"";position:absolute;top:9%;bottom:9%;width:1px;background:linear-gradient(to bottom,transparent,rgba(200,170,110,.16) 20%,rgba(200,170,110,.16) 80%,transparent)}
+.rail.l::after{left:11px}
+.rail.r::after{right:11px}
+/* tramo recorrido: crece con el scroll (solo transform, sin repintar) */
+.rail .fill{position:absolute;left:-1px;top:0;bottom:0;width:3px;transform-origin:top;transform:scaleY(var(--sp,0));
+  background:linear-gradient(to bottom,transparent,var(--gold,#c8aa6e));opacity:.75;will-change:transform}
+.rail .gem{position:absolute;left:-4px;top:0;width:9px;height:9px;margin-top:-5px;background:var(--gold,#c8aa6e);
+  box-shadow:0 0 10px var(--gold,#c8aa6e);transform:translateY(calc(var(--sp,0)*(100vh - 9px))) rotate(45deg);will-change:transform}
+@media (max-width:1300px){.rails{display:none}}
+/* Cabecera de la historia: texto a la izquierda, vídeo a la derecha (alineado con la tercera columna de abajo) */
+.story .story-hero.kh{display:grid;grid-template-columns:minmax(0,760px) auto;justify-content:space-between;column-gap:32px;max-width:none;width:100%}
+.story .story-hero.kh>:not(.kvid){grid-column:1}
+.kvid{grid-column:2;grid-row:1 / span 3;align-self:center;justify-self:end;position:relative;display:block;width:120px;aspect-ratio:9/16;padding:0;overflow:hidden;cursor:pointer;color:#fff;font:inherit;text-align:left;background:#05101c;
+  border:1px solid rgba(200,170,110,.55);box-shadow:0 12px 34px rgba(0,0,0,.45);transition:border-color .15s,box-shadow .15s,transform .15s}
+.kvid:hover{border-color:var(--gold,#c8aa6e);box-shadow:0 14px 40px rgba(0,0,0,.55),0 0 0 1px rgba(200,170,110,.25);transform:translateY(-2px)}
+.kvid:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3px}
+.kvid video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.kvid::after{content:"";position:absolute;inset:0;background:linear-gradient(to top,rgba(2,9,18,.92) 0,rgba(2,9,18,.35) 40%,transparent 64%)}
+.kvid-play{position:absolute;z-index:1;left:50%;top:44%;width:40px;height:40px;margin:-20px 0 0 -20px;border-radius:50%;background:rgba(2,9,18,.72);border:1px solid var(--gold,#c8aa6e);transition:transform .15s}
+.kvid-play::after{content:"";position:absolute;left:15px;top:11px;border-left:12px solid var(--gold,#c8aa6e);border-top:8px solid transparent;border-bottom:8px solid transparent}
+.kvid:hover .kvid-play{transform:scale(1.1)}
+.kvid-len{position:absolute;z-index:1;right:6px;top:6px;padding:1px 5px;font-size:11px;font-weight:600;color:#fff;background:rgba(2,9,18,.78)}
+.kvid-tx{position:absolute;z-index:1;left:10px;right:10px;bottom:9px;display:flex;flex-direction:column;gap:2px}
+.kvid-tx strong{font-size:14px;line-height:1.15}
+.kvid-tx small{font-size:11px;opacity:.75}
+.mbrs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.mbr{display:grid;grid-template-columns:120px minmax(0,1fr);gap:16px;align-items:center;padding:12px;text-align:left;color:inherit;font:inherit;background:transparent;border:1px solid rgba(200,170,110,.3);transition:border-color .15s,transform .15s}
+button.mbr{cursor:pointer}
+button.mbr:hover{border-color:var(--gold,#c8aa6e);transform:translateY(-2px)}
+button.mbr:hover .kvid-play{transform:scale(1.1)}
+button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3px}
+.mbr-th{position:relative;display:block;aspect-ratio:9/16;overflow:hidden;background:#05101c;border:1px solid rgba(200,170,110,.5)}
+.mbr-th img,.mbr-th video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.mbr-th video{opacity:0;transition:opacity .2s;pointer-events:none}
+.mbr-th video.ok{opacity:1}
+.mbr-tx{display:flex;flex-direction:column;gap:6px;min-width:0}
+.mbr-tx strong{font-size:22px;line-height:1.1;overflow-wrap:anywhere}
+.mbr-rk{display:flex;align-items:center;gap:8px;font-size:14px}
+.mbr-tx small{opacity:.7;font-size:13px}
+.mbr-tx em{margin-top:6px;font-style:normal;font-size:13px;color:var(--gold,#c8aa6e)}
+@media (max-width:1000px){.mbrs{grid-template-columns:minmax(0,1fr)}}
+.ptag{display:inline-flex;align-items:center;flex:none;height:18px;padding:0 7px;margin-left:8px;vertical-align:middle;font-size:11px;font-weight:700;line-height:1;letter-spacing:.05em;white-space:nowrap;box-shadow:0 0 0 1px rgba(255,255,255,.3),0 0 0 2px rgba(0,0,0,.35)}
+[data-theme="light"] .ptag{box-shadow:0 0 0 1px rgba(0,0,0,.4)}
+.ico-btn.mebtn.on{color:#0b1220}
+.ico-btn.mebtn.on svg{stroke-width:2.4}
+.kvmodal .mbox{position:relative;width:min(400px,94vw);max-height:92vh;overflow:auto;padding:24px 22px 22px;background:#06101f;color:#e8dcc4;border:1px solid rgba(200,170,110,.55);box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.kvmodal .mbox h3{margin:0 40px 6px 0;font-size:22px;line-height:1.15}
+.kvmodal .mbox p{margin:0 0 14px;font-size:13px;opacity:.75}
+.mtabs{display:flex;gap:6px;margin:12px 0 14px}
+.mtabs button{flex:1;min-width:0}
+.mf{display:flex;flex-direction:column;gap:12px}
+.mf label{display:flex;flex-direction:column;gap:5px;font-size:12px;opacity:.9}
+.mf input[type=text],.mf input[type=password]{width:100%;box-sizing:border-box}
+.mnote{font-size:12px;opacity:.7}
+.merr{padding:8px 10px;font-size:13px;color:#ff8a93;background:rgba(255,70,85,.1);border:1px solid rgba(255,70,85,.4)}
+.mok{padding:8px 10px;font-size:13px;color:#7fe3c0;background:rgba(25,240,224,.08);border:1px solid rgba(25,240,224,.35)}
+.mprev{display:flex;align-items:center;min-height:44px;padding:0 14px;font-size:17px;background:rgba(255,255,255,.03);border:1px solid rgba(200,170,110,.3)}
+.mcol{display:flex;flex-direction:column;gap:6px;font-size:12px}
+.msw{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.msw button{width:24px;height:24px;min-width:0;padding:0;border-radius:50%;border:2px solid rgba(255,255,255,.18)}
+.msw button.on{border-color:#fff;box-shadow:0 0 0 2px rgba(0,0,0,.5)}
+.msw input[type=color]{width:34px;height:28px;padding:0;border:1px solid rgba(255,255,255,.25);background:none;cursor:pointer}
+.mfrow{display:flex;gap:8px}
+.mfrow button{flex:1}
+.mout{align-self:flex-start;background:none;border:0;text-decoration:underline;opacity:.7;cursor:pointer;padding:4px 0}
+.mcode{font-size:16px;letter-spacing:.12em;color:var(--gold,#c8aa6e)}
+@media (max-width:900px){.story .story-hero.kh{grid-template-columns:minmax(0,1fr)}.kvid{grid-column:1;grid-row:auto;justify-self:start;margin-top:20px}}
+.kvmodal{position:fixed;inset:0;z-index:2000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(1,6,12,.88)}
+.kvbox{position:relative;height:min(84vh,780px);aspect-ratio:9/16;max-width:94vw;background:#000;border:1px solid rgba(200,170,110,.55);box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.kvbox video{width:100%;height:100%;object-fit:contain;display:block}
+.kvclose{position:absolute;right:10px;top:10px;z-index:1;width:34px;height:34px;padding:0;border-radius:50%;cursor:pointer;background:rgba(2,9,18,.72);border:1px solid var(--gold,#c8aa6e)}
+.kvclose::before,.kvclose::after{content:"";position:absolute;left:50%;top:50%;width:14px;height:2px;margin:-1px 0 0 -7px;background:#fff;border-radius:1px}
+.kvclose::before{transform:rotate(45deg)}
+.kvclose::after{transform:rotate(-45deg)}
+.kvclose:hover{border-color:#fff}
+.kvclose:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:2px}
+`;
+
+const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['ranked5s', 'Ranked 5s'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['roles', 'Roles'], ['duos', 'Duos'], ['premios', 'Premios'], ['objetivos', 'Objetivos'], ['retos', 'Retos'], ['evolucion', 'Evolución'], ['horarios', 'Horarios'], ['comparador', 'Comparar'], ['temporadas', 'Temporadas'], ['kbt', 'KBT'], ['integrantes', 'Integrantes']];
+const MORE_IDS = ['roles', 'horarios', 'temporadas', 'objetivos', 'retos', 'kbt', 'integrantes']; // en escritorio van dentro de «Más»
 // Integrantes con vídeo de presentación: nombre (para buscar la cuenta) y archivo en /public
 const MEMBERS = [[/monchitoo/i, '/integrante-monchitoo.mp4'], [/jerediaz03/i, '/integrante-jerediaz03.mp4'], [/dimo89/i, '/integrante-dimo89.mp4']];
-const TV_IDS = ['top', 'semana', 'ranking', 'winrates', 'ranked5s', 'maestrias', 'campeones', 'roles', 'duos', 'premios', 'retos', 'evolucion', 'horarios', 'comparador', 'kbt', 'integrantes'];
+const TV_IDS = ['top', 'semana', 'ranking', 'winrates', 'ranked5s', 'maestrias', 'campeones', 'roles', 'duos', 'premios', 'objetivos', 'retos', 'evolucion', 'horarios', 'comparador', 'kbt', 'integrantes'];
 
 export default function Home() {
   const [data, setData] = useState(null);
@@ -39,6 +131,7 @@ export default function Home() {
   const [standalone, setStandalone] = useState(false);
   const [installHint, setInstallHint] = useState(false);
   const [vidSrc, setVidSrc] = useState(null); // vídeo abierto en la ventana (null = cerrada)
+  const [statsLocked, setStatsLocked] = useState(false); // /api/stats respondió que hace falta sesión
   const [comm, setComm] = useState({}); // datos de miembros: etiquetas, perfiles, dúo, votos y retos
   const tags = comm.tags || {};
   const mem = comm.me || null; // miembro con sesión iniciada
@@ -67,7 +160,10 @@ export default function Home() {
   const [sort, setSort] = useState(null); // { k, dir } de la tabla de clasificación
 
   const load = useCallback(async (g) => {
-    const r = await fetch(`/api/stats${g ? `?group=${g}` : ''}`, { cache: 'no-store' });
+    const saved = sessionStorage.getItem('adminpw');
+    const r = await fetch(`/api/stats${g ? `?group=${g}` : ''}`, { cache: 'no-store', headers: saved ? { 'x-admin-password': saved } : {} });
+    if (r.status === 401) { setStatsLocked(true); return null; }
+    setStatsLocked(false);
     const d = await r.json();
     setData(d);
     if (d.group) setGid(d.group.id);
@@ -125,7 +221,7 @@ export default function Home() {
     return d;
   }
   async function login() {
-    if (await admin({ action: 'check' })) { setAdminOk(true); sessionStorage.setItem('adminpw', pw); setMsg(''); loadTags(); }
+    if (await admin({ action: 'check' })) { setAdminOk(true); sessionStorage.setItem('adminpw', pw); setMsg(''); loadTags(); load(gid); }
   }
 
   useEffect(() => {
@@ -246,9 +342,19 @@ export default function Home() {
     return () => io.disconnect();
   }, [data]);
 
-  if (!data) return <main><p className="dim">Cargando…</p></main>;
-  if (!Object.keys(comm).length) return <main><p className="dim">Cargando…</p></main>;
+  const refreshAll = async (full) => { await loadTags(); if (full) await load(gid); };
+  const lockedNow = (statsLocked || comm.locked) && !adminOk;
+  if (!Object.keys(comm).length && (lockedNow || !data)) return <main><p className="dim">Cargando…</p></main>;
   if (comm.maintenance && !adminOk) return <><style>{COMMUNITY_CSS}</style><MaintenanceScreen pw={pw} setPw={setPw} onLogin={login} msg={msg} /></>;
+  if (lockedNow) return (
+    <>
+      <style>{COMMUNITY_CSS}</style>
+      <style>{PAGE_CSS}</style>
+      <MaintenanceScreen kind="members" pw={pw} setPw={setPw} onLogin={login} onMember={() => setMemberOpen(true)} msg={msg} />
+      {memberOpen && <MemberModal me={null} tags={{}} champs={[]} players={[]} onClose={() => setMemberOpen(false)} onChange={refreshAll} />}
+    </>
+  );
+  if (!data) return <main><p className="dim">Cargando…</p></main>;
 
   const players = data.players || [];
   const solo = (p) => entry(p, 'RANKED_SOLO_5x5');
@@ -310,16 +416,11 @@ export default function Home() {
     );
   };
   const tagOf = (main) => <PTag t={tags[main.id]} />;
-  // Récords de la temporada (los que no llevan fecha); los demás salen del historial de LP
+  // Récords con fecha (calculados en el servidor) + el total de partidas de la temporada
   const liveRecords = (() => {
-    const out = [];
-    const pickMax = (fn, min = -Infinity) => players.map((p) => ({ p, v: fn(p) })).filter((x) => x.v != null && x.v > min).sort((a, b) => b.v - a.v)[0];
-    const st = pickMax((p) => p.bestStreak || 0, 2);
-    if (st) out.push({ key: 'streak', icon: '🔥', title: 'Mayor racha de victorias', id: st.p.id, value: `${st.v} seguidas`, note: 'Esta temporada' });
-    const kd = pickMax((p) => (p.games >= 20 ? (p.k + p.a) / Math.max(p.d, 1) : null), 0);
-    if (kd) out.push({ key: 'kda', icon: '⚔️', title: 'Mejor KDA', id: kd.p.id, value: `${kd.v.toFixed(2)} KDA`, note: 'Temporada · mín. 20 partidas' });
-    const gm = pickMax((p) => totalOf(p).games, 0);
-    if (gm) out.push({ key: 'games', icon: '🎮', title: 'Más partidas clasificatorias', id: gm.p.id, value: `${gm.v} partidas`, note: 'Esta temporada' });
+    const out = [...(data.records || [])];
+    const gm = players.map((p) => ({ p, v: totalOf(p).games })).sort((a, b) => b.v - a.v)[0];
+    if (gm && gm.v > 0) out.push({ key: 'games', icon: '🎮', title: 'Más partidas clasificatorias', id: gm.p.id, value: `${gm.v} partidas`, note: 'Esta temporada' });
     return out;
   })();
   const colorOf = (n) => { const e = byName[n] && solo(byName[n]); return e ? TIER_COLOR[e.tier] : undefined; };
@@ -355,97 +456,7 @@ export default function Home() {
         {[0, 1, 2].map((i) => <u key={i} className={`rune r${i}`} />)}
       </div>
       <style>{COMMUNITY_CSS}</style>
-      <style>{`
-.rails{position:fixed;inset:0;pointer-events:none;z-index:0}
-.rail{position:absolute;top:0;bottom:0;width:1px;--ex:clamp(12px,1.6vw,32px);
-  background:linear-gradient(to bottom,transparent,rgba(200,170,110,.34) 14%,rgba(200,170,110,.34) 86%,transparent)}
-.rail.l{left:var(--ex)}
-.rail.r{right:var(--ex)}
-/* rombos repartidos a lo largo de la línea */
-.rail::before{content:"";position:absolute;top:0;bottom:0;left:-6px;width:13px;
-  background:var(--gold,#c8aa6e);opacity:.6;
-  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='260'%3E%3Cpath d='M6.5 124.5l5 5-5 5-5-5z'/%3E%3C/svg%3E") repeat-y center top/13px 260px,linear-gradient(to bottom,transparent,#000 14%,#000 86%,transparent);
-  -webkit-mask-composite:source-in;
-  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='260'%3E%3Cpath d='M6.5 124.5l5 5-5 5-5-5z'/%3E%3C/svg%3E") repeat-y center top/13px 260px,linear-gradient(to bottom,transparent,#000 14%,#000 86%,transparent);
-  mask-composite:intersect}
-/* segunda línea fina, hacia dentro, a modo de marco doble */
-.rail::after{content:"";position:absolute;top:9%;bottom:9%;width:1px;background:linear-gradient(to bottom,transparent,rgba(200,170,110,.16) 20%,rgba(200,170,110,.16) 80%,transparent)}
-.rail.l::after{left:11px}
-.rail.r::after{right:11px}
-/* tramo recorrido: crece con el scroll (solo transform, sin repintar) */
-.rail .fill{position:absolute;left:-1px;top:0;bottom:0;width:3px;transform-origin:top;transform:scaleY(var(--sp,0));
-  background:linear-gradient(to bottom,transparent,var(--gold,#c8aa6e));opacity:.75;will-change:transform}
-.rail .gem{position:absolute;left:-4px;top:0;width:9px;height:9px;margin-top:-5px;background:var(--gold,#c8aa6e);
-  box-shadow:0 0 10px var(--gold,#c8aa6e);transform:translateY(calc(var(--sp,0)*(100vh - 9px))) rotate(45deg);will-change:transform}
-@media (max-width:1300px){.rails{display:none}}
-/* Cabecera de la historia: texto a la izquierda, vídeo a la derecha (alineado con la tercera columna de abajo) */
-.story .story-hero.kh{display:grid;grid-template-columns:minmax(0,760px) auto;justify-content:space-between;column-gap:32px;max-width:none;width:100%}
-.story .story-hero.kh>:not(.kvid){grid-column:1}
-.kvid{grid-column:2;grid-row:1 / span 3;align-self:center;justify-self:end;position:relative;display:block;width:120px;aspect-ratio:9/16;padding:0;overflow:hidden;cursor:pointer;color:#fff;font:inherit;text-align:left;background:#05101c;
-  border:1px solid rgba(200,170,110,.55);box-shadow:0 12px 34px rgba(0,0,0,.45);transition:border-color .15s,box-shadow .15s,transform .15s}
-.kvid:hover{border-color:var(--gold,#c8aa6e);box-shadow:0 14px 40px rgba(0,0,0,.55),0 0 0 1px rgba(200,170,110,.25);transform:translateY(-2px)}
-.kvid:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3px}
-.kvid video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
-.kvid::after{content:"";position:absolute;inset:0;background:linear-gradient(to top,rgba(2,9,18,.92) 0,rgba(2,9,18,.35) 40%,transparent 64%)}
-.kvid-play{position:absolute;z-index:1;left:50%;top:44%;width:40px;height:40px;margin:-20px 0 0 -20px;border-radius:50%;background:rgba(2,9,18,.72);border:1px solid var(--gold,#c8aa6e);transition:transform .15s}
-.kvid-play::after{content:"";position:absolute;left:15px;top:11px;border-left:12px solid var(--gold,#c8aa6e);border-top:8px solid transparent;border-bottom:8px solid transparent}
-.kvid:hover .kvid-play{transform:scale(1.1)}
-.kvid-len{position:absolute;z-index:1;right:6px;top:6px;padding:1px 5px;font-size:11px;font-weight:600;color:#fff;background:rgba(2,9,18,.78)}
-.kvid-tx{position:absolute;z-index:1;left:10px;right:10px;bottom:9px;display:flex;flex-direction:column;gap:2px}
-.kvid-tx strong{font-size:14px;line-height:1.15}
-.kvid-tx small{font-size:11px;opacity:.75}
-.mbrs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
-.mbr{display:grid;grid-template-columns:120px minmax(0,1fr);gap:16px;align-items:center;padding:12px;text-align:left;color:inherit;font:inherit;background:transparent;border:1px solid rgba(200,170,110,.3);transition:border-color .15s,transform .15s}
-button.mbr{cursor:pointer}
-button.mbr:hover{border-color:var(--gold,#c8aa6e);transform:translateY(-2px)}
-button.mbr:hover .kvid-play{transform:scale(1.1)}
-button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3px}
-.mbr-th{position:relative;display:block;aspect-ratio:9/16;overflow:hidden;background:#05101c;border:1px solid rgba(200,170,110,.5)}
-.mbr-th img,.mbr-th video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.mbr-th video{opacity:0;transition:opacity .2s;pointer-events:none}
-.mbr-th video.ok{opacity:1}
-.mbr-tx{display:flex;flex-direction:column;gap:6px;min-width:0}
-.mbr-tx strong{font-size:22px;line-height:1.1;overflow-wrap:anywhere}
-.mbr-rk{display:flex;align-items:center;gap:8px;font-size:14px}
-.mbr-tx small{opacity:.7;font-size:13px}
-.mbr-tx em{margin-top:6px;font-style:normal;font-size:13px;color:var(--gold,#c8aa6e)}
-@media (max-width:1000px){.mbrs{grid-template-columns:minmax(0,1fr)}}
-.ptag{display:inline-flex;align-items:center;flex:none;height:18px;padding:0 7px;margin-left:8px;vertical-align:middle;font-size:11px;font-weight:700;line-height:1;letter-spacing:.05em;white-space:nowrap;box-shadow:0 0 0 1px rgba(255,255,255,.3),0 0 0 2px rgba(0,0,0,.35)}
-[data-theme="light"] .ptag{box-shadow:0 0 0 1px rgba(0,0,0,.4)}
-.ico-btn.mebtn.on{color:#0b1220}
-.ico-btn.mebtn.on svg{stroke-width:2.4}
-.kvmodal .mbox{position:relative;width:min(400px,94vw);max-height:92vh;overflow:auto;padding:24px 22px 22px;background:#06101f;color:#e8dcc4;border:1px solid rgba(200,170,110,.55);box-shadow:0 20px 60px rgba(0,0,0,.6)}
-.kvmodal .mbox h3{margin:0 40px 6px 0;font-size:22px;line-height:1.15}
-.kvmodal .mbox p{margin:0 0 14px;font-size:13px;opacity:.75}
-.mtabs{display:flex;gap:6px;margin:12px 0 14px}
-.mtabs button{flex:1;min-width:0}
-.mf{display:flex;flex-direction:column;gap:12px}
-.mf label{display:flex;flex-direction:column;gap:5px;font-size:12px;opacity:.9}
-.mf input[type=text],.mf input[type=password]{width:100%;box-sizing:border-box}
-.mnote{font-size:12px;opacity:.7}
-.merr{padding:8px 10px;font-size:13px;color:#ff8a93;background:rgba(255,70,85,.1);border:1px solid rgba(255,70,85,.4)}
-.mok{padding:8px 10px;font-size:13px;color:#7fe3c0;background:rgba(25,240,224,.08);border:1px solid rgba(25,240,224,.35)}
-.mprev{display:flex;align-items:center;min-height:44px;padding:0 14px;font-size:17px;background:rgba(255,255,255,.03);border:1px solid rgba(200,170,110,.3)}
-.mcol{display:flex;flex-direction:column;gap:6px;font-size:12px}
-.msw{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-.msw button{width:24px;height:24px;min-width:0;padding:0;border-radius:50%;border:2px solid rgba(255,255,255,.18)}
-.msw button.on{border-color:#fff;box-shadow:0 0 0 2px rgba(0,0,0,.5)}
-.msw input[type=color]{width:34px;height:28px;padding:0;border:1px solid rgba(255,255,255,.25);background:none;cursor:pointer}
-.mfrow{display:flex;gap:8px}
-.mfrow button{flex:1}
-.mout{align-self:flex-start;background:none;border:0;text-decoration:underline;opacity:.7;cursor:pointer;padding:4px 0}
-.mcode{font-size:16px;letter-spacing:.12em;color:var(--gold,#c8aa6e)}
-@media (max-width:900px){.story .story-hero.kh{grid-template-columns:minmax(0,1fr)}.kvid{grid-column:1;grid-row:auto;justify-self:start;margin-top:20px}}
-.kvmodal{position:fixed;inset:0;z-index:2000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(1,6,12,.88)}
-.kvbox{position:relative;height:min(84vh,780px);aspect-ratio:9/16;max-width:94vw;background:#000;border:1px solid rgba(200,170,110,.55);box-shadow:0 20px 60px rgba(0,0,0,.6)}
-.kvbox video{width:100%;height:100%;object-fit:contain;display:block}
-.kvclose{position:absolute;right:10px;top:10px;z-index:1;width:34px;height:34px;padding:0;border-radius:50%;cursor:pointer;background:rgba(2,9,18,.72);border:1px solid var(--gold,#c8aa6e)}
-.kvclose::before,.kvclose::after{content:"";position:absolute;left:50%;top:50%;width:14px;height:2px;margin:-1px 0 0 -7px;background:#fff;border-radius:1px}
-.kvclose::before{transform:rotate(45deg)}
-.kvclose::after{transform:rotate(-45deg)}
-.kvclose:hover{border-color:#fff}
-.kvclose:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:2px}
-`}</style>
+      <style>{PAGE_CSS}</style>
       <div className="rails" aria-hidden="true">
         <div className="rail l"><i className="fill" /><b className="gem" /></div>
         <div className="rail r"><i className="fill" /><b className="gem" /></div>
@@ -454,14 +465,14 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
         <i className="progress" aria-hidden="true" />
         <a className="brand" href="#top">KBT</a>
         <div className="links">
-          {SECTIONS.filter(([id]) => (id !== 'temporadas' || data.seasons?.length) && (id !== 'ranked5s' || r5List.length) && (id !== 'integrantes' || members.length) && (id !== 'retos' || comm.challenges?.ok)).map(([id, label]) => <a key={id} href={`#${id}`} className={`${active === id ? 'cur' : ''} ${MORE_IDS.includes(id) ? 'extra' : ''}`}>{label}</a>)}
+          {SECTIONS.filter(([id]) => (id !== 'temporadas' || data.seasons?.length) && (id !== 'ranked5s' || r5List.length) && (id !== 'integrantes' || members.length) && (id !== 'retos' || comm.challenges?.ok) && (id !== 'objetivos' || data.goals?.items?.length)).map(([id, label]) => <a key={id} href={`#${id}`} className={`${active === id ? 'cur' : ''} ${MORE_IDS.includes(id) ? 'extra' : ''}`}>{label}</a>)}
           <a href="#admin" className="extra" onClick={(e) => { e.preventDefault(); openAdmin(); }}>Gestionar</a>
         </div>
         <div className="more">
           <button className={`morebtn ${MORE_IDS.includes(active) ? 'cur' : ''}`} onClick={() => setMoreOpen(!moreOpen)} aria-expanded={moreOpen} aria-haspopup="true">Más <i>▾</i></button>
           {moreOpen && (
             <div className="moremenu" role="menu">
-              {SECTIONS.filter(([id]) => MORE_IDS.includes(id) && (id !== 'temporadas' || data.seasons?.length) && (id !== 'ranked5s' || r5List.length) && (id !== 'integrantes' || members.length) && (id !== 'retos' || comm.challenges?.ok)).map(([id, label]) => <a key={id} href={`#${id}`} role="menuitem" className={active === id ? 'cur' : ''} onClick={() => setMoreOpen(false)}>{label}</a>)}
+              {SECTIONS.filter(([id]) => MORE_IDS.includes(id) && (id !== 'temporadas' || data.seasons?.length) && (id !== 'ranked5s' || r5List.length) && (id !== 'integrantes' || members.length) && (id !== 'retos' || comm.challenges?.ok) && (id !== 'objetivos' || data.goals?.items?.length)).map(([id, label]) => <a key={id} href={`#${id}`} role="menuitem" className={active === id ? 'cur' : ''} onClick={() => setMoreOpen(false)}>{label}</a>)}
               <button type="button" role="menuitem" className="instbtn admbtn" onClick={openAdmin}>{showAdmin ? '⚙ Cerrar gestión' : '⚙ Gestionar grupos'}</button>
               {!standalone && (
                 <>
@@ -719,6 +730,13 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
       <VotesPanel votes={comm.votes} players={players} me={mem} onChange={loadTags} onLogin={() => setMemberOpen(true)} />
       <HallOfFame hof={comm.hof} extra={liveRecords} players={players} ver={ver} />
 
+      {data.goals?.items?.length > 0 && (
+        <>
+          <h2 className="sec" id="objetivos">Objetivos del equipo</h2>
+          <TeamGoals goals={data.goals} />
+        </>
+      )}
+
       {comm.challenges?.ok && (
         <>
           <h2 className="sec" id="retos">Retos del grupo</h2>
@@ -799,7 +817,7 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
               <input type="password" placeholder="Contraseña de administrador" value={pw} onChange={(e) => setPw(e.target.value)} />
               <button onClick={login}>Entrar</button>
             </div>
-          ) : <AdminPanel data={data} gid={gid} admin={admin} pw={pw} maint={!!comm.maintenance} challenges={comm.challenges} reloadTags={loadTags} reload={() => load(gid)} load={load} />}
+          ) : <AdminPanel data={data} gid={gid} admin={admin} pw={pw} maint={!!comm.maintenance} membersOnly={comm.membersOnly !== false} challenges={comm.challenges} reloadTags={loadTags} reload={() => load(gid)} load={load} />}
         </div>
       )}
       {vidSrc && (
@@ -810,7 +828,7 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
           </div>
         </div>
       )}
-      {memberOpen && <MemberModal me={mem} tags={tags} prof={mem ? profs[mem.id] : null} champs={champList} players={players} myFavs={comm.myFavs} startTab={memberTab} onClose={() => { setMemberOpen(false); setMemberTab(''); }} onChange={loadTags} />}
+      {memberOpen && <MemberModal me={mem} tags={tags} prof={mem ? profs[mem.id] : null} champs={champList} players={players} myFavs={comm.myFavs} startTab={memberTab} onClose={() => { setMemberOpen(false); setMemberTab(''); }} onChange={refreshAll} />}
       {profile && players.find((m) => m.id === profile) && (
         <Profile main={players.find((m) => m.id === profile)} mode={mode} ver={ver} champById={champById} duos={data.duos} stat={stat} onClose={() => setProfile(null)} defAlt={profs[profile]?.d === 'alt'}
           extra={<><ProfileLine prof={profs[profile]} ver={ver} /><GoalBar goal={profs[profile]?.g} cur={curOf(players.find((m) => m.id === profile))} /></>} />
@@ -847,7 +865,7 @@ function MemberCard({ p, src, onPlay, tag, prof, cur, ver }) {
     : <button type="button" className="mbr" onClick={() => onPlay(src)} aria-label={`Ver el vídeo de ${nick(p.name)}`}>{inner}</button>;
 }
 
-function AdminPanel({ data, gid, admin, pw, maint, challenges, reloadTags, reload, load }) {
+function AdminPanel({ data, gid, admin, pw, maint, membersOnly, challenges, reloadTags, reload, load }) {
   const [rid, setRid] = useState('');
   const [gname, setGname] = useState('');
   const [altOf, setAltOf] = useState('');
@@ -855,7 +873,7 @@ function AdminPanel({ data, gid, admin, pw, maint, challenges, reloadTags, reloa
   const [slabel, setSlabel] = useState('');
   return (
     <>
-      <MaintenanceSwitch pw={pw} on={maint} onChange={reloadTags} />
+      <MaintenanceSwitch pw={pw} on={maint} membersOnly={membersOnly} onChange={reloadTags} />
       <div className="row">
         <input placeholder="Nombre#TAG" value={rid} onChange={(e) => setRid(e.target.value)} />
         <button onClick={async () => { if (await admin({ action: 'add_player', group_id: gid, riot_id: rid })) { setRid(''); reload(); } }}>Añadir jugador a este grupo</button>
