@@ -243,7 +243,16 @@ export function MemberAdmin({ pw, onTags, challenges, players, part = 'access' }
   const [sel, setSel] = useState('');
   const [msg, setMsg] = useState('');
   const [code, setCode] = useState(null);
+  const [bmsg, setBmsg] = useState('');
+  const [bbusy, setBbusy] = useState(false);
   const call = async (body) => { const r = await memberApi(body, pw); if (!r.ok) { setMsg(r.error); return null; } return r.data; };
+  const save = (name, obj) => {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(obj)], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  };
+  const today = new Date().toISOString().slice(0, 10);
   const load = async () => { const d = await call({ action: 'admin_status' }); if (d) setList(d.members); };
   useEffect(() => { if (part === 'access') load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const who = list.find((m) => String(m.id) === String(sel));
@@ -254,7 +263,7 @@ export function MemberAdmin({ pw, onTags, challenges, players, part = 'access' }
       <div className="adm-grid">
         <section className="adm-card">
           <h4>Avisos de Discord</h4>
-          <p className="dim adm-help">El resumen semanal se envía solo los domingos. Aquí puedes lanzarlo o comprobar las subidas de liga cuando quieras.</p>
+          <p className="dim adm-help">El resumen semanal se envía solo los domingos. Aquí puedes lanzarlo, o comprobar a mano las subidas de liga y que los datos sigan actualizándose.</p>
           <div className="row">
             <button type="button" onClick={async () => { setMsg('Enviando…'); const d = await call({ action: 'send_summary' }); if (d) setMsg(d.sent ? 'Resumen enviado a Discord.' : d.reason || 'No se envió.'); }}>Enviar resumen semanal ahora</button>
             <button type="button" onClick={async () => {
@@ -262,9 +271,9 @@ export function MemberAdmin({ pw, onTags, challenges, players, part = 'access' }
               try {
                 const r = await fetch('/api/alerts', { headers: { 'x-admin-password': pw }, cache: 'no-store' });
                 const d = await r.json();
-                setMsg(d.sent ? 'Aviso de subida enviado a Discord.' : d.reason || d.error || 'Comprobado.');
+                setMsg([d.sent ? 'Aviso de subida enviado a Discord.' : d.reason || d.error || 'Comprobado.', d.health?.reason].filter(Boolean).join(' · '));
               } catch { setMsg('No se pudo comprobar.'); }
-            }}>Comprobar subidas de liga</button>
+            }}>Comprobar subidas y datos</button>
           </div>
           {msg && <p className="adm-msg" role="status">{msg}</p>}
         </section>
@@ -280,6 +289,31 @@ export function MemberAdmin({ pw, onTags, challenges, players, part = 'access' }
               ))}
             </div>
           )}
+        </section>
+        <section className="adm-card wide">
+          <h4>Copia de seguridad</h4>
+          <p className="dim adm-help">Descarga a tu ordenador lo que no se puede recuperar de Riot: retos, votos, predicciones, perfiles, grupos y temporadas guardadas, y el historial de LP. Haz una de vez en cuando; el plan gratuito de Supabase no guarda copias. Las contraseñas no se incluyen.</p>
+          <div className="row">
+            <button type="button" disabled={bbusy} onClick={async () => {
+              setBbusy(true); setBmsg('Preparando la copia…');
+              const d = await call({ action: 'export_backup', part: 'social' });
+              if (d?.backup) { save(`kbt-copia-social-${today}.json`, d.backup); setBmsg('Copia descargada.'); } else setBmsg('No se pudo preparar la copia.');
+              setBbusy(false);
+            }}>Descargar copia social</button>
+            <button type="button" disabled={bbusy} onClick={async () => {
+              setBbusy(true); setBmsg('Descargando el historial de LP…');
+              const all = []; let from = 0, ok = true;
+              while (from != null) {
+                const d = await call({ action: 'export_backup', part: 'lp', from });
+                if (!d) { ok = false; break; }
+                all.push(...d.rows); from = d.next;
+                setBmsg(`Descargando el historial de LP… ${all.length} registros`);
+              }
+              if (ok) { save(`kbt-historial-lp-${today}.json`, { app: 'KBT Stats', kind: 'lp_history', at: new Date().toISOString(), rows: all }); setBmsg(`Historial descargado: ${all.length} registros.`); } else setBmsg('No se pudo descargar el historial.');
+              setBbusy(false);
+            }}>Descargar historial de LP</button>
+          </div>
+          {bmsg && <p className="adm-msg" role="status">{bmsg}</p>}
         </section>
       </div>
     );
