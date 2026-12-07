@@ -658,28 +658,6 @@ export function FavStrip({ favs, players, stats, curOf, ver, tagOf, onEdit }) {
   );
 }
 
-/* ---------- Insignias automáticas ---------- */
-export function makeBadges(x) {
-  const b = [];
-  if (x.streak >= 5) b.push({ i: '🔥', t: `Racha de ${x.streak} victorias` });
-  if (x.promo) b.push({ i: '⬆️', t: `Subió a ${x.promo} esta semana` });
-  if (x.mvp) b.push({ i: '🏅', t: 'MVP de la semana pasada' });
-  if (x.wonCh) b.push({ i: '🎯', t: `${x.wonCh} reto${x.wonCh > 1 ? 's' : ''} ganado${x.wonCh > 1 ? 's' : ''}` });
-  const g = [1000, 500, 250, 100].find((n) => x.solo >= n);
-  if (g) b.push({ i: '🎮', t: `${g} partidas en Solo/Dúo` });
-  const f = [500, 250, 100].find((n) => x.flex >= n);
-  if (f) b.push({ i: '🎲', t: `${f} partidas en Flex` });
-  return b;
-}
-export function Badges({ list, max = 2 }) {
-  if (!list || !list.length) return null;
-  return <span className="cm-bdgs">{list.slice(0, max).map((b) => <span key={b.t} className="cm-bdg" title={b.t} role="img" aria-label={b.t}>{b.i}</span>)}</span>;
-}
-export function BadgeList({ list }) {
-  if (!list || !list.length) return null;
-  return <span className="cm-pc">{list.map((b) => <span key={b.t} className="cm-chip">{b.i} {b.t}</span>)}</span>;
-}
-
 /* ---------- Salón de la fama ---------- */
 const fmtDate = (ms) => new Date(ms).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
 export function HallOfFame({ hof, extra, players, ver }) {
@@ -807,8 +785,6 @@ button.can:hover{border-color:var(--gold,#c8aa6e);background:rgba(200,170,110,.0
 .cm-fd.up b{color:#19f0e0}
 .cm-fd.down b{color:#ff4655}
 .cm-spark{grid-column:2/4;width:100%;height:26px;color:var(--gold,#c8aa6e);opacity:.85}
-.cm-bdgs{display:inline-flex;gap:2px;margin-left:6px;vertical-align:middle}
-.cm-bdg{display:inline-grid;place-items:center;width:18px;height:18px;font-size:13px;line-height:1;cursor:help}
 .cm-hof{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:6px}
 .cm-rec{flex-direction:row;align-items:flex-start;gap:12px}
 .cm-rb{display:flex;flex-direction:column;gap:3px;min-width:0}
@@ -818,6 +794,10 @@ button.can:hover{border-color:var(--gold,#c8aa6e);background:rgba(200,170,110,.0
 @media (max-width:1000px){.cm-hof{grid-template-columns:repeat(2,minmax(0,1fr))}.cm-fg{grid-template-columns:minmax(0,1fr)}.cm-bank{margin-left:0}}
 @media (max-width:520px){.cm-tabs button{flex:1}.cm-hof{grid-template-columns:minmax(0,1fr)}}
 
+.wrap .wk-row .promo{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:152px;min-width:152px;white-space:nowrap;text-align:center}
+.wrap .wk-row .promo.none{visibility:hidden}
+.wrap .wk-row .wk-elo{display:inline-block;min-width:104px}
+@media (max-width:720px){.wrap .wk-row .promo{width:auto;min-width:0}.wrap .wk-row .promo.none{display:none}}
 @media (max-width:1000px){.cm-votes{grid-template-columns:minmax(0,1fr)}.cm-chs,.cm-chs.two{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:520px){.cm-two{grid-template-columns:minmax(0,1fr)}.cm-card{padding:12px}.cm-lfg{padding:8px 10px}.cm-row{grid-template-columns:minmax(0,84px) minmax(0,1fr) auto}}
 `;
