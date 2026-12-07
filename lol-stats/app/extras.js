@@ -207,7 +207,7 @@ export function Hours({ players }) {
               <small className="hm-d">{d.slice(0, 3)}</small>
               {Array.from({ length: 24 }, (_, h) => {
                 const i = di * 24 + h, n = g[i];
-                return <i key={h} className={i === busiest ? 'top' : ''} style={{ opacity: n ? 0.2 + (0.8 * n) / max : 0.06 }} title={`${slot(i)} · ${n} partidas${n ? ` · ${pct(w[i], n)}% victorias` : ''}`} />;
+                return <i key={h} className={i === busiest ? 'peak' : ''} style={{ opacity: n ? 0.2 + (0.8 * n) / max : 0.06 }} title={`${slot(i)} · ${n} partidas${n ? ` · ${pct(w[i], n)}% victorias` : ''}`} />;
               })}
               <span className="hm-tot"><b>{dayT[di]}</b><u style={{ width: `${(dayT[di] / dayMax) * 100}%` }} /></span>
             </Fragment>
