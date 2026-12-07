@@ -15,11 +15,6 @@ const favRole = (p) => {
   const r = Object.entries(p.roles || {}).sort((a, b) => b[1] - a[1])[0];
   return r ? ROLE[r[0]] || r[0] : null;
 };
-const sumRoles = (m) => {
-  const o = { ...(m.roles || {}) };
-  for (const [k, v] of Object.entries(m.alt?.roles || {})) o[k] = (o[k] || 0) + v;
-  return o;
-};
 
 /* ---------- Forma reciente + racha ---------- */
 export function FormDots({ p }) {
@@ -54,7 +49,9 @@ export function LiveBanner({ live, players, champById }) {
 }
 
 /* ---------- Premios ---------- */
-export function Awards({ players, totalOf, champById, ver }) {
+export function Awards({ players: mains, totalOf, champById, ver }) {
+  // Cada jugador cuenta con su cuenta principal y la secundaria juntas (el servidor manda los datos combinados en "all")
+  const players = mains.map((m) => ({ ...m, ...(m.all || {}) }));
   const defs = [
     { icon: '🎮', title: 'El adicto', sub: 'Más partidas clasificatorias', score: (p) => totalOf(p).games || null, show: (p, v) => `${v} partidas` },
     { icon: '👑', title: 'Rey del winrate', sub: 'Mejor % de victorias (mín. 30 partidas)', score: (p) => { const t = totalOf(p); return t.games >= 30 ? (t.wins / t.games) * 100 : null; }, show: (p, v) => `${Math.round(v)}% de victorias` },
@@ -102,13 +99,26 @@ function rankLabel(v, withDiv) {
 
 export function LpChart({ players, mode, compact = false }) {
   const [hidden, setHidden] = useState({});
+  const [which, setWhich] = useState('main'); // main | alt | both
+  const hasAlt = players.some((m) => m.alt);
   // Cada punto guardado es [fecha, valor, liga, división, LP]. La altura se calcula con liga + división + LP (400 LP por liga),
   // así no depende de cómo se guardara el valor y sigue siendo correcta si cambia en el futuro.
   const val = (q) => (q[2] ? lpTotal({ tier: q[2], rank: q[3], leaguePoints: q[4] }) : q[1]);
-  const series = players.map((p, i) => ({ id: p.id, name: nick(p.name), color: PALETTE[i % PALETTE.length], pts: (p.lp?.[mode] || []).map((q) => [q[0], val(q), q[2], q[3], q[4]]) })).filter((s) => s.pts.length);
+  const mk = (p, i, alt) => ({ id: alt ? `a${p.id}` : p.id, name: nick(p.name) + (alt ? ' (sec.)' : ''), alt, color: PALETTE[i % PALETTE.length], pts: (p.lp?.[mode] || []).map((q) => [q[0], val(q), q[2], q[3], q[4]]) });
+  const series = players.flatMap((m, i) => [
+    ...(which !== 'alt' ? [mk(m, i, false)] : []),
+    ...(which !== 'main' && m.alt ? [mk(m.alt, i, true)] : []),
+  ]).filter((s) => s.pts.length);
+  const toggle = hasAlt && !compact ? (
+    <div className="lp-which altsw" role="group" aria-label="Cuentas a mostrar">
+      <button type="button" className={which === 'main' ? 'on' : ''} onClick={() => setWhich('main')}>Principales</button>
+      <button type="button" className={which === 'alt' ? 'on' : ''} onClick={() => setWhich('alt')}>Secundarias</button>
+      <button type="button" className={which === 'both' ? 'on' : ''} onClick={() => setWhich('both')}>Ambas</button>
+    </div>
+  ) : null;
   const total = series.reduce((a, s) => a + s.pts.length, 0);
   if (total < 2 || !series.some((s) => s.pts.length >= 2)) {
-    return <div className="wrap"><div className="empty">La evolución se irá dibujando con cada actualización (cada 30 min se guarda una foto del elo si ha cambiado).</div></div>;
+    return <div className="chartbox">{toggle}<div className="wrap"><div className="empty">{which === 'alt' ? 'Todavía no hay historial de las cuentas secundarias.' : 'La evolución se irá dibujando con cada actualización (cada 30 min se guarda una foto del elo si ha cambiado).'}</div></div></div>;
   }
   const nowS = Math.floor(Date.now() / 1000);
   const vis = series.filter((s) => !hidden[s.id]);
@@ -128,6 +138,7 @@ export function LpChart({ players, mode, compact = false }) {
   const fmt = (t) => new Date(t * 1000).toLocaleDateString('es-ES', { day: '2-digit', month: 'short' });
   return (
     <div className="chartbox">
+      {toggle}
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Evolución del elo">
         {grid.map((g) => (
           <g key={g.v}><line x1={L} x2={W - R} y1={Y(g.v)} y2={Y(g.v)} className="gl" /><text x={L - 8} y={Y(g.v) + 4} textAnchor="end" className="gt">{g.label}</text></g>
@@ -139,7 +150,7 @@ export function LpChart({ players, mode, compact = false }) {
           const last = pts[pts.length - 1];
           return (
             <g key={s.id}>
-              <polyline points={pts.map((p) => `${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(' ')} fill="none" stroke={s.color} strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" />
+              <polyline points={pts.map((p) => `${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(' ')} fill="none" stroke={s.color} strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" strokeDasharray={s.alt ? '7 5' : undefined} />
               {s.pts.map((p, i) => <circle key={i} cx={X(p[0])} cy={Y(p[1])} r="3" fill={s.color}><title>{`${s.name} · ${TIER_ES[p[2]] || p[2]} ${p[3]} ${p[4]} LP · ${fmt(p[0])}`}</title></circle>)}
               {!compact && <text x={X(last[0]) + 8} y={Y(last[1]) + 4} fill={s.color} className="gt end">{s.name}</text>}
             </g>
@@ -196,17 +207,19 @@ export function Hours({ players }) {
 }
 
 /* ---------- Roles ---------- */
-export function RolesGrid({ players, ver }) {
-  const any = players.some((m) => Object.keys(sumRoles(m)).length);
+export function RolesGrid({ players, ver, pick, altSw }) {
+  const accOf = (m) => (pick ? pick('roles', m) : m);
+  const any = players.some((m) => Object.keys(m.roles || {}).length || Object.keys(m.alt?.roles || {}).length);
   if (!any) return <div className="wrap"><div className="empty">El rol se guarda en las partidas nuevas: aparecerá a medida que se descarguen.</div></div>;
   return (
     <div className="cards roles">
       {players.map((m) => {
-        const r = sumRoles(m), tot = Object.values(r).reduce((a, b) => a + b, 0);
+        const p = accOf(m);
+        const r = p.roles || {}, tot = Object.values(r).reduce((a, b) => a + b, 0);
         const fav = Object.entries(r).sort((a, b) => b[1] - a[1])[0];
         return (
           <article className="card rolecard" key={m.id}>
-            <h3><Avatar champ={topChamp(m)?.name} ver={ver} size={30} color="var(--gold)" /> {nick(m.name)} {fav && <span className="badge">{ROLE[fav[0]] || fav[0]}</span>}</h3>
+            <h3><Avatar champ={topChamp(p)?.name} ver={ver} size={30} color="var(--gold)" /> {nick(m.name)} {fav && <span className="badge">{ROLE[fav[0]] || fav[0]}</span>}{altSw && altSw('roles', m)}</h3>
             {tot === 0 ? <p className="dim">Sin datos todavía</p> : ROLE_KEYS.map((k) => (
               <div className="rbar" key={k}><span>{ROLE[k]}</span><i><b style={{ width: `${pct(r[k] || 0, tot)}%` }} /></i><em>{pct(r[k] || 0, tot)}%</em></div>
             ))}
@@ -218,8 +231,18 @@ export function RolesGrid({ players, ver }) {
 }
 
 /* ---------- Mejor / peor compañero ---------- */
-export function partnersOf(name, duos) {
-  const list = (duos || []).filter((d) => d.a === name || d.b === name).map((d) => ({ who: d.a === name ? d.b : d.a, games: d.games, wins: d.wins }));
+// memberOf: nombre de cuenta -> nombre del jugador (así un compañero cuenta con su principal y su secundaria juntas)
+export function partnersOf(name, duos, memberOf) {
+  const by = {};
+  for (const d of duos || []) {
+    if (d.a !== name && d.b !== name) continue;
+    const other = d.a === name ? d.b : d.a;
+    const who = memberOf?.[other] || other;
+    if (who === (memberOf?.[name] || name)) continue;
+    const t = (by[who] ||= { who, games: 0, wins: 0 });
+    t.games += d.games; t.wins += d.wins;
+  }
+  const list = Object.values(by);
   let pool = list.filter((x) => x.games >= 5);
   if (pool.length < 2) pool = list.filter((x) => x.games >= 3);
   if (!pool.length) return {};
@@ -228,16 +251,17 @@ export function partnersOf(name, duos) {
   return { best: s[0], worst: s.length > 1 ? s[s.length - 1] : null };
 }
 
-export function Partners({ players, duos }) {
+export function Partners({ players, duos, pick, altSw, memberOf }) {
   const all = duos?.all || [];
   return (
     <div className="wrap"><table>
       <thead><tr><th>Jugador</th><th>Mejor compañero</th><th>Peor compañero</th></tr></thead>
       <tbody>
         {players.map((m) => {
-          const { best, worst } = partnersOf(m.name, all);
+          const p = pick ? pick('companeros', m) : m;
+          const { best, worst } = partnersOf(p.name, all, memberOf);
           const cell = (x, good) => (x ? <span className={good ? 'good' : 'bad'}><b>{nick(x.who)}</b> <span className="dim">· {pct(x.wins, x.games)}% en {x.games} partidas</span></span> : <span className="dim">Sin datos suficientes</span>);
-          return <tr key={m.id}><td><span className="who">{nick(m.name)}</span></td><td>{cell(best, true)}</td><td>{cell(worst, false)}</td></tr>;
+          return <tr key={m.id}><td><span className="who">{nick(m.name)}{altSw && altSw('companeros', m)}</span></td><td>{cell(best, true)}</td><td>{cell(worst, false)}</td></tr>;
         })}
       </tbody>
     </table></div>
@@ -245,11 +269,12 @@ export function Partners({ players, duos }) {
 }
 
 /* ---------- Comparador 1 vs 1 ---------- */
-export function Compare({ players, mode, duos, totalOf, champById }) {
+export function Compare({ players, mode, duos, totalOf, champById, pick, altSw }) {
   const [ia, setIa] = useState(0);
   const [ib, setIb] = useState(1);
   if (players.length < 2) return <div className="wrap"><div className="empty">Hacen falta al menos dos jugadores.</div></div>;
-  const A = players[Math.min(ia, players.length - 1)], B = players[Math.min(ib, players.length - 1)];
+  const MA = players[Math.min(ia, players.length - 1)], MB = players[Math.min(ib, players.length - 1)];
+  const A = pick ? pick('compA', MA) : MA, B = pick ? pick('compB', MB) : MB;
   const key = mode === 420 ? 'RANKED_SOLO_5x5' : 'RANKED_FLEX_SR';
   const rows = [];
   const num = (label, fa, fb, fmt, low = false) => rows.push({ label, a: fa, b: fb, fmt, low });
@@ -264,14 +289,20 @@ export function Compare({ players, mode, duos, totalOf, champById }) {
   rows.push({ label: 'Campeón más jugado', text: [tc(A) ? `${tc(A).name} (${tc(A).games})` : '–', tc(B) ? `${tc(B).name} (${tc(B).games})` : '–'] });
   const mt = (p) => (p.mastery?.[0] && champById[p.mastery[0].id] ? `${champById[p.mastery[0].id]} · ${short(p.mastery[0].points)}` : '–');
   rows.push({ label: 'Mayor maestría', text: [mt(A), mt(B)] });
-  rows.push({ label: 'Rol favorito', text: [favRole(sumAcc(A)) || '–', favRole(sumAcc(B)) || '–'] });
+  rows.push({ label: 'Rol favorito', text: [favRole(A) || '–', favRole(B) || '–'] });
   const together = (duos?.all || []).find((d) => (d.a === A.name && d.b === B.name) || (d.a === B.name && d.b === A.name));
   return (
     <div className="cmp">
       <div className="cmp-head">
-        <select value={ia} onChange={(e) => setIa(Number(e.target.value))} aria-label="Jugador A">{players.map((p, i) => <option key={p.id} value={i}>{nick(p.name)}</option>)}</select>
+        <div className="cmp-side">
+          <select value={ia} onChange={(e) => setIa(Number(e.target.value))} aria-label="Jugador A">{players.map((p, i) => <option key={p.id} value={i}>{nick(p.name)}</option>)}</select>
+          {altSw && <span className="cmp-sw">{altSw('compA', MA)}</span>}
+        </div>
         <span className="vs">VS</span>
-        <select value={ib} onChange={(e) => setIb(Number(e.target.value))} aria-label="Jugador B">{players.map((p, i) => <option key={p.id} value={i}>{nick(p.name)}</option>)}</select>
+        <div className="cmp-side">
+          <select value={ib} onChange={(e) => setIb(Number(e.target.value))} aria-label="Jugador B">{players.map((p, i) => <option key={p.id} value={i}>{nick(p.name)}</option>)}</select>
+          {altSw && <span className="cmp-sw">{altSw('compB', MB)}</span>}
+        </div>
       </div>
       <div className="wrap"><table>
         <thead><tr><th></th><th className="num">{nick(A.name)}</th><th className="num">{nick(B.name)}</th></tr></thead>
@@ -288,7 +319,6 @@ export function Compare({ players, mode, duos, totalOf, champById }) {
     </div>
   );
 }
-const sumAcc = (m) => ({ roles: sumRoles(m) });
 
 /* ---------- Temporadas guardadas ---------- */
 export function Seasons({ seasons }) {
@@ -316,7 +346,7 @@ export function Seasons({ seasons }) {
 }
 
 /* ---------- Ficha de jugador ---------- */
-export function Profile({ main, mode, ver, champById, duos, stat, onClose, extra, defAlt }) {
+export function Profile({ main, mode, ver, champById, duos, stat, onClose, extra, defAlt, memberOf }) {
   const [v, setV] = useState(defAlt && main.alt ? 'alt' : 'main');
   useEffect(() => {
     const k = (e) => e.key === 'Escape' && onClose();
@@ -329,7 +359,7 @@ export function Profile({ main, mode, ver, champById, duos, stat, onClose, extra
   const champs = p.champsQ?.[mode] || [];
   const roles = Object.entries(p.roles || {});
   const rt = roles.reduce((a, [, n]) => a + n, 0);
-  const { best, worst } = partnersOf(main.name, duos?.all);
+  const { best, worst } = partnersOf(p.name, duos?.all, memberOf);
   const sm = stat(p, mode) || { games: 0, wins: 0 };
   return (
     <div className="modal" role="dialog" aria-modal="true" aria-label={`Ficha de ${nick(main.name)}`} onClick={onClose}>
@@ -493,14 +523,15 @@ export function Distance({ e, above, aboveName }) {
 }
 
 /* ---------- Resumen de la semana ---------- */
-export function WeekRecap({ players, mode }) {
+export function WeekRecap({ players, mode, pick, altSw }) {
   const key = mode === 420 ? 'RANKED_SOLO_5x5' : 'RANKED_FLEX_SR';
   const weekAgo = Math.floor(Date.now() / 1000) - 7 * 86400;
   const rows = players.map((m) => {
-    const g = (m.week?.games || 0) + (m.alt?.week?.games || 0);
-    const w = (m.week?.wins || 0) + (m.alt?.week?.wins || 0);
-    const cur = entry(m, key);
-    const ser = m.lp?.[mode] || [];
+    const a = pick ? pick('semana', m) : m; // cuenta que se muestra para este jugador
+    const g = a.week?.games || 0;
+    const w = a.week?.wins || 0;
+    const cur = entry(a, key);
+    const ser = a.lp?.[mode] || [];
     let delta = null, moved = 0;
     if (cur && ser.length) {
       const before = [...ser].reverse().find((x) => x[0] <= weekAgo) || ser[0];
@@ -531,7 +562,7 @@ export function WeekRecap({ players, mode }) {
       <div className="wrap">
         {list.map(({ m, g, w, cur, delta, moved }) => (
           <div className="wk-row" key={m.id}>
-            <span className="who">{nick(m.name)}</span>
+            <span className="who">{nick(m.name)}{altSw && altSw('semana', m)}</span>
             <span className="dim">{g ? `${g} partidas · ${pct(w, g)}% de victorias` : 'Sin partidas'}</span>
             <span className="wk-elo">{cur ? tierName(cur) : '–'}</span>
             <span className={`promo ${moved > 0 ? 'up' : moved < 0 ? 'down' : 'none'}`} aria-hidden={!moved}>{moved > 0 ? '⬆ Subió de división' : moved < 0 ? '⬇ Bajó de división' : ''}</span>
