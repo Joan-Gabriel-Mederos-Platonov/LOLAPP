@@ -65,6 +65,10 @@ async function runInner(req, ctx) {
   const budget = isCron(req) ? CRON_BUDGET_MS : BUDGET_MS;
   const timeLeft = () => budget - elapsed();
 
+  // Diagnóstico (solo administrador/cron): /api/refresh?key=...&diag=Zacker compara lo que Riot lista con lo guardado
+  const diagName = new URL(req.url).searchParams.get('diag');
+  if (diagName && privileged) return NextResponse.json(await diagnose(sb, diagName));
+
   // Solo miembros con sesión (o administrador / cron) pueden gastar cuota de Riot
   if (!privileged) {
     const gate = await canSeeData(req, sb);
@@ -228,4 +232,37 @@ async function runInner(req, ctx) {
   if (!pending) await sb.from('meta').upsert({ key: 'last_refresh', value: String(Date.now()) });
   await sb.from('meta').delete().eq('key', 'refresh_error'); // ejecución sin fallos: se borra el último error
   return NextResponse.json({ processed, pending: pending || 0, log });
+}
+
+async function diagnose(sb, name) {
+  const { data: pl } = await sb.from('players').select('id,game_name,tag_line,puuid').ilike('game_name', `%${name}%`);
+  const out = [];
+  for (const p of (pl || []).filter((x) => x.puuid).slice(0, 3)) {
+    const res = { cuenta: `${p.game_name}#${p.tag_line}`, desde: new Date(seasonStartSec() * 1000).toISOString().slice(0, 10), colas: {} };
+    for (const q of [420, 440]) {
+      const ids = [];
+      for (let start = 0; start < 1500; start += 100) {
+        const page = await getMatchIdsByQueue(p.puuid, seasonStartSec(), q, start);
+        if (!page) break;
+        ids.push(...page);
+        if (page.length < 100) break;
+      }
+      const have = new Set();
+      for (let i = 0; i < ids.length; i += 100) {
+        const chunk = ids.slice(i, i + 100);
+        const { data: a } = await sb.from('participants').select('match_id').eq('puuid', p.puuid).in('match_id', chunk);
+        (a || []).forEach((r) => have.add(r.match_id));
+      }
+      const missing = ids.filter((id) => !have.has(id));
+      const sample = [];
+      for (const id of missing.slice(0, 6)) {
+        const m = await getMatch(id);
+        const me = m?.info?.participants?.find((x) => x.puuid === p.puuid);
+        sample.push(m?.info ? { id, fecha: new Date(m.info.gameStartTimestamp).toISOString().slice(0, 16), cola: m.info.queueId, duracion_s: m.info.gameDuration, rendicion_temprana: !!me?.gameEndedInEarlySurrender } : { id, sin_datos: true });
+      }
+      res.colas[q] = { riot_lista: ids.length, guardadas: have.size, faltan: missing.length, ejemplos_de_las_que_faltan: sample };
+    }
+    out.push(res);
+  }
+  return { diag: name, cuentas: out };
 }
