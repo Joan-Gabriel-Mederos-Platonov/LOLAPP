@@ -392,3 +392,46 @@ export async function checkPromotions(sb) {
   await save(now);
   return { ok: true, sent: true, text: lines.join('\n') };
 }
+
+
+// ---------- Salud de los datos: avisa por Discord si dejan de actualizarse ----------
+const STALE_MS = 3 * 3600_000; // sin actualizar más de 3 h
+const REPEAT_MS = 6 * 3600_000; // no se repite el aviso antes de 6 h
+
+async function discord(text) {
+  const url = process.env.DISCORD_WEBHOOK_URL;
+  if (!url) return { ok: false, reason: 'Falta la variable DISCORD_WEBHOOK_URL en Vercel.' };
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: text.slice(0, 1900), allowed_mentions: { parse: [] } }), signal: AbortSignal.timeout(6000) });
+    return r.ok ? { ok: true } : { ok: false, reason: `Discord respondió ${r.status}.` };
+  } catch { return { ok: false, reason: 'No se pudo contactar con Discord.' }; }
+}
+
+export async function checkHealth(sb) {
+  const [lr, er, fl, q] = await Promise.all([
+    sb.from('meta').select('value').eq('key', 'last_refresh').maybeSingle(),
+    sb.from('meta').select('value').eq('key', 'refresh_error').maybeSingle(),
+    sb.from('site_flags').select('value').eq('key', 'health_alert_at').maybeSingle(),
+    sb.from('match_queue').select('*', { count: 'exact', head: true }),
+  ]);
+  const last = lr.data ? Number(lr.data.value) : 0;
+  const age = last ? Date.now() - last : Infinity;
+  const alertAt = fl.data ? Number(fl.data.value) : 0;
+  if (age <= STALE_MS) {
+    if (!alertAt) return { ok: true, sent: false, reason: 'Los datos están al día.' };
+    const r = await discord('Los datos de KBT Stats vuelven a actualizarse con normalidad.');
+    if (r.ok) await sb.from('site_flags').delete().eq('key', 'health_alert_at');
+    return { ok: r.ok, sent: r.ok, reason: r.ok ? 'Datos recuperados: aviso enviado.' : r.reason };
+  }
+  if (alertAt && Date.now() - alertAt < REPEAT_MS) return { ok: true, sent: false, reason: 'Datos sin actualizar; ya se avisó hace poco.' };
+  let err = null;
+  try { err = er.data ? JSON.parse(er.data.value) : null; } catch {}
+  const horas = Number.isFinite(age) ? `más de ${Math.floor(age / 3600_000)} h` : 'mucho tiempo';
+  let text = `Aviso: los datos de KBT Stats llevan ${horas} sin actualizarse.`;
+  if (err?.msg) text += ` Último error: ${err.msg}.`;
+  if (q.count) text += ` Partidas en cola: ${q.count}.`;
+  text += ' Revisa la clave de Riot en Vercel y el job de refresco en cron-job.org.';
+  const r = await discord(text);
+  if (r.ok) await sb.from('site_flags').upsert({ key: 'health_alert_at', value: String(Date.now()) }, { onConflict: 'key' });
+  return { ok: r.ok, sent: r.ok, reason: r.ok ? 'Aviso de datos sin actualizar enviado.' : r.reason, text };
+}
