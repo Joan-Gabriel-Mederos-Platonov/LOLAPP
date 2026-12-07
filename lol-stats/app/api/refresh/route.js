@@ -163,6 +163,9 @@ async function runInner(req, ctx) {
         const { data, error } = await sb.from('participants').select('match_id').eq('puuid', p.puuid).in('match_id', ids.slice(i, i + 100));
         if (error) throw new Error(`Comprobando partidas guardadas: ${error.message}`);
         data.forEach((r) => haveSet.add(r.match_id));
+        // También cuentan como ya vistas las partidas apuntadas en "matches" (incluidas las de modos descartados): no se vuelven a descargar
+        const { data: seen } = await sb.from('matches').select('match_id').in('match_id', ids.slice(i, i + 100));
+        (seen || []).forEach((r) => haveSet.add(r.match_id));
       }
       const fresh = [...new Set(ids)].filter((id) => !haveSet.has(id));
       if (fresh.length) {
@@ -212,6 +215,10 @@ async function runInner(req, ctx) {
           if (e2) throw new Error(`Guardando jugadores de ${match_id}: ${e2.message}`);
         }
       }
+    }
+    else if (m?.info) {
+      // Modo que la web no usa: se apunta como vista (sin guardar jugadores) para no volver a descargarla en futuros repasos
+      await sb.from('matches').upsert({ match_id, queue_id: m.info.queueId, game_start: m.info.gameStartTimestamp });
     }
     await sb.from('match_queue').delete().eq('match_id', match_id);
     processed++;
