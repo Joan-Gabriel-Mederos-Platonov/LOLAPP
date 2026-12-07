@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { queueName, eloValue, ALLOWED_QUEUES } from '@/lib/queues';
 import { TIER_COLOR, APEX, nick, pct, entry, tierName, iconUrl, hide, Emblem, Avatar, ago, kdaOf, short, CountUp, Wr, heatStyle } from './ui';
-import { MemberModal, MemberAdmin, LfgBar, VotesPanel, ChallengesPanel, ProfileLine, GoalBar, PTag, FavStrip, PredictionsPanel, HallOfFame, makeBadges, Badges, BadgeList, MaintenanceSwitch, MaintenanceScreen, COMMUNITY_CSS } from './community';
+import { MemberModal, MemberAdmin, LfgBar, VotesPanel, ChallengesPanel, ProfileLine, GoalBar, PTag, FavStrip, PredictionsPanel, HallOfFame, MaintenanceSwitch, MaintenanceScreen, COMMUNITY_CSS } from './community';
 import { Distance, lpTotal, WeekRecap, TeamChamps, FormDots, LiveBadge, LiveBanner, Awards, LpChart, Hours, RolesGrid, Partners, Compare, Seasons, Profile, shareImage } from './extras';
 
 const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['ranked5s', 'Ranked 5s'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['roles', 'Roles'], ['duos', 'Duos'], ['premios', 'Premios'], ['retos', 'Retos'], ['evolucion', 'Evolución'], ['horarios', 'Horarios'], ['comparador', 'Comparar'], ['temporadas', 'Temporadas'], ['kbt', 'KBT'], ['integrantes', 'Integrantes']];
@@ -309,16 +309,7 @@ export default function Home() {
       </span>
     );
   };
-  // Insignias automáticas: salen de los datos de Riot y de la actividad en la web
-  const badgeMap = Object.fromEntries(players.map((m) => [m.id, makeBadges({
-    streak: m.streak?.win ? m.streak.n : 0,
-    promo: comm.stats?.promo?.[m.id],
-    mvp: !!comm.votes?.prev?.win?.mvp?.ids?.includes(m.id),
-    wonCh: comm.challenges?.score?.[m.id]?.w || 0,
-    solo: stat(m, 420)?.games || 0,
-    flex: stat(m, 440)?.games || 0,
-  })]));
-  const tagOf = (main) => <><PTag t={tags[main.id]} /><Badges list={badgeMap[main.id]} /></>;
+  const tagOf = (main) => <PTag t={tags[main.id]} />;
   // Récords de la temporada (los que no llevan fecha); los demás salen del historial de LP
   const liveRecords = (() => {
     const out = [];
@@ -791,7 +782,7 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
         <>
           <h2 className="sec" id="integrantes">Conoce a nuestros integrantes</h2>
           <div className="mbrs">
-            {members.map((m) => <MemberCard key={m.p.id} p={m.p} src={m.src} onPlay={setVidSrc} tag={tagOf(m.p)} prof={profs[m.p.id]} cur={curOf(m.p)} ver={ver} badges={badgeMap[m.p.id]} />)}
+            {members.map((m) => <MemberCard key={m.p.id} p={m.p} src={m.src} onPlay={setVidSrc} tag={tagOf(m.p)} prof={profs[m.p.id]} cur={curOf(m.p)} ver={ver} />)}
           </div>
         </>
       )}
@@ -822,14 +813,14 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
       {memberOpen && <MemberModal me={mem} tags={tags} prof={mem ? profs[mem.id] : null} champs={champList} players={players} myFavs={comm.myFavs} startTab={memberTab} onClose={() => { setMemberOpen(false); setMemberTab(''); }} onChange={loadTags} />}
       {profile && players.find((m) => m.id === profile) && (
         <Profile main={players.find((m) => m.id === profile)} mode={mode} ver={ver} champById={champById} duos={data.duos} stat={stat} onClose={() => setProfile(null)} defAlt={profs[profile]?.d === 'alt'}
-          extra={<><ProfileLine prof={profs[profile]} ver={ver} /><GoalBar goal={profs[profile]?.g} cur={curOf(players.find((m) => m.id === profile))} /><BadgeList list={badgeMap[profile]} /></>} />
+          extra={<><ProfileLine prof={profs[profile]} ver={ver} /><GoalBar goal={profs[profile]?.g} cur={curOf(players.find((m) => m.id === profile))} /></>} />
       )}
     </main>
     </>
   );
 }
 
-function MemberCard({ p, src, onPlay, tag, prof, cur, ver, badges }) {
+function MemberCard({ p, src, onPlay, tag, prof, cur, ver }) {
   const [ready, setReady] = useState(false);
   const [bad, setBad] = useState(false); // sin vídeo subido: se muestra la tarjeta sin botón de play
   const e = entry(p, 'RANKED_SOLO_5x5');
@@ -847,7 +838,6 @@ function MemberCard({ p, src, onPlay, tag, prof, cur, ver, badges }) {
         {c && !prof?.c && <small>Más jugado: {c}</small>}
         <ProfileLine prof={prof} ver={ver} />
         <GoalBar goal={prof?.g} cur={cur} />
-        <BadgeList list={badges} />
         {!bad && <em>Ver presentación</em>}
       </span>
     </>
