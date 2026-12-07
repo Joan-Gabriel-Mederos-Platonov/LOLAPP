@@ -959,9 +959,9 @@ button.can:hover{border-color:var(--gold,#c8aa6e);background:rgba(200,170,110,.0
 .adm-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border:1px solid var(--goldline)}
 .adm-tabs button{border:0;border-radius:0;padding:11px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .adm-tabs button+button{border-left:1px solid var(--goldline)}
-.adm-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.adm-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:stretch}
 .adm-grid.one{grid-template-columns:minmax(0,1fr)}
-.adm-card{display:grid;gap:12px;padding:18px 20px;border:1px solid var(--goldline);background:rgba(9,20,40,.72);min-width:0}
+.adm-card{display:grid;align-content:start;gap:12px;padding:18px 20px;border:1px solid var(--goldline);background:rgba(9,20,40,.72);min-width:0}
 .adm-card h4{font-family:var(--head);font-weight:400;font-size:1.2rem;color:var(--gold-hi);margin:0}
 .adm-card.wide{grid-column:1 / -1}
 .adm-help{margin:0;font-size:.9rem}
@@ -969,7 +969,9 @@ button.can:hover{border-color:var(--gold,#c8aa6e);background:rgba(200,170,110,.0
 .adm-card .row input{flex:1 1 200px;min-width:0}
 .adm-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
 .adm-kpis>div{padding:14px 16px;border:1px solid var(--goldline);background:rgba(9,20,40,.72)}
-.adm-kpis b{display:block;font-family:var(--head);font-weight:400;font-size:1.6rem;color:var(--gold);line-height:1.15}
+.adm-kpis>div{display:flex;flex-direction:column;justify-content:center;gap:2px;min-height:86px}
+.adm-kpis b{display:block;font-family:var(--body);font-weight:600;font-variant-numeric:lining-nums tabular-nums;font-size:1.55rem;color:var(--gold);line-height:1.15;white-space:nowrap}
+.adm-kpis+.adm-card,.adm-kpis+.adm-grid{margin-top:16px}
 .adm-kpis span{color:var(--muted);font-size:.84rem}
 .adm-list{display:grid;border:1px solid var(--line)}
 .adm-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
