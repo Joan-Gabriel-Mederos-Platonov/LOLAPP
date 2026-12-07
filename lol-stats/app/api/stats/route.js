@@ -64,7 +64,6 @@ async function compute(req) {
       ])
     : [{ data: [] }, { data: [] }];
   const players = [...mains, ...(alts || [])]; // todas las cuentas
-  const mainSet = new Set(mains.map((p) => p.puuid).filter(Boolean));
 
   const seasonStartMs = new Date(process.env.SEASON_START || '2026-01-08').getTime();
   const puuids = players.map((p) => p.puuid).filter(Boolean);
@@ -99,7 +98,7 @@ async function compute(req) {
 
   // Duos: partidas donde dos miembros del grupo estaban en el mismo equipo
   const teams = {};
-  for (const r of rows) if (mainSet.has(r.puuid)) (teams[`${r.match_id}:${r.team_id}`] ||= []).push(r);
+  for (const r of rows) if (byPuuid[r.puuid]) (teams[`${r.match_id}:${r.team_id}`] ||= []).push(r);
   const duoMap = {}; // 'all' y por cola
   const add = (key, a, b, win) => {
     const [x, y] = a < b ? [a, b] : [b, a];
@@ -142,7 +141,19 @@ async function compute(req) {
   });
   // Cada principal lleva su secundaria dentro (campo "alt")
   const altByParent = Object.fromEntries(built.filter((p) => p.parent).map((p) => [p.parent, p]));
-  const out = built.filter((p) => !p.parent).map((p) => ({ ...p, alt: altByParent[p.id] || null }));
+  // Datos combinados de principal + secundaria (premios, récords, comparador...)
+  const mergeChamps = (list) => {
+    const m = {};
+    for (const c of list) { const t = (m[c.name] ||= { name: c.name, games: 0, wins: 0, k: 0, d: 0, a: 0 }); t.games += c.games; t.wins += c.wins; t.k += c.k; t.d += c.d; t.a += c.a; }
+    return Object.values(m).sort((a, b) => b.games - a.games).slice(0, 5);
+  };
+  const combined = (p, alt) => {
+    const ga = [...(gamesById[p.id] || []), ...(alt ? gamesById[alt.id] || [] : [])];
+    const x = alt ? [p, alt] : [p];
+    const e = extras({ _g: ga });
+    return { streak: e.streak, bestStreak: e.bestStreak, week: e.week, games: x.reduce((a, y) => a + y.games, 0), wins: x.reduce((a, y) => a + y.wins, 0), k: x.reduce((a, y) => a + y.k, 0), d: x.reduce((a, y) => a + y.d, 0), a: x.reduce((a, y) => a + y.a, 0), champs: mergeChamps(x.flatMap((y) => y.champs)) };
+  };
+  const out = built.filter((p) => !p.parent).map((p) => { const alt = altByParent[p.id] || null; return { ...p, alt, all: combined(p, alt) }; });
   // Historial de LP (por jugador y cola) y temporadas guardadas
   const pidAll = players.map((p) => p.id);
   const lp = {};
