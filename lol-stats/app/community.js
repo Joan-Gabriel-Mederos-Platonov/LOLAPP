@@ -822,6 +822,12 @@ button.can:hover{border-color:var(--gold,#c8aa6e);background:rgba(200,170,110,.0
 .cm-rb small{font-size:12px;opacity:.7}
 .cm-rb strong{font-size:20px;line-height:1.15;color:var(--gold,#c8aa6e)}
 .cm-rw{display:flex;align-items:center;gap:7px;font-size:14px}
+.lp-which{margin:0 0 12px;display:inline-flex}
+.who .altsw,.rolecard h3 .altsw{margin-left:10px;vertical-align:middle}
+.cmp-side{display:flex;flex-direction:column;gap:8px;flex:1;min-width:0}
+.cmp-side select{width:100%}
+.cmp-sw{display:flex}
+
 @media (max-width:1000px){.cm-goals{grid-template-columns:repeat(2,minmax(0,1fr))}.cm-hof{grid-template-columns:repeat(2,minmax(0,1fr))}.cm-fg{grid-template-columns:minmax(0,1fr)}.cm-bank{margin-left:0}}
 @media (max-width:520px){.cm-goals{grid-template-columns:minmax(0,1fr)}.cm-tabs button{flex:1}.cm-hof{grid-template-columns:minmax(0,1fr)}}
 
