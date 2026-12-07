@@ -66,9 +66,15 @@ export function accountsOf(allPlayers, mains) {
 let HC = { t: 0, rows: null };
 export async function loadHistory(sb) {
   if (HC.rows && Date.now() - HC.t < (globalThis.__HC_TTL ?? 45000)) return HC.rows;
-  const { data, error } = await sb.from('lp_history').select('player_id, tier, rank, lp, wins, at').eq('queue_type', SOLO).order('at', { ascending: false }).limit(20000);
-  if (error) return HC.rows || [];
-  const rows = (data || []).map((h) => ({ pid: h.player_id, ms: toMs(h.at), v: lpTotal(h.tier, h.rank, h.lp), w: Number(h.wins) || 0 }))
+  // Supabase devuelve como mucho 1000 filas por petición: se pide por páginas hasta tenerlo todo
+  const data = [];
+  for (let from = 0; from < 50000; from += 1000) {
+    const { data: page, error } = await sb.from('lp_history').select('player_id, tier, rank, lp, wins, at').eq('queue_type', SOLO).order('at', { ascending: false }).order('player_id').range(from, from + 999);
+    if (error) return HC.rows || [];
+    data.push(...(page || []));
+    if (!page || page.length < 1000) break;
+  }
+  const rows = data.map((h) => ({ pid: h.player_id, ms: toMs(h.at), v: lpTotal(h.tier, h.rank, h.lp), w: Number(h.wins) || 0 }))
     .filter((r) => r.v != null && Number.isFinite(r.ms)).sort((a, b) => a.ms - b.ms);
   HC = { t: Date.now(), rows };
   return rows;
