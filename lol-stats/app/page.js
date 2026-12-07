@@ -11,6 +11,8 @@ const PAGE_CSS = `
 .c-who .wline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
 .c-who .wsub{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .who .wsub .altsw{margin-left:0}
+/* Roles y Objetivos suben a la barra cuando caben */
+@media (min-width:1480px){.nav .links a.wide{display:inline-block}.nav .links a{padding:8px 6px}.moremenu a.wide{display:none}}
 /* La barra superior sigue el mismo ancho que el contenido */
 @media (min-width:1400px){.nav{padding-inline:max(24px,calc((100vw - 1480px)/2 + 28px))}}
 @media (min-width:1700px){.nav{padding-inline:max(24px,calc((100vw - 1600px)/2 + 28px))}}
@@ -120,6 +122,7 @@ button.mbr:focus-visible{outline:2px solid var(--gold,#c8aa6e);outline-offset:3p
 `;
 
 const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['ranked5s', 'Ranked 5s'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['roles', 'Roles'], ['duos', 'Duos'], ['premios', 'Premios'], ['objetivos', 'Objetivos'], ['retos', 'Retos'], ['evolucion', 'Evolución'], ['horarios', 'Horarios'], ['comparador', 'Comparar'], ['temporadas', 'Temporadas'], ['kbt', 'KBT'], ['integrantes', 'Integrantes']];
+const WIDE_IDS = ['roles', 'objetivos']; // en pantallas muy anchas salen en la barra, no en «Más»
 const MORE_IDS = ['roles', 'horarios', 'temporadas', 'objetivos', 'retos', 'kbt', 'integrantes']; // en escritorio van dentro de «Más»
 // Integrantes con vídeo de presentación: nombre (para buscar la cuenta) y archivo en /public
 const MEMBERS = [[/monchitoo/i, '/integrante-monchitoo.mp4'], [/jerediaz03/i, '/integrante-jerediaz03.mp4'], [/dimo89/i, '/integrante-dimo89.mp4']];
@@ -534,14 +537,14 @@ export default function Home() {
         <i className="progress" aria-hidden="true" />
         <a className="brand" href="#top">KBT</a>
         <div className="links">
-          {SECTIONS.filter(([id]) => (id !== 'temporadas' || data.seasons?.length) && (id !== 'ranked5s' || r5List.length) && (id !== 'integrantes' || members.length) && (id !== 'retos' || comm.challenges?.ok) && (id !== 'objetivos' || data.goals?.items?.length)).map(([id, label]) => <a key={id} href={`#${id}`} className={`${active === id ? 'cur' : ''} ${MORE_IDS.includes(id) ? 'extra' : ''}`}>{label}</a>)}
+          {SECTIONS.filter(([id]) => (id !== 'temporadas' || data.seasons?.length) && (id !== 'ranked5s' || r5List.length) && (id !== 'integrantes' || members.length) && (id !== 'retos' || comm.challenges?.ok) && (id !== 'objetivos' || data.goals?.items?.length)).map(([id, label]) => <a key={id} href={`#${id}`} className={`${active === id ? 'cur' : ''} ${MORE_IDS.includes(id) ? 'extra' : ''} ${WIDE_IDS.includes(id) ? 'wide' : ''}`}>{label}</a>)}
           <a href="#admin" className="extra" onClick={(e) => { e.preventDefault(); openAdmin(); }}>Gestionar</a>
         </div>
         <div className="more">
           <button className={`morebtn ${MORE_IDS.includes(active) ? 'cur' : ''}`} onClick={() => setMoreOpen(!moreOpen)} aria-expanded={moreOpen} aria-haspopup="true">Más <i>▾</i></button>
           {moreOpen && (
             <div className="moremenu" role="menu">
-              {SECTIONS.filter(([id]) => MORE_IDS.includes(id) && (id !== 'temporadas' || data.seasons?.length) && (id !== 'ranked5s' || r5List.length) && (id !== 'integrantes' || members.length) && (id !== 'retos' || comm.challenges?.ok) && (id !== 'objetivos' || data.goals?.items?.length)).map(([id, label]) => <a key={id} href={`#${id}`} role="menuitem" className={active === id ? 'cur' : ''} onClick={() => setMoreOpen(false)}>{label}</a>)}
+              {SECTIONS.filter(([id]) => MORE_IDS.includes(id) && (id !== 'temporadas' || data.seasons?.length) && (id !== 'ranked5s' || r5List.length) && (id !== 'integrantes' || members.length) && (id !== 'retos' || comm.challenges?.ok) && (id !== 'objetivos' || data.goals?.items?.length)).map(([id, label]) => <a key={id} href={`#${id}`} role="menuitem" className={`${active === id ? 'cur' : ''} ${WIDE_IDS.includes(id) ? 'wide' : ''}`} onClick={() => setMoreOpen(false)}>{label}</a>)}
               <button type="button" role="menuitem" className="instbtn admbtn" onClick={openAdmin}>{showAdmin ? '⚙ Cerrar gestión' : '⚙ Gestionar grupos'}</button>
               {!standalone && (
                 <>
@@ -905,53 +908,124 @@ function MemberCard({ p, src, onPlay, tag, prof, cur, ver }) {
     : <button type="button" className="mbr" onClick={() => onPlay(src)} aria-label={`Ver el vídeo de ${nick(p.name)}`}>{inner}</button>;
 }
 
+const ADM_TABS = [['estado', 'Estado'], ['jugadores', 'Jugadores'], ['grupos', 'Grupos y temporadas'], ['miembros', 'Miembros'], ['avisos', 'Discord y retos']];
+
 function AdminPanel({ data, gid, admin, pw, maint, membersOnly, challenges, reloadTags, reload, load }) {
+  const [tab, setTab] = useState('estado');
   const [rid, setRid] = useState('');
   const [gname, setGname] = useState('');
   const [altOf, setAltOf] = useState('');
   const [altRid, setAltRid] = useState('');
   const [slabel, setSlabel] = useState('');
+  const groupName = data.groups?.find((g) => g.id === (gid || data.group))?.name || '';
+  const alts = data.players.filter((p) => p.alt).length;
+  const when = data.lastRefresh ? new Date(data.lastRefresh).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : '–';
   return (
     <>
-      <MaintenanceSwitch pw={pw} on={maint} membersOnly={membersOnly} onChange={reloadTags} />
-      <div className="row">
-        <input placeholder="Nombre#TAG" value={rid} onChange={(e) => setRid(e.target.value)} />
-        <button onClick={async () => { if (await admin({ action: 'add_player', group_id: gid, riot_id: rid })) { setRid(''); reload(); } }}>Añadir jugador a este grupo</button>
+      <div className="adm-head">
+        <div><h3>Panel de administración</h3><p className="dim">{groupName ? `Grupo activo: ${groupName}` : 'Gestión del grupo'}</p></div>
+        <div className="adm-chips">
+          <span className={`adm-chip ${maint ? 'bad' : 'ok'}`}>{maint ? 'Web cerrada' : 'Web abierta'}</span>
+          <span className="adm-chip">{membersOnly ? 'Datos solo para miembros' : 'Datos públicos'}</span>
+        </div>
       </div>
-      <p className="dim" style={{ margin: 0 }}>Después pulsa «Actualizar datos» para vincular la cuenta y descargar sus partidas.</p>
-      <div className="row">
-        {data.players.map((p) => (
-          <button key={p.id} onClick={async () => { if (confirm(`¿Quitar a ${p.name} de este grupo?`) && await admin({ action: 'remove_player', group_id: gid, player_id: p.id })) reload(); }}>Quitar {nick(p.name)}</button>
-        ))}
+      <div className="adm-tabs" role="tablist" aria-label="Secciones de administración">
+        {ADM_TABS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
       </div>
-      <div className="row">
-        <select value={altOf} onChange={(e) => setAltOf(e.target.value)} aria-label="Cuenta principal">
-          <option value="">Secundaria de…</option>
-          {data.players.filter((p) => !p.alt).map((p) => <option key={p.id} value={p.id}>{nick(p.name)}</option>)}
-        </select>
-        <input placeholder="Nombre#TAG de la secundaria" value={altRid} onChange={(e) => setAltRid(e.target.value)} />
-        <button onClick={async () => { if (await admin({ action: 'add_alt', parent_id: Number(altOf), riot_id: altRid })) { setAltRid(''); setAltOf(''); reload(); } }}>Añadir cuenta secundaria</button>
-      </div>
-      <div className="row">
-        {data.players.filter((p) => p.alt).map((p) => (
-          <button key={p.alt.id} onClick={async () => { if (confirm(`¿Quitar la secundaria ${p.alt.name} de ${p.name}?`) && await admin({ action: 'remove_alt', id: p.alt.id })) reload(); }}>Quitar secundaria de {nick(p.name)}</button>
-        ))}
-      </div>
-      <div className="row">
-        <input placeholder="Nombre del nuevo grupo" value={gname} onChange={(e) => setGname(e.target.value)} />
-        <button onClick={async () => { const d = await admin({ action: 'add_group', name: gname }); if (d) { setGname(''); load(d.id); } }}>Crear grupo</button>
-        <button onClick={async () => { if (confirm('¿Borrar este grupo? Los jugadores y partidas guardadas no se pierden.') && await admin({ action: 'delete_group', id: gid })) load(null); }}>Borrar este grupo</button>
-      </div>
-      <div className="row">
-        <input placeholder="Nombre de la temporada (ej. Season 2026)" value={slabel} onChange={(e) => setSlabel(e.target.value)} />
-        <button onClick={async () => { const r = await admin({ action: 'save_season', label: slabel }); if (r) { setSlabel(''); reload(); } }}>Guardar elos actuales como temporada</button>
-      </div>
-      <div className="row">
-        {(data.seasons || []).map((t) => (
-          <button key={t.label} onClick={async () => { if (confirm(`¿Borrar la temporada guardada "${t.label}"?`) && await admin({ action: 'delete_season', label: t.label })) reload(); }}>Borrar «{t.label}»</button>
-        ))}
-      </div>
-      <MemberAdmin pw={pw} onTags={reloadTags} challenges={challenges} players={data.players} />
+
+      {tab === 'estado' && (
+        <>
+          <div className="adm-kpis">
+            <div><b>{data.players.length}</b><span>Jugadores en el grupo</span></div>
+            <div><b>{alts}</b><span>Cuentas secundarias</span></div>
+            <div><b>{data.groups?.length || 0}</b><span>Grupos</span></div>
+            <div><b>{data.seasons?.length || 0}</b><span>Temporadas guardadas</span></div>
+            <div><b>{challenges?.open?.length || 0}</b><span>Retos abiertos</span></div>
+            <div><b>{data.pending || 0}</b><span>Partidas en cola</span></div>
+            <div><b>{data.unresolved?.length || 0}</b><span>Cuentas sin vincular</span></div>
+            <div><b style={{ fontSize: '1.15rem' }}>{when}</b><span>Última actualización</span></div>
+          </div>
+          <section className="adm-card">
+            <MaintenanceSwitch pw={pw} on={maint} membersOnly={membersOnly} onChange={reloadTags} />
+          </section>
+        </>
+      )}
+
+      {tab === 'jugadores' && (
+        <div className="adm-grid">
+          <section className="adm-card">
+            <h4>Añadir jugador</h4>
+            <p className="dim adm-help">Después pulsa «Actualizar» en la barra superior para vincular la cuenta y descargar sus partidas.</p>
+            <div className="row">
+              <input placeholder="Nombre#TAG" value={rid} onChange={(e) => setRid(e.target.value)} />
+              <button type="button" onClick={async () => { if (await admin({ action: 'add_player', group_id: gid, riot_id: rid })) { setRid(''); reload(); } }}>Añadir al grupo</button>
+            </div>
+          </section>
+          <section className="adm-card">
+            <h4>Añadir cuenta secundaria</h4>
+            <p className="dim adm-help">Elige al jugador y escribe la cuenta. Cuenta para sus premios, récords y objetivos.</p>
+            <div className="row">
+              <select value={altOf} onChange={(e) => setAltOf(e.target.value)} aria-label="Cuenta principal">
+                <option value="">Secundaria de…</option>
+                {data.players.filter((p) => !p.alt).map((p) => <option key={p.id} value={p.id}>{nick(p.name)}</option>)}
+              </select>
+              <input placeholder="Nombre#TAG" value={altRid} onChange={(e) => setAltRid(e.target.value)} />
+              <button type="button" onClick={async () => { if (await admin({ action: 'add_alt', parent_id: Number(altOf), riot_id: altRid })) { setAltRid(''); setAltOf(''); reload(); } }}>Añadir</button>
+            </div>
+          </section>
+          <section className="adm-card wide">
+            <h4>Jugadores de este grupo</h4>
+            <div className="adm-list">
+              {data.players.map((p) => (
+                <div className="adm-row" key={p.id}>
+                  <span><b>{nick(p.name)}</b>{p.alt && <small className="dim">Secundaria: {p.alt.name}</small>}</span>
+                  <span className="row">
+                    {p.alt && <button type="button" onClick={async () => { if (confirm(`¿Quitar la secundaria ${p.alt.name} de ${p.name}?`) && await admin({ action: 'remove_alt', id: p.alt.id })) reload(); }}>Quitar secundaria</button>}
+                    <button type="button" className="adm-danger" onClick={async () => { if (confirm(`¿Quitar a ${p.name} de este grupo?`) && await admin({ action: 'remove_player', group_id: gid, player_id: p.id })) reload(); }}>Quitar del grupo</button>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {tab === 'grupos' && (
+        <div className="adm-grid">
+          <section className="adm-card">
+            <h4>Grupos</h4>
+            <p className="dim adm-help">Crea un grupo nuevo o borra el actual. Los jugadores y las partidas guardadas no se pierden.</p>
+            <div className="row">
+              <input placeholder="Nombre del nuevo grupo" value={gname} onChange={(e) => setGname(e.target.value)} />
+              <button type="button" onClick={async () => { const d = await admin({ action: 'add_group', name: gname }); if (d) { setGname(''); load(d.id); } }}>Crear grupo</button>
+            </div>
+            <div className="row">
+              <button type="button" className="adm-danger" onClick={async () => { if (confirm('¿Borrar este grupo? Los jugadores y partidas guardadas no se pierden.') && await admin({ action: 'delete_group', id: gid })) load(null); }}>Borrar este grupo</button>
+            </div>
+          </section>
+          <section className="adm-card">
+            <h4>Temporadas</h4>
+            <p className="dim adm-help">Guarda una foto de los elos actuales para compararla más adelante.</p>
+            <div className="row">
+              <input placeholder="Ej. Season 2026" value={slabel} onChange={(e) => setSlabel(e.target.value)} />
+              <button type="button" onClick={async () => { const r = await admin({ action: 'save_season', label: slabel }); if (r) { setSlabel(''); reload(); } }}>Guardar temporada</button>
+            </div>
+            {(data.seasons || []).length > 0 && (
+              <div className="adm-list">
+                {data.seasons.map((t) => (
+                  <div className="adm-row" key={t.label}>
+                    <span>{t.label}</span>
+                    <button type="button" className="adm-danger" onClick={async () => { if (confirm(`¿Borrar la temporada guardada "${t.label}"?`) && await admin({ action: 'delete_season', label: t.label })) reload(); }}>Borrar</button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {tab === 'miembros' && <MemberAdmin part="access" pw={pw} onTags={reloadTags} challenges={challenges} players={data.players} />}
+      {tab === 'avisos' && <MemberAdmin part="tools" pw={pw} onTags={reloadTags} challenges={challenges} players={data.players} />}
     </>
   );
 }
