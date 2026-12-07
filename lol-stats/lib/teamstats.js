@@ -85,8 +85,12 @@ export function monthlyLp(S, mids, valueAt, now = Date.now()) {
     const a = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1), b = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) - 1;
     let sum = 0;
     for (const mid of mids) {
-      const e = valueAt(S, mid, Math.min(b, now)), s = valueAt(S, mid, a - 1);
-      if (e && s) sum += e.v - s.v;
+      // suma de lo ganado en cada cuenta del jugador
+      for (const [pid, arr] of Object.entries(S[mid] || {})) {
+        const one = { x: { [pid]: arr } };
+        const e = valueAt(one, 'x', Math.min(b, now)), s = valueAt(one, 'x', a - 1);
+        if (e && s) sum += e.v - s.v;
+      }
     }
     out[monthKey(a)] = sum;
     t = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
