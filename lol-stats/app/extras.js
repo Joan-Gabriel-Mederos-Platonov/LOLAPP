@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { eloValue, TIERS, TIER_ES } from '@/lib/queues';
 import { TIER_COLOR, APEX, nick, pct, entry, tierName, Emblem, Avatar, Wr, kdaOf, short, iconUrl, hide } from './ui';
 
@@ -67,24 +67,37 @@ export function Awards({ players: mains, totalOf, champById, ver }) {
     return { d, ranked };
   }).filter((c) => c.ranked.length);
   if (!cards.length) return <div className="wrap"><div className="empty">Los premios aparecerán cuando haya partidas descargadas.</div></div>;
+  const groups = [
+    ['Constancia y resultados', ['El adicto', 'Rey del winrate', 'Racha histórica', 'En llamas ahora']],
+    ['Estilo de juego', ['Mejor KDA', 'El que más muere', 'El generoso', 'Maestro de uno solo']],
+  ];
+  const card = ({ d, ranked }) => {
+    const w = ranked[0], s = ranked[1];
+    return (
+      <article className="aw" key={d.title}>
+        <span className="ico" aria-hidden="true">{d.icon}</span>
+        <h3>{d.title}</h3>
+        <p className="dim sub">{d.sub}</p>
+        <div className="win">
+          <Avatar champ={topChamp(w.p)?.name} ver={ver} size={44} color="var(--gold)" />
+          <div><b>{nick(w.p.name)}</b><span>{d.show(w.p, w.v)}</span></div>
+        </div>
+        {s && <p className="dim run">2º {nick(s.p.name)} · {d.show(s.p, s.v)}</p>}
+      </article>
+    );
+  };
   return (
-    <div className="awards">
-      {cards.map(({ d, ranked }) => {
-        const w = ranked[0], s = ranked[1];
-        return (
-          <article className="aw" key={d.title}>
-            <span className="ico" aria-hidden="true">{d.icon}</span>
-            <h3>{d.title}</h3>
-            <p className="dim sub">{d.sub}</p>
-            <div className="win">
-              <Avatar champ={topChamp(w.p)?.name} ver={ver} size={44} color="var(--gold)" />
-              <div><b>{nick(w.p.name)}</b><span>{d.show(w.p, w.v)}</span></div>
-            </div>
-            {s && <p className="dim run">2º {nick(s.p.name)} · {d.show(s.p, s.v)}</p>}
-          </article>
-        );
+    <>
+      {groups.map(([title, names]) => {
+        const list = cards.filter((c) => names.includes(c.d.title));
+        return list.length ? (
+          <div key={title}>
+            <h3 className="subsec">{title}</h3>
+            <div className="awards aw4">{list.map(card)}</div>
+          </div>
+        ) : null;
       })}
-    </div>
+    </>
   );
 }
 
@@ -181,26 +194,34 @@ export function Hours({ players }) {
   g.forEach((n, i) => { if (n >= 8 && w[i] / n > bestV) { bestV = w[i] / n; bestI = i; } });
   const dayT = DAYS.map((_, d) => g.slice(d * 24, d * 24 + 24).reduce((a, b) => a + b, 0));
   const hourT = Array.from({ length: 24 }, (_, h) => DAYS.reduce((a, _, d) => a + g[d * 24 + h], 0));
+  const dayMax = Math.max(...dayT), hourMax = Math.max(...hourT);
   return (
     <div className="hours">
-      <div className="hgrid" role="img" aria-label="Mapa de calor de partidas por día y hora">
-        <span />
-        {Array.from({ length: 24 }, (_, h) => <small key={h} className="hh">{h % 3 === 0 ? h : ''}</small>)}
-        {DAYS.map((d, di) => (
-          <div key={d} className="hrow">
-            <small className="hd">{d.slice(0, 3)}</small>
-            {Array.from({ length: 24 }, (_, h) => {
-              const i = di * 24 + h, n = g[i];
-              return <i key={h} style={{ opacity: n ? 0.18 + (0.82 * n) / max : 0.05 }} title={`${slot(i)} · ${n} partidas${n ? ` · ${pct(w[i], n)}% victorias` : ''}`} />;
-            })}
-          </div>
-        ))}
-      </div>
-      <div className="hsum">
-        <div><b>{slot(busiest)}</b><span>Franja más activa · {max} partidas</span></div>
-        <div><b>{DAYS[dayT.indexOf(Math.max(...dayT))]}</b><span>Día en que más se juega</span></div>
-        <div><b>{hourT.indexOf(Math.max(...hourT))}:00</b><span>Hora favorita del equipo</span></div>
-        <div><b>{bestI >= 0 ? slot(bestI) : '—'}</b><span>{bestI >= 0 ? `Mejor franja · ${Math.round(bestV * 100)}% de victorias` : 'Mejor franja (mín. 8 partidas)'}</span></div>
+      <div className="hm">
+        <div className="hm-grid" role="img" aria-label="Mapa de calor de partidas por día y hora">
+          <span />
+          {Array.from({ length: 24 }, (_, h) => <small key={h} className={`hm-h ${h % 6 === 0 ? 'm' : ''}`}>{h % 3 === 0 ? h : ''}</small>)}
+          <small className="hm-th">Total</small>
+          {DAYS.map((d, di) => (
+            <Fragment key={d}>
+              <small className="hm-d">{d.slice(0, 3)}</small>
+              {Array.from({ length: 24 }, (_, h) => {
+                const i = di * 24 + h, n = g[i];
+                return <i key={h} className={i === busiest ? 'top' : ''} style={{ opacity: n ? 0.2 + (0.8 * n) / max : 0.06 }} title={`${slot(i)} · ${n} partidas${n ? ` · ${pct(w[i], n)}% victorias` : ''}`} />;
+              })}
+              <span className="hm-tot"><b>{dayT[di]}</b><u style={{ width: `${(dayT[di] / dayMax) * 100}%` }} /></span>
+            </Fragment>
+          ))}
+          <small className="hm-d">Hora</small>
+          {hourT.map((n, h) => <span key={h} className="hm-hb" title={`${String(h).padStart(2, '0')}:00 · ${n} partidas`}><u style={{ height: `${Math.max(4, (n / hourMax) * 100)}%` }} /></span>)}
+          <span />
+        </div>
+        <div className="hsum">
+          <div><b>{slot(busiest)}</b><span>Franja más activa · {max} partidas</span></div>
+          <div><b>{DAYS[dayT.indexOf(dayMax)]}</b><span>Día en que más se juega</span></div>
+          <div><b>{hourT.indexOf(hourMax)}:00</b><span>Hora favorita del equipo</span></div>
+          <div><b>{bestI >= 0 ? slot(bestI) : '—'}</b><span>{bestI >= 0 ? `Mejor franja · ${Math.round(bestV * 100)}% de victorias` : 'Mejor franja (mín. 8 partidas)'}</span></div>
+        </div>
       </div>
     </div>
   );
@@ -587,6 +608,7 @@ export function TeamChamps({ list, ver, modeName }) {
     ['Los más jugados', [...all].sort((a, b) => b.games - a.games).slice(0, 6)],
     [`Mejor winrate (mín. ${min})`, [...eligible].sort((a, b) => wr(b) - wr(a) || b.games - a.games).slice(0, 6)],
     [`Peor winrate (mín. ${min})`, [...eligible].sort((a, b) => wr(a) - wr(b) || b.games - a.games).slice(0, 6)],
+    [`Mejor KDA (mín. ${min})`, [...eligible].sort((a, b) => (b.k + b.a) / Math.max(b.d, 1) - (a.k + a.a) / Math.max(a.d, 1) || b.games - a.games).slice(0, 6)],
   ];
   return (
     <div className="cards teamc">
