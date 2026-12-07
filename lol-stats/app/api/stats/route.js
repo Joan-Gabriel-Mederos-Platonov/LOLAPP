@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
 import { db, fetchAll } from '@/lib/supabase';
 import { ALLOWED_QUEUES, eloValue } from '@/lib/queues';
+import { canSeeData } from '@/lib/session';
+import { buildSeries, valueAt, lpTotal, toMs } from '@/lib/social';
+import { buildRecords, buildGoals, monthlyLp } from '@/lib/teamstats';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -28,6 +31,9 @@ const top5 = (m) => Object.entries(m).map(([name, v]) => ({ name, ...v })).sort(
 
 async function compute(req) {
   const sb = db();
+  // Solo miembros con sesión (o el administrador) pueden ver los datos
+  const gate = await canSeeData(req, sb);
+  if (!gate.ok) return NextResponse.json({ error: gate.reason === 'maintenance' ? 'La web está en mantenimiento.' : 'Web privada: inicia sesión como miembro.', locked: true, reason: gate.reason }, { status: 401 });
   const gid = Number(new URL(req.url).searchParams.get('group')) || null;
 
   const { data: groups } = await sb.from('groups').select('id,name').order('id');
@@ -110,6 +116,8 @@ async function compute(req) {
     const wk = g.filter((x) => x.t >= Date.now() - 7 * 86400000);
     return { recent, streak: g.length ? { win: curType, n: cur } : null, bestStreak: best, week: { games: wk.length, wins: wk.filter((x) => x.w).length } };
   };
+  const gamesById = {}; // partidas de cada cuenta, para récords y objetivos
+  for (const p of Object.values(byPuuid)) gamesById[p.id] = p._g;
   const built = Object.values(byPuuid).map((p) => {
     const { _g, ...rest } = p;
     return {
@@ -147,10 +155,21 @@ async function compute(req) {
   const teamChamps = Object.fromEntries(Object.entries(teamC).map(([q, m]) => [q, Object.entries(m).map(([name, v]) => ({ name, ...v })).filter((c) => c.games >= 3).sort((a, b) => b.games - a.games).slice(0, 80)]));
   const withLp = (p) => ({ ...p, lp: lp[p.id] || { 420: [], 440: [] } });
   const out2 = out.map((p) => ({ ...withLp(p), alt: p.alt ? withLp(p.alt) : null }));
+
+  // Récords con fecha y objetivos del mes (se calculan con las partidas de todas las cuentas del grupo)
+  let records = [], goals = null;
+  try {
+    const members = out.map((p) => ({ id: p.id, games: [...(gamesById[p.id] || []), ...(p.alt ? gamesById[p.alt.id] || [] : [])] }));
+    records = buildRecords(members);
+    const acc = Object.fromEntries(out.map((p) => [p.id, [p.id, ...(p.alt ? [p.alt.id] : [])]]));
+    const hrows = Object.values(lp).length ? Object.entries(lp).flatMap(([pid, q]) => (q[420] || []).map((h) => ({ pid: Number(pid), ms: toMs(h[0]), v: lpTotal(h[2], h[3], h[4]), w: 0 }))).filter((r) => r.v != null && Number.isFinite(r.ms)).sort((a, b) => a.ms - b.ms) : [];
+    const lpNet = monthlyLp(buildSeries(hrows, acc), out.map((p) => p.id), valueAt);
+    goals = buildGoals(Object.values(gamesById).flat().map((x) => ({ t: x.t, w: x.w, k: x.k, d: x.d, a: x.a })), lpNet);
+  } catch (e) { console.error('records/goals', e); }
   const { count: pending } = await sb.from('match_queue').select('*', { count: 'exact', head: true });
   const unresolved = players.filter((p) => !p.puuid).map((p) => `${p.game_name}#${p.tag_line}`);
 
   const { data: lr } = await sb.from('meta').select('value').eq('key', 'last_refresh').maybeSingle();
   const lastRefresh = lr ? Number(lr.value) : null;
-  return NextResponse.json({ groups, group, players: out2, duos, seasons, teamChamps, pending: pending || 0, unresolved, seasonStart: seasonStartMs, lastRefresh });
+  return NextResponse.json({ groups, group, records, goals, players: out2, duos, seasons, teamChamps, pending: pending || 0, unresolved, seasonStart: seasonStartMs, lastRefresh });
 }
