@@ -2,41 +2,17 @@ import { NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 import { db } from '@/lib/supabase';
 import { isAdmin } from '@/lib/auth';
+import { COOKIE, SESSION_DAYS, mac, same, makeToken, cookieOpts, getSession, getFlags } from '@/lib/session';
 import { MEMBERS, asMember, pickMains, parentOf, soloLp, weekKey, weekStart, predClose, oneLine, communityData, sendSummary, resetHistoryCache, VOTE_CATS, PRED_CATS, STAKES } from '@/lib/social';
 
 export const dynamic = 'force-dynamic';
 
-const COOKIE = 'kbt_member';
-const SESSION_DAYS = 30;
 const CODE_DAYS = 7;
 const MAX_FAILS = 5;
 const LOCK_MIN = 10;
 
 class Fail extends Error { constructor(message, status = 400) { super(message); this.status = status; } }
 const json = (data, status = 200) => NextResponse.json(data, { status });
-
-const secret = () => {
-  const s = process.env.MEMBER_SECRET;
-  if (!s || s.length < 16) throw new Fail('Falta la variable MEMBER_SECRET en Vercel (mínimo 16 caracteres).', 500);
-  return s;
-};
-const mac = (s) => crypto.createHmac('sha256', secret()).update(s).digest('base64url');
-const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
-
-// Sesión: cookie firmada {pid, h (huella de la contraseña), exp}. Al cambiar la contraseña, las sesiones antiguas dejan de valer.
-const makeToken = (pid, pwHash) => {
-  const b = Buffer.from(JSON.stringify({ pid, h: String(pwHash).slice(0, 12), exp: Math.floor(Date.now() / 1000) + SESSION_DAYS * 86400 })).toString('base64url');
-  return `${b}.${mac(b)}`;
-};
-const readToken = (tok) => {
-  try {
-    const [b, m] = String(tok || '').split('.');
-    if (!b || !m || !same(m, mac(b))) return null;
-    const p = JSON.parse(Buffer.from(b, 'base64url').toString());
-    return p.exp > Date.now() / 1000 ? p : null;
-  } catch { return null; }
-};
-const cookieOpts = (maxAge) => ({ httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge });
 
 const hashPw = (pw, salt) => crypto.scryptSync(pw, salt, 64).toString('hex');
 const normCode = (c) => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -73,13 +49,7 @@ const save = async (sb, pid, fields) => {
   const { error } = await sb.from('member_auth').upsert({ player_id: pid, ...fields, updated_at: new Date().toISOString() }, { onConflict: 'player_id' });
   if (error) throw new Fail(error.message, 500);
 };
-async function session(req, sb) {
-  const p = readToken(req.cookies.get(COOKIE)?.value);
-  if (!p) return null;
-  const row = await getRow(sb, p.pid);
-  if (!row?.pw_hash || String(row.pw_hash).slice(0, 12) !== p.h) return null;
-  return p;
-}
+const session = (req, sb) => getSession(req, sb);
 const withCookie = (res, pid, pwHash) => { res.cookies.set(COOKIE, makeToken(pid, pwHash), cookieOpts(SESSION_DAYS * 86400)); return res; };
 
 // Cuenta un fallo y bloquea 10 min tras 5 seguidos
@@ -96,10 +66,10 @@ const ROLES = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
 export async function GET(req) {
   try {
     const sb = db();
-    // Modo mantenimiento: si está activo, solo el administrador recibe datos
-    const fl = await sb.from('site_flags').select('value').eq('key', 'maintenance').maybeSingle();
-    const maintenance = fl.data?.value === '1';
-    if (maintenance && !isAdmin(req)) return json({ maintenance: true });
+    // Modo mantenimiento y «solo miembros»: sin sesión (ni administrador) no se entrega ningún dato
+    const { maintenance, membersOnly } = await getFlags(sb);
+    const adm = isAdmin(req);
+    if (maintenance && !adm) return json({ maintenance: true });
     const { data, error } = await sb.from('member_auth').select('*');
     if (error) {
       // Sin la tabla creada, la web sigue funcionando sin etiquetas
@@ -110,12 +80,13 @@ export async function GET(req) {
     const tags = {};
     for (const r of rows) if (r.tag_text && r.tag_color) tags[r.player_id] = { t: r.tag_text, c: r.tag_color };
     const s = await session(req, sb).catch(() => null);
+    if (membersOnly && !s && !adm) return json({ locked: true, setup: true, maintenance: false });
     const { data: players } = await sb.from('players').select('*');
     const mains = pickMains(players);
     let me = null;
     if (s) { const pl = (players || []).find((p) => p.id === s.pid); if (pl) me = { id: pl.id, name: pl.game_name }; }
     const extra = await communityData(sb, s, rows, players, mains).catch((e) => { console.error('member GET', e); return { profiles: {}, lfg: [], votes: null, challenges: null, preds: null, stats: null, hof: [], myFavs: [] }; });
-    return json({ tags, me, setup: true, maintenance, members: Object.values(mains).map((m) => m.id), ...extra });
+    return json({ tags, me, setup: true, maintenance, membersOnly, members: Object.values(mains).map((m) => m.id), ...extra });
   } catch (e) { return json({ error: e.message }, e.status || 500); }
 }
 
@@ -297,11 +268,12 @@ export async function POST(req) {
       }
     }
 
-    if (act === 'set_maintenance') {
+    if (act === 'set_flag') {
       if (!admin) throw new Fail('Solo el administrador.', 403);
-      const { error } = await sb.from('site_flags').upsert({ key: 'maintenance', value: body.on ? '1' : '0' }, { onConflict: 'key' });
+      if (!['maintenance', 'members_only'].includes(body.key)) throw new Fail('Ajuste no válido.');
+      const { error } = await sb.from('site_flags').upsert({ key: body.key, value: body.on ? '1' : '0' }, { onConflict: 'key' });
       if (error) throw new Fail(/site_flags/i.test(error.message) ? 'Falta ejecutar member-extras.sql en Supabase.' : error.message, 500);
-      return json({ ok: true, maintenance: !!body.on });
+      return json({ ok: true });
     }
 
     if (act === 'send_summary') {
