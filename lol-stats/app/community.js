@@ -111,7 +111,7 @@ export function MemberModal({ me, tags, prof, champs, players, myFavs, startTab,
   const enter = async (e) => {
     e.preventDefault();
     const d = view === 'login' ? await call({ action: 'login', username: user, password: pass }) : await call({ action: 'claim', username: user, code, password: pass });
-    if (d) { setPass(''); setCode(''); await onChange(); }
+    if (d) { setPass(''); setCode(''); await onChange(true); }
   };
   const saveProfile = async () => { if (await call({ action: 'set_profile', bio, champ, role, goal_lp: goal ? Number(goal) : null, default_acc: acc }, 'Perfil guardado.')) await onChange(); };
   const saveTag = async () => { if (await call({ action: 'set_tag', text, color }, 'Etiqueta guardada.')) await onChange(); };
@@ -123,7 +123,7 @@ export function MemberModal({ me, tags, prof, champs, players, myFavs, startTab,
   };
   const toggleFav = (id) => { setDone(''); setErr(''); setFavSel((f) => (f.includes(id) ? f.filter((x) => x !== id) : f.length >= 3 ? f : [...f, id])); };
   const saveFavs = async () => { if (await call({ action: 'set_favs', ids: favSel }, 'Favoritos guardados.')) await onChange(); };
-  const logout = async () => { await call({ action: 'logout' }); await onChange(); };
+  const logout = async () => { await call({ action: 'logout' }); await onChange(true); };
   const go = (t) => { setTab(t); setErr(''); setDone(''); };
   const msgs = <>{err && <div className="merr" role="alert">{err}</div>}{done && <div className="mok" role="status">{done}</div>}</>;
 
@@ -277,37 +277,40 @@ export function MemberAdmin({ pw, onTags, challenges, players }) {
   );
 }
 
-/* ---------- Modo mantenimiento ---------- */
-export function MaintenanceSwitch({ pw, on, onChange }) {
+/* ---------- Interruptores del administrador (mantenimiento y acceso a los datos) ---------- */
+export function MaintenanceSwitch({ pw, on, membersOnly, onChange }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const flip = async () => {
-    if (!on && !confirm('¿Cerrar la web? Nadie podrá verla hasta que la abras de nuevo (tú sí, con tu contraseña de administrador).')) return;
+  const flip = async (key, value, ask) => {
+    if (ask && !confirm(ask)) return;
     setBusy(true); setErr('');
-    const r = await memberApi({ action: 'set_maintenance', on: !on }, pw);
+    const r = await memberApi({ action: 'set_flag', key, on: value }, pw);
     setBusy(false);
     if (!r.ok) { setErr(r.error); return; }
     await onChange();
   };
   return (
     <>
-      <h4 className="subsec" style={{ margin: '0 0 8px' }}>Modo mantenimiento</h4>
+      <h4 className="subsec" style={{ margin: '0 0 8px' }}>Acceso a la web</h4>
       <div className="row">
-        <button type="button" className={on ? 'on' : ''} onClick={flip} disabled={busy}>{busy ? 'Un momento…' : on ? 'Abrir la web al público' : 'Cerrar la web (mantenimiento)'}</button>
+        <button type="button" className={on ? 'on' : ''} onClick={() => flip('maintenance', !on, !on ? '¿Cerrar la web? Nadie podrá verla hasta que la abras de nuevo (tú sí, con tu contraseña de administrador).' : '')} disabled={busy}>{on ? 'Abrir la web al público' : 'Cerrar la web (mantenimiento)'}</button>
+        <button type="button" className={membersOnly ? 'on' : ''} onClick={() => flip('members_only', !membersOnly, membersOnly ? '¿Abrir los datos a cualquier visitante? Se verán rankings, fichas y partidas sin iniciar sesión.' : '')} disabled={busy}>{membersOnly ? 'Datos solo para miembros: activado' : 'Datos solo para miembros: desactivado'}</button>
       </div>
-      <p className="dim" style={{ margin: 0 }}>{on ? 'La web está cerrada: los visitantes ven un aviso de mantenimiento.' : 'La web está abierta.'}</p>
+      <p className="dim" style={{ margin: 0 }}>{on ? 'La web está cerrada: los visitantes ven un aviso de mantenimiento. ' : 'La web está abierta. '}{membersOnly ? 'Sin iniciar sesión como miembro no se ve ningún dato.' : 'Cualquiera puede ver los datos sin iniciar sesión.'}</p>
       {err && <div className="merr" role="alert">{err}</div>}
     </>
   );
 }
 
-export function MaintenanceScreen({ pw, setPw, onLogin, msg }) {
+export function MaintenanceScreen({ kind = 'maintenance', pw, setPw, onLogin, onMember, msg }) {
+  const priv = kind === 'members';
   return (
     <main className="mnt">
       <div className="mnt-box">
         <span className="kicker">KBT Stats</span>
-        <h1>Volvemos pronto</h1>
-        <p>La web está en mantenimiento. Estamos preparando algo nuevo.</p>
+        <h1>{priv ? 'Web privada' : 'Volvemos pronto'}</h1>
+        <p>{priv ? 'Esta web es solo para miembros de KBT. Inicia sesión para ver los datos.' : 'La web está en mantenimiento. Estamos preparando algo nuevo.'}</p>
+        {priv && <button type="button" className="on mnt-main" onClick={onMember}>Acceso de miembros</button>}
         <details>
           <summary>Acceso del administrador</summary>
           <form className="mnt-f" onSubmit={(e) => { e.preventDefault(); onLogin(); }}>
@@ -658,6 +661,31 @@ export function FavStrip({ favs, players, stats, curOf, ver, tagOf, onEdit }) {
   );
 }
 
+/* ---------- Objetivos del equipo ---------- */
+const STATUS = { done: 'Conseguido', ahead: 'Vais bien', behind: 'Por detrás' };
+const fmt = (n, dec = 0) => (n == null ? '–' : Number(n).toLocaleString('es-ES', { minimumFractionDigits: dec, maximumFractionDigits: dec }));
+export function TeamGoals({ goals }) {
+  if (!goals || !goals.items) return null;
+  return (
+    <>
+      <p className="cm-note">Objetivos de {goals.label}. {goals.basis ? `Las metas se calculan con la media de los últimos ${goals.basis} mes${goals.basis > 1 ? 'es' : ''} del grupo, un poco por encima para que cuesten.` : 'Todavía no hay meses anteriores para calcular las metas.'} Quedan {goals.daysLeft} día{goals.daysLeft === 1 ? '' : 's'}.</p>
+      <div className="cm-goals">
+        {goals.items.map((g) => {
+          const pct = g.target ? Math.max(0, Math.min(100, (g.cur / g.target) * 100)) : 0;
+          return (
+            <article key={g.key} className={`cm-card cm-goal2 ${g.status || ''}`}>
+              <header><div><h4>{g.label}</h4>{g.status && <small className="cm-st">{STATUS[g.status]}</small>}</div></header>
+              <div className="cm-gv"><strong>{fmt(g.cur, g.dec || 0)}{g.unit}</strong>{g.target != null && <span>de {fmt(g.target, g.dec || 0)}{g.unit}</span>}</div>
+              {g.target != null && <span className="cm-bar cm-bar2" aria-hidden="true"><b style={{ width: `${pct}%` }} /></span>}
+              <small className="dim">{g.target == null ? 'Sin meta todavía' : g.kind === 'count' ? (g.cur >= g.target ? 'Meta alcanzada' : `Faltan ${fmt(g.target - g.cur)}${g.unit}${g.proj != null ? ` · a este ritmo: ${fmt(g.proj)}${g.unit}` : ''}`) : (g.cur >= g.target ? 'Media por encima de la meta' : `Media actual por debajo de la meta (${fmt(g.target, g.dec || 0)}${g.unit})`)}</small>
+            </article>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
 /* ---------- Salón de la fama ---------- */
 const fmtDate = (ms) => new Date(ms).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
 export function HallOfFame({ hof, extra, players, ver }) {
@@ -677,6 +705,7 @@ export function HallOfFame({ hof, extra, players, ver }) {
               <div className="cm-rb">
                 <small>{r.title}</small>
                 <strong>{r.value}</strong>
+                {r.detail && <small>{r.detail}</small>}
                 <span className="cm-rw"><Avatar champ={p.champs?.[0]?.name} ver={ver} size={22} />{nick(p.name)}</span>
                 <small className="dim">{r.at ? fmtDate(r.at) : r.note}</small>
               </div>
@@ -791,13 +820,24 @@ button.can:hover{border-color:var(--gold,#c8aa6e);background:rgba(200,170,110,.0
 .cm-rb small{font-size:12px;opacity:.7}
 .cm-rb strong{font-size:20px;line-height:1.15;color:var(--gold,#c8aa6e)}
 .cm-rw{display:flex;align-items:center;gap:7px;font-size:14px}
-@media (max-width:1000px){.cm-hof{grid-template-columns:repeat(2,minmax(0,1fr))}.cm-fg{grid-template-columns:minmax(0,1fr)}.cm-bank{margin-left:0}}
-@media (max-width:520px){.cm-tabs button{flex:1}.cm-hof{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:1000px){.cm-goals{grid-template-columns:repeat(2,minmax(0,1fr))}.cm-hof{grid-template-columns:repeat(2,minmax(0,1fr))}.cm-fg{grid-template-columns:minmax(0,1fr)}.cm-bank{margin-left:0}}
+@media (max-width:520px){.cm-goals{grid-template-columns:minmax(0,1fr)}.cm-tabs button{flex:1}.cm-hof{grid-template-columns:minmax(0,1fr)}}
 
 .wrap .wk-row .promo{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:152px;min-width:152px;white-space:nowrap;text-align:center}
 .wrap .wk-row .promo.none{visibility:hidden}
 .wrap .wk-row .wk-elo{display:inline-block;min-width:104px}
 @media (max-width:720px){.wrap .wk-row .promo{width:auto;min-width:0}.wrap .wk-row .promo.none{display:none}}
+.cm-goals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:6px}
+.cm-goal2 .cm-gv{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.cm-goal2 .cm-gv strong{font-size:26px;line-height:1;color:var(--gold,#c8aa6e)}
+.cm-goal2 .cm-gv span{font-size:13px;opacity:.7}
+.cm-bar2{height:8px}
+.cm-st{font-size:12px;letter-spacing:.04em;text-transform:uppercase}
+.cm-goal2.done .cm-bar b{background:#19f0e0}.cm-goal2.done .cm-st{color:#19f0e0}
+.cm-goal2.ahead .cm-st{color:var(--gold,#c8aa6e)}
+.cm-goal2.behind .cm-st{color:#ff4655}.cm-goal2.behind .cm-bar b{background:#ff4655}
+.mnt-main{display:block;width:100%;margin:0 0 16px;padding:10px 12px}
+
 @media (max-width:1000px){.cm-votes{grid-template-columns:minmax(0,1fr)}.cm-chs,.cm-chs.two{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:520px){.cm-two{grid-template-columns:minmax(0,1fr)}.cm-card{padding:12px}.cm-lfg{padding:8px 10px}.cm-row{grid-template-columns:minmax(0,84px) minmax(0,1fr) auto}}
 `;
