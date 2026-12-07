@@ -150,7 +150,8 @@ async function runInner(req, ctx) {
     const ids = [];
     let complete = true;
     // Primera vez (o resincronización): se piden solo los modos permitidos, para no descargar partidas que luego se descartan
-    const modes = backfill ? [...ALLOWED_QUEUES, ...r5ids, ...(r5ids.length ? [] : [null])] : [null];
+    // Siempre la lista sin filtrar: el filtro por modo de Riot devuelve listas incompletas. Las partidas ya vistas (guardadas o apuntadas en "matches") se saltan.
+    const modes = [null];
     outer: for (const q of modes) {
       for (let start = 0; ; start += 100) {
         if (timeLeft() < 6000) { complete = false; break outer; }
