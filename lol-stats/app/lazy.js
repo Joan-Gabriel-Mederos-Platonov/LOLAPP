@@ -9,8 +9,8 @@ export const part = (loader, name) => lazy(() => loader().then((m) => ({ default
 const CHUNK_ERR = /ChunkLoadError|Loading chunk|Loading CSS chunk|dynamically imported module|Importing a module script failed/i;
 if (typeof window !== 'undefined') setTimeout(() => { try { sessionStorage.removeItem('kbt-reload'); } catch {} }, 20000);
 class Boundary extends Component {
-  state = { err: false };
-  static getDerivedStateFromError() { return { err: true }; }
+  state = { err: false, msg: '' };
+  static getDerivedStateFromError(e) { return { err: true, msg: String(e?.message || e || '').slice(0, 200) }; }
   componentDidCatch(error) {
     console.error('KBT: no se pudo cargar una sección', error);
     // Web actualizada con la pestaña abierta (o caché antigua): se recarga sola una vez para coger la versión nueva
@@ -26,6 +26,7 @@ class Boundary extends Component {
           <i aria-hidden="true" />
           <b>No se pudo cargar esta sección</b>
           <p>Puede que la web se haya actualizado o que no haya conexión.</p>
+          {this.state.msg && <p className="dim" style={{ fontSize: '.72rem', wordBreak: 'break-word' }}>Detalle: {this.state.msg}</p>}
           <button type="button" className="mini" onClick={() => location.reload()}>Recargar la página</button>
         </div>
       </div>
