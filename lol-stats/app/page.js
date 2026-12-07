@@ -6,6 +6,15 @@ import { MemberModal, MemberAdmin, LfgBar, VotesPanel, ChallengesPanel, ProfileL
 import { Distance, lpTotal, WeekRecap, TeamChamps, FormDots, LiveBadge, LiveBanner, Awards, LpChart, Hours, RolesGrid, Partners, Compare, Seasons, Profile, shareImage } from './extras';
 
 const PAGE_CSS = `
+/* Celda de jugador: nombre y etiqueta arriba, botón de cuenta debajo (así la fila no se alarga al ver la secundaria) */
+.c-who .wbox{display:flex;flex-direction:column;align-items:flex-start;gap:5px;min-width:0}
+.c-who .wline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.c-who .wsub{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.who .wsub .altsw{margin-left:0}
+/* En pantallas anchas la página se extiende por los dos lados a la vez */
+@media (min-width:1400px){main#top{max-width:1480px}}
+@media (min-width:1700px){main#top{max-width:1600px}}
+
 .rails{position:fixed;inset:0;pointer-events:none;z-index:0}
 .rail{position:absolute;top:0;bottom:0;width:1px;--ex:clamp(12px,1.6vw,32px);
   background:linear-gradient(to bottom,transparent,rgba(200,170,110,.34) 14%,rgba(200,170,110,.34) 86%,transparent)}
@@ -114,6 +123,7 @@ export default function Home() {
   const [active, setActive] = useState('');
   const [scrolled, setScrolled] = useState(false);
   const [duoQ, setDuoQ] = useState('all');
+  const [duoSort, setDuoSort] = useState('games');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [pw, setPw] = useState('');
@@ -438,7 +448,7 @@ export default function Home() {
           </span>
           <div>
             <h3>{nick(first.a)} + {nick(first.b)}</h3>
-            <span className="dim">{first.wins}V {first.games - first.wins}D</span>
+            <span className="dim">{duoSort === 'games' ? 'El dúo que más ha jugado junto' : 'El dúo con mejor winrate'} · {first.wins}V {first.games - first.wins}D</span>
           </div>
           <div className="big">{pct(first.wins, first.games)}%<small>{first.games} partidas</small></div>
         </div>
@@ -612,7 +622,7 @@ export default function Home() {
             return (
               <tr key={main.id}>
                 <td className="pos">{sort ? i + 1 : eloPos + 1}</td>
-                <td className="c-who"><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={s && TIER_COLOR[s.tier]} /><button className="plink" title={mem ? `Ver ficha de ${nick(main.name)}` : 'Entra como miembro para ver la ficha'} onClick={() => openProfile(main.id)}>{nick(p.name)}{acc(p, main)}</button>{tagOf(main)}{altSwitch('ranking', main)}</span>{liveOf(main) && <div className="rank-live"><LiveBadge info={liveOf(main)} champById={champById} /></div>}</td>
+                <td className="c-who"><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={s && TIER_COLOR[s.tier]} /><span className="wbox"><span className="wline"><button className="plink" title={mem ? `Ver ficha de ${nick(main.name)}` : 'Entra como miembro para ver la ficha'} onClick={() => openProfile(main.id)}>{nick(p.name)}</button>{tagOf(main)}</span>{main.alt && <span className="wsub">{altSwitch('ranking', main)}{acc(p, main)}</span>}</span></span>{liveOf(main) && <div className="rank-live"><LiveBadge info={liveOf(main)} champById={champById} /></div>}</td>
                 {[s, f].map((e, k) => (
                   <td key={k} className={k === 0 ? 'c-solo' : 'c-flex'} data-l={k === 0 ? 'Solo/Dúo' : 'Flex'}>
                     {e ? <span className="eloc"><Emblem e={e} size={34} /><span className="t">{tierName(e)}<small>{e.leaguePoints} LP · {e.wins}V {e.losses}D</small></span></span> : <span className="dim">Sin clasificar</span>}
@@ -660,7 +670,7 @@ export default function Home() {
                 return (
                   <tr key={main.id}>
                     <td className="pos">{i + 1}</td>
-                    <td className="c-who"><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={e && TIER_COLOR[e.tier]} /><button className="plink" title={mem ? `Ver ficha de ${nick(main.name)}` : 'Entra como miembro para ver la ficha'} onClick={() => openProfile(main.id)}>{nick(p.name)}{acc(p, main)}</button>{tagOf(main)}{altSwitch('ranked5s', main, p !== main)}</span></td>
+                    <td className="c-who"><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={e && TIER_COLOR[e.tier]} /><span className="wbox"><span className="wline"><button className="plink" title={mem ? `Ver ficha de ${nick(main.name)}` : 'Entra como miembro para ver la ficha'} onClick={() => openProfile(main.id)}>{nick(p.name)}</button>{tagOf(main)}</span>{main.alt && <span className="wsub">{altSwitch('ranked5s', main, p !== main)}{acc(p, main)}</span>}</span></span></td>
                     <td data-l="Ranked 5s">
                       {e ? <span className="eloc"><Emblem e={e} size={34} /><span className="t">{tierName(e)}<small>{e.leaguePoints} LP · {e.wins}V {e.losses}D</small></span></span> : <span className="dim">Sin clasificar en esta cuenta</span>}
                     </td>
@@ -733,12 +743,10 @@ export default function Home() {
           <option value="all">Todos los modos</option>
           {duoQueues.map((q) => <option key={q} value={q}>{queueName(q)}</option>)}
         </select>
-        <span className="dim">Cuentan la principal y la secundaria de cada jugador</span>
+        <button className={duoSort === 'games' ? 'on' : ''} onClick={() => setDuoSort('games')}>Más partidas juntos</button>
+        <button className={duoSort === 'wr' ? 'on' : ''} onClick={() => setDuoSort('wr')}>Mejor winrate (mín. {duoMin} partidas)</button>
       </div>
-      <h3 className="subsec">Los 15 dúos con más partidas juntos</h3>
-      {duoBlock(duosByGames)}
-      <h3 className="subsec">Los 15 dúos con mejor winrate (mín. {duoMin} partidas)</h3>
-      {duoBlock(duosByWr)}
+      {duoBlock(duoSort === 'games' ? duosByGames : duosByWr)}
 
       <h3 className="subsec">Mejor y peor compañero de cada jugador</h3>
       <Partners players={players} duos={data.duos} pick={pick} altSw={altSwitch} memberOf={memberOf} />
