@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/supabase';
 import { getActiveGame } from '@/lib/riot';
+import { canSeeData } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -8,9 +9,12 @@ export const maxDuration = 60;
 const TTL_MS = 150_000; // la comprobación se comparte entre visitantes: como máximo una cada 2,5 min
 
 // Quién está jugando ahora mismo (spectator-v5). Resultado cacheado en la tabla meta.
-export async function GET() {
+export async function GET(req) {
   try {
     const sb = db();
+    // Con la web privada, quién está en partida también es información privada (y así los visitantes no gastan la cuota de Riot)
+    const gate = await canSeeData(req, sb);
+    if (!gate.ok) return NextResponse.json({ at: Date.now(), live: {}, locked: true }, { status: 401 });
     const { data: c } = await sb.from('meta').select('value').eq('key', 'live').maybeSingle();
     if (c) {
       try {
