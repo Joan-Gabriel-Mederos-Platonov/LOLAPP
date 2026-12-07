@@ -815,8 +815,10 @@ button.can:hover{border-color:var(--gold,#c8aa6e);background:rgba(200,170,110,.0
 .cm-fd.down b{color:#ff4655}
 .cm-spark{grid-column:2/4;width:100%;height:26px;color:var(--gold,#c8aa6e);opacity:.85}
 .cm-hof{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:6px}
-.cm-rec{flex-direction:row;align-items:flex-start;gap:12px}
-.cm-rb{display:flex;flex-direction:column;gap:3px;min-width:0}
+.cm-rec{flex-direction:row;align-items:stretch;gap:12px}
+.cm-rb{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
+.cm-rb .dim{margin-top:auto;padding-top:4px}
+.cm-rec .cm-ic{align-self:flex-start}
 .cm-rb small{font-size:12px;opacity:.7}
 .cm-rb strong{font-size:20px;line-height:1.15;color:var(--gold,#c8aa6e)}
 .cm-rw{display:flex;align-items:center;gap:7px;font-size:14px}
