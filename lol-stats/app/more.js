@@ -1,784 +1,354 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
-import { queueName, eloValue, ALLOWED_QUEUES } from '@/lib/queues';
-import { TIER_COLOR, APEX, nick, pct, entry, tierName, iconUrl, hide, Emblem, Avatar, ago, kdaOf, short, Wr, heatStyle } from './ui';
-import { MemberModal, LfgBar, VotesPanel, ChallengesPanel, ProfileLine, GoalBar, PTag, FavStrip, PredictionsPanel, HallOfFame, TeamGoals, MaintenanceScreen, COMMUNITY_CSS } from './community';
-import { Distance, lpTotal, WeekRecap, TeamChamps, FormDots, LiveBadge, LiveBanner, Awards, LpChart, RolesGrid, Partners } from './extras';
-import { PAGE_CSS } from './pagecss';
-import { Defer, Lazy, part } from './lazy';
+import { Fragment, useEffect, useState } from 'react';
+import { eloValue } from '@/lib/queues';
+import { TIER_COLOR, nick, pct, entry, tierName, Emblem, Avatar, Wr, kdaOf, short, iconUrl, hide, heatStyle } from './ui';
+import { LpChart, partnersOf } from './extras';
 import { Empty } from './empty';
 import { useDialog } from './a11y';
 
-// Partes que no hacen falta para el primer pintado: se descargan solo cuando se van a ver
-const Hours = part(() => import('./more'), 'Hours');
-const Compare = part(() => import('./more'), 'Compare');
-const Seasons = part(() => import('./more'), 'Seasons');
-const Profile = part(() => import('./more'), 'Profile');
-const DuoMap = part(() => import('./more'), 'DuoMap');
-const Combos = part(() => import('./more'), 'Combos');
-const Story = part(() => import('./story'), 'Story');
-const MembersGrid = part(() => import('./story'), 'MembersGrid');
-const AdminPanel = part(() => import('./admin'), 'default');
+/* Secciones de la parte baja de la página y la ficha de jugador. Se descargan solo cuando se van a ver. */
 
-const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['ranked5s', 'Ranked 5s'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['roles', 'Roles'], ['duos', 'Duos'], ['combos', 'Combos'], ['premios', 'Premios'], ['objetivos', 'Objetivos'], ['retos', 'Retos'], ['evolucion', 'Evolución'], ['horarios', 'Horarios'], ['comparador', 'Comparar'], ['temporadas', 'Temporadas'], ['kbt', 'KBT'], ['integrantes', 'Integrantes']];
-const WIDE_IDS = ['roles', 'objetivos']; // en pantallas muy anchas salen en la barra, no en «Más»
-const MORE_IDS = ['roles', 'horarios', 'temporadas', 'objetivos', 'retos', 'kbt', 'integrantes']; // en escritorio van dentro de «Más»
-// Integrantes con vídeo de presentación: nombre (para buscar la cuenta) y archivo en /public
-const MEMBERS = [[/monchitoo/i, '/integrante-monchitoo.mp4'], [/jerediaz03/i, '/integrante-jerediaz03.mp4'], [/dimo89/i, '/integrante-dimo89.mp4']];
-const TV_IDS = ['top', 'semana', 'ranking', 'winrates', 'ranked5s', 'maestrias', 'campeones', 'roles', 'duos', 'combos', 'premios', 'objetivos', 'retos', 'evolucion', 'horarios', 'comparador', 'kbt', 'integrantes'];
+const ROLE = { TOP: 'Top', JUNGLE: 'Jungla', MIDDLE: 'Mid', BOTTOM: 'ADC', UTILITY: 'Soporte' };
+const ROLE_KEYS = Object.keys(ROLE);
+const DAYS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+const kdaNum = (p) => (p.k + p.a) / Math.max(p.d, 1);
+const topChamp = (p) => p.champs?.[0];
+const favRole = (p) => {
+  const r = Object.entries(p.roles || {}).sort((a, b) => b[1] - a[1])[0];
+  return r ? ROLE[r[0]] || r[0] : null;
+};
 
-export default function Home() {
-  const [data, setData] = useState(null);
-  const [gid, setGid] = useState(null);
-  const [ver, setVer] = useState('14.24.1');
-  const [champById, setChampById] = useState({});
-  const [now, setNow] = useState(Date.now());
-  const [mode, setMode] = useState(420);
-  const [views, setViews] = useState({});
-  const [active, setActive] = useState('');
-  const [scrolled, setScrolled] = useState(false);
-  const [duoQ, setDuoQ] = useState('all');
-  const [duoSort, setDuoSort] = useState('games');
-  const [duoView, setDuoView] = useState('list'); // list | map
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState('');
-  const [pw, setPw] = useState('');
-  const [adminOk, setAdminOk] = useState(false);
-  const [showAdmin, setShowAdmin] = useState(false);
-  const [live, setLive] = useState({});
-  const [profile, setProfile] = useState(null);
-  const openProfile = (id) => (comm.me ? setProfile(id) : setMemberOpen(true)); // las fichas solo las ven los miembros con sesión
-  const [theme, setTheme] = useState('dark');
-  const [themeReady, setThemeReady] = useState(false);
-  const [tv, setTv] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
-  const [installEv, setInstallEv] = useState(null);
-  const [standalone, setStandalone] = useState(false);
-  const [installHint, setInstallHint] = useState(false);
-  const [vidSrc, setVidSrc] = useState(null); // vídeo abierto en la ventana (null = cerrada)
-  const [statsLocked, setStatsLocked] = useState(false); // /api/stats respondió que hace falta sesión
-  const [comm, setComm] = useState({}); // datos de miembros: etiquetas, perfiles, dúo, votos y retos
-  const tags = comm.tags || {};
-  const mem = comm.me || null; // miembro con sesión iniciada
-  const profs = comm.profiles || {};
-  const [memberOpen, setMemberOpen] = useState(false);
-  const [memberTab, setMemberTab] = useState('');
-  const [vidOk, setVidOk] = useState(true); // si el archivo no existe, la tarjeta se oculta sola
-  useEffect(() => {
-    try { setStandalone(window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true); } catch {}
-    const onPrompt = (e) => { e.preventDefault(); setInstallEv(e); };
-    const onDone = () => { setInstallEv(null); setStandalone(true); };
-    window.addEventListener('beforeinstallprompt', onPrompt);
-    window.addEventListener('appinstalled', onDone);
-    return () => { window.removeEventListener('beforeinstallprompt', onPrompt); window.removeEventListener('appinstalled', onDone); };
-  }, []);
-  const openAdmin = () => {
-    setMoreOpen(false);
-    if (showAdmin) { setShowAdmin(false); return; }
-    setShowAdmin(true);
-    setTimeout(() => document.getElementById('admin')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
-  };
-  const installApp = async () => {
-    if (installEv) { installEv.prompt(); try { await installEv.userChoice; } catch {} setInstallEv(null); setMoreOpen(false); }
-    else setInstallHint((v) => !v);
-  };
-  const [sort, setSort] = useState(null); // { k, dir } de la tabla de clasificación
-
-  const load = useCallback(async (g) => {
-    const saved = sessionStorage.getItem('adminpw');
-    const r = await fetch(`/api/stats${g ? `?group=${g}` : ''}`, { cache: 'no-store', headers: saved ? { 'x-admin-password': saved } : {} });
-    if (r.status === 401) { setStatsLocked(true); return null; }
-    setStatsLocked(false);
-    const d = await r.json();
-    setData(d);
-    if (d.group) setGid(d.group.id);
-    return d;
-  }, []);
-
-  const loadTags = useCallback(async () => {
-    try {
-      const saved = sessionStorage.getItem('adminpw');
-      const r = await fetch('/api/member', { cache: 'no-store', headers: saved ? { 'x-admin-password': saved } : {} });
-      const d = await r.json(); if (!d.error) setComm(d);
-    } catch { setComm((c) => (Object.keys(c).length ? c : { setup: false })); }
-  }, []);
-
-  useEffect(() => {
-    load(null);
-    loadTags();
-    fetch('https://ddragon.leagueoflegends.com/api/versions.json').then((r) => r.json()).then((v) => { setVer(v[0]); return fetch(`https://ddragon.leagueoflegends.com/cdn/${v[0]}/data/en_US/champion.json`); })
-      .then((r) => r.json()).then((j) => setChampById(Object.fromEntries(Object.values(j.data).map((c) => [Number(c.key), c.id])))).catch(() => {});
-    // Con la pestaña oculta no se hace nada; al volver, se pone el reloj al día y se recarga lo que esté antiguo
-    let lastSync = Date.now();
-    const tick = setInterval(() => { if (!document.hidden) setNow(Date.now()); }, 30000);
-    const poll = setInterval(() => { if (document.visibilityState === 'visible') { lastSync = Date.now(); loadTags(); } }, 120000);
-    const onVis = () => {
-      if (document.hidden) return;
-      setNow(Date.now());
-      if (Date.now() - lastSync > 120000) { lastSync = Date.now(); loadTags(); }
-    };
-    document.addEventListener('visibilitychange', onVis);
-    const saved = sessionStorage.getItem('adminpw');
-    if (saved) { setPw(saved); setAdminOk(true); }
-    return () => { clearInterval(tick); clearInterval(poll); document.removeEventListener('visibilitychange', onVis); };
-  }, [load, loadTags]);
-
-  async function refresh() {
-    setBusy(true); setMsg('Actualizando…');
-    try {
-      let fails = 0;
-      for (let i = 0; i < 60; i++) {
-        const r = await fetch('/api/refresh', { method: 'POST', headers: adminOk ? { 'x-admin-password': pw } : {} }).catch(() => null);
-        const text = r ? await r.text() : '';
-        let d;
-        try { d = JSON.parse(text); } catch {
-          // Vercel cortó esta tanda por tiempo: lo ya descargado está guardado, se reintenta
-          if (++fails > 8) throw new Error('El servidor no responde. Inténtalo de nuevo en unos minutos.');
-          setMsg('Tanda lenta, reintentando…');
-          continue;
-        }
-        if (r && (r.status === 401 || r.status === 429)) { setMsg(d.error || 'No autorizado.'); break; }
-        if (d.error) throw new Error(d.error);
-        if (d.skipped) { setMsg(d.message); break; }
-        await load(gid);
-        if (!d.pending) { setMsg(d.log?.length ? d.log.join(' · ') : 'Datos al día.'); break; }
-        setMsg(`Descargando partidas… quedan ${d.pending}`);
-      }
-    } catch (e) { setMsg(`Error: ${e.message}`); }
-    setBusy(false);
-  }
-
-  async function admin(body) {
-    const r = await fetch('/api/admin', { method: 'POST', headers: { 'content-type': 'application/json', 'x-admin-password': pw }, body: JSON.stringify(body) });
-    const d = await r.json();
-    if (!r.ok) { setMsg(d.error || 'Error'); return false; }
-    return d;
-  }
-  async function login() {
-    if (await admin({ action: 'check' })) { setAdminOk(true); sessionStorage.setItem('adminpw', pw); setMsg(''); loadTags(); load(gid); }
-  }
-
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 40);
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
-  useEffect(() => {
-    const a = document.querySelector('.nav .links a.cur');
-    const c = a && a.parentElement;
-    if (!c) return;
-    const l = a.offsetLeft, r = l + a.offsetWidth, pad = 28;
-    if (l < c.scrollLeft + pad) c.scrollTo({ left: Math.max(0, l - pad), behavior: 'smooth' });
-    else if (r > c.scrollLeft + c.clientWidth - pad) c.scrollTo({ left: r - c.clientWidth + pad, behavior: 'smooth' });
-  }, [active]);
-
-  useEffect(() => {
-    if (!data) return;
-    const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) setActive(e.target.id); }), { rootMargin: '-35% 0px -60% 0px' });
-    SECTIONS.forEach(([id]) => { const el = document.getElementById(id); if (el) io.observe(el); });
-    return () => io.disconnect();
-  }, [data]);
-
-  useEffect(() => {
-    // Solo barra de progreso del scroll (1 escritura por frame)
-    const root = document.documentElement;
-    let raf = 0;
-    const onScroll = () => {
-      if (raf) return;
-      raf = requestAnimationFrame(() => {
-        raf = 0;
-        const h = root.scrollHeight - window.innerHeight;
-        root.style.setProperty('--sp', h > 0 ? String(window.scrollY / h) : '0');
-      });
-    };
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => { window.removeEventListener('scroll', onScroll); if (raf) cancelAnimationFrame(raf); };
-  }, []);
-
-  // Quién está en partida (se comparte y se cachea en el servidor 2,5 min). Con la pestaña oculta no se pregunta.
-  useEffect(() => {
-    let stop = false, last = 0;
-    const go = async () => {
-      if (document.hidden) return;
-      last = Date.now();
-      try { const saved = sessionStorage.getItem('adminpw'); const r = await fetch('/api/live', { cache: 'no-store', headers: saved ? { 'x-admin-password': saved } : {} }); const d = await r.json(); if (!stop) setLive(d.live || {}); } catch {}
-    };
-    go();
-    const t = setInterval(go, 180000);
-    const onVis = () => { if (!document.hidden && Date.now() - last > 90000) go(); };
-    document.addEventListener('visibilitychange', onVis);
-    return () => { stop = true; clearInterval(t); document.removeEventListener('visibilitychange', onVis); };
-  }, []);
-
-  // Fondo animado y raíles: se pausan cuando la pestaña no se ve (ahorra batería y procesador)
-  useEffect(() => {
-    const root = document.documentElement;
-    const sync = () => root.classList.toggle('bg-paused', document.hidden);
-    sync();
-    document.addEventListener('visibilitychange', sync);
-    return () => { document.removeEventListener('visibilitychange', sync); root.classList.remove('bg-paused'); };
-  }, []);
-
-  useEffect(() => {
-    if (!moreOpen) return;
-    const close = (e) => { if (e.type === 'keydown' ? e.key === 'Escape' : !e.target.closest?.('.more')) setMoreOpen(false); };
-    document.addEventListener('click', close); document.addEventListener('keydown', close);
-    return () => { document.removeEventListener('click', close); document.removeEventListener('keydown', close); };
-  }, [moreOpen]);
-
-  useEffect(() => {
-    if (!memberOpen) return;
-    const onKey = (e) => { if (e.key === 'Escape') setMemberOpen(false); };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [memberOpen]);
-
-  useEffect(() => {
-    if (!vidSrc) return;
-    const onKey = (e) => { if (e.key === 'Escape') setVidSrc(null); };
-    document.addEventListener('keydown', onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
-  }, [vidSrc]);
-
-  // Tema claro / oscuro (se recuerda en el navegador)
-  useEffect(() => { try { const t = localStorage.getItem('kbt-theme'); if (t === 'light' || t === 'dark') setTheme(t); } catch {} setThemeReady(true); }, []);
-  useEffect(() => { if (!themeReady) return; document.documentElement.dataset.theme = theme; try { localStorage.setItem('kbt-theme', theme); } catch {} }, [theme, themeReady]);
-
-  // Modo TV: pantalla completa + rotación automática por secciones
-  useEffect(() => {
-    document.documentElement.classList.toggle('tv', tv);
-    if (!tv) return;
-    let i = 0, timer;
-    const next = () => {
-      i = (i + 1) % TV_IDS.length;
-      const el = document.getElementById(TV_IDS[i]);
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: i === 0 ? 'start' : 'start' });
-    };
-    const stopAuto = () => clearInterval(timer);
-    timer = setInterval(next, 14000);
-    const onFs = () => { if (!document.fullscreenElement) setTv(false); };
-    document.addEventListener('fullscreenchange', onFs);
-    ['wheel', 'keydown', 'pointerdown', 'touchstart'].forEach((ev) => window.addEventListener(ev, stopAuto, { once: true, passive: true }));
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener('fullscreenchange', onFs);
-      ['wheel', 'keydown', 'pointerdown', 'touchstart'].forEach((ev) => window.removeEventListener(ev, stopAuto));
-    };
-  }, [tv]);
-  function toggleTv() {
-    if (!tv) { document.documentElement.requestFullscreen?.().catch(() => {}); setTv(true); window.scrollTo({ top: 0, behavior: 'smooth' }); }
-    else { if (document.fullscreenElement) document.exitFullscreen?.(); setTv(false); }
-  }
-
-  useEffect(() => {
-    if (!data || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: 0.08 });
-    document.querySelectorAll('.sec,.card,.wrap,.mastery,.duo-top,.rec,.about,.story,.chartbox,.hours,.aw,.cmp,.livebar').forEach((el) => {
-      if (el.classList.contains('in')) return;
-      if (!el.classList.contains('rv')) {
-        if (el.getBoundingClientRect().top <= window.innerHeight) return;
-        el.classList.add('rv');
-      }
-      io.observe(el); // también los que ya tenían rv (el efecto se repite al recargar datos)
-    });
-    return () => io.disconnect();
-  }, [data]);
-
-  const refreshAll = async (full) => { await loadTags(); if (full) await load(gid); };
-  const lockedNow = (statsLocked || comm.locked) && !adminOk;
-  if (!Object.keys(comm).length && (lockedNow || !data)) return <main><p className="dim">Cargando…</p></main>;
-  if (comm.maintenance && !adminOk) return <><style>{COMMUNITY_CSS}</style><MaintenanceScreen pw={pw} setPw={setPw} onLogin={login} msg={msg} /></>;
-  if (lockedNow) return (
-    <>
-      <style>{COMMUNITY_CSS}</style>
-      <style>{PAGE_CSS}</style>
-      <MaintenanceScreen kind="members" pw={pw} setPw={setPw} onLogin={login} onMember={() => setMemberOpen(true)} msg={msg} />
-      {memberOpen && <MemberModal me={null} tags={{}} champs={[]} players={[]} onClose={() => setMemberOpen(false)} onChange={refreshAll} />}
-    </>
-  );
-  if (!data) return <main><p className="dim">Cargando…</p></main>;
-
-  const players = data.players || [];
-  const solo = (p) => entry(p, 'RANKED_SOLO_5x5');
-  const flex = (p) => entry(p, 'RANKED_FLEX_SR');
-  // Solo/Dúo y Flex: recuento oficial de Riot (igual que op.gg). Resto de modos: partidas descargadas.
-  const stat = (p, q) => {
-    if (q === 420 || q === 440) {
-      const e = q === 420 ? solo(p) : flex(p);
-      if (e) return { wins: e.wins, games: e.wins + e.losses };
-    }
-    return p.modes[q];
-  };
-  const totalMain = (p) => ALLOWED_QUEUES.reduce((a, q) => { const m = stat(p, q); if (m) { a.games += m.games; a.wins += m.wins; } return a; }, { games: 0, wins: 0 });
-  const totalOf = (p) => { const t = totalMain(p); if (p.alt) { const u = totalMain(p.alt); t.games += u.games; t.wins += u.wins; } return t; }; // principal + secundaria juntas
-  // Ranked 5s: cola experimental de equipos de 5 (en Riot es RANKED_PREMADE_5x5). Tiene su propia clasificación.
-  const r5 = (p) => entry(p, 'RANKED_PREMADE_5x5');
-  // Cuenta que se muestra en Ranked 5s: la elegida; si no hay elección, la principal (o la secundaria si solo ella tiene rango)
-  const viewOf = (sec, main) => views[`${sec}:${main.id}`] ?? (profs[main.id]?.d === 'alt' ? 'alt' : 'main');
-  const r5Pick = (main) => {
-    const v = views[`ranked5s:${main.id}`] ?? (profs[main.id]?.d === 'alt' ? 'alt' : undefined);
-    if (main.alt && v) return v === 'alt' ? main.alt : main;
-    return !r5(main) && main.alt && r5(main.alt) ? main.alt : main;
-  };
-  const r5List = players
-    .filter((m) => r5(m) || (m.alt && r5(m.alt)))
-    .map((main) => { const p = r5Pick(main); return { main, p, e: r5(p) }; })
-    .sort((a, b) => (lpTotal(b.e) ?? -1) - (lpTotal(a.e) ?? -1));
-  const members = MEMBERS.map(([re, src]) => ({ p: players.find((x) => re.test(x.name)), src })).filter((m) => m.p);
-  // Mejor LP total en Solo/Dúo entre cuenta principal y secundaria (para objetivos y retos)
-  const curOf = (m) => { const v = [m, m.alt].filter(Boolean).map((x) => lpTotal(solo(x))).filter((x) => x != null); return v.length ? Math.max(...v) : null; };
-  const champList = Object.values(champById).sort((a, b) => a.localeCompare(b));
-  const modeEntry = (p) => (mode === 420 ? solo(p) : flex(p));
-  const modeName = queueName(mode);
-  const champsOf = (p) => p.champsQ?.[mode] || [];
-  const ranking = [...players].sort((a, b) => eloValue(modeEntry(b)) - eloValue(modeEntry(a)));
-  const top = ranking.filter((p) => modeEntry(p)).slice(0, 3);
-  const podium = top.length === 3 ? [top[1], top[0], top[2]] : top;
-  const byName = Object.fromEntries(players.map((p) => [p.name, p]));
-  const queuesInUse = ALLOWED_QUEUES.filter((q) => players.some((p) => stat(p, q)));
-  // Dúos: cada cuenta (principal o secundaria) cuenta para su jugador. Los modos salen de los que tengan partidas, Ranked 5s incluido.
-  const memberOf = {};
-  for (const m of players) { memberOf[m.name] = m.name; if (m.alt) memberOf[m.alt.name] = m.name; }
-  const duoQueues = Object.keys(data.duos || {}).filter((k) => k !== 'all').map(Number).sort((a, b) => a - b);
-  const duoAll = (() => {
-    const t = {};
-    for (const d of data.duos?.[duoQ] || []) {
-      const a = memberOf[d.a], b = memberOf[d.b];
-      if (!a || !b || a === b) continue;
-      const [x, y] = a < b ? [a, b] : [b, a];
-      const e = (t[`${x}|${y}`] ||= { a: x, b: y, games: 0, wins: 0 });
-      e.games += d.games; e.wins += d.wins;
-    }
-    return Object.values(t);
-  })();
-  const duoMin = duoQ === 'all' ? 5 : 3;
-  const duosByGames = [...duoAll].sort((a, b) => b.games - a.games || pct(b.wins, b.games) - pct(a.wins, a.games)).slice(0, 15);
-  const duosByWr = duoAll.filter((d) => d.games >= duoMin).sort((a, b) => pct(b.wins, b.games) - pct(a.wins, a.games) || b.games - a.games).slice(0, 15);
-  const champOf = (n) => byName[n]?.champs?.[0]?.name;
-  // Cuentas secundarias: cada sección recuerda por separado qué cuenta se está viendo
-  const pick = (sec, main) => (main.alt && viewOf(sec, main) === 'alt' ? main.alt : main);
-  const acc = (p, main) => (p !== main ? <small className="acc">{p.name}</small> : null);
-  const altSwitch = (sec, main, shownAlt) => {
-    if (!main.alt) return null;
-    const on = shownAlt ?? viewOf(sec, main) === 'alt';
-    const set = (v) => setViews((o) => ({ ...o, [`${sec}:${main.id}`]: v }));
-    return (
-      <span className="altsw" role="group" aria-label="Cuenta a mostrar">
-        <button type="button" className={!on ? 'on' : ''} aria-pressed={!on} onClick={() => set('main')} title={main.name}>Principal</button>
-        <button type="button" className={on ? 'on' : ''} aria-pressed={on} onClick={() => set('alt')} title={main.alt.name}>Secundaria</button>
-      </span>
-    );
-  };
-  const duoBlock = (list) => {
-    const [first, ...others] = list;
-    if (!first) return <Empty title="Aún no hay duos con partidas suficientes" hint={duoSort === 'wr' ? `Para entrar en el ranking de winrate, una pareja necesita al menos ${duoMin} partidas juntos.` : 'Los duos aparecen en cuanto dos miembros juegan partidas juntos.'} />;
-    return (
-      <>
-        <div className="duo-top">
-          <span className="pair">
-            <Avatar champ={champOf(first.a)} ver={ver} size={84} color={colorOf(first.a)} />
-            <Avatar champ={champOf(first.b)} ver={ver} size={84} color={colorOf(first.b)} />
-          </span>
-          <div>
-            <h3>{nick(first.a)} + {nick(first.b)}</h3>
-            <span className="dim">{duoSort === 'games' ? 'El dúo que más ha jugado junto' : 'El dúo con mejor winrate'} · {first.wins}V {first.games - first.wins}D</span>
-          </div>
-          <div className="big">{pct(first.wins, first.games)}%<small>{first.games} partidas</small></div>
+/* ---------- Horarios ---------- */
+export function Hours({ players }) {
+  const accs = players.flatMap((m) => [m, m.alt].filter(Boolean));
+  const g = new Array(168).fill(0), w = new Array(168).fill(0);
+  for (const p of accs) for (let i = 0; i < 168; i++) { g[i] += p.hg?.[i] || 0; w[i] += p.hw?.[i] || 0; }
+  const max = Math.max(...g);
+  if (!max) return <Empty title="Todavía no hay horarios" hint="El mapa se dibuja con la hora de cada partida descargada. Aparecerá en cuanto haya partidas." />;
+  const slot = (i) => `${DAYS[Math.floor(i / 24)]} ${String(i % 24).padStart(2, '0')}:00`;
+  const busiest = g.indexOf(max);
+  let bestI = -1, bestV = -1;
+  g.forEach((n, i) => { if (n >= 8 && w[i] / n > bestV) { bestV = w[i] / n; bestI = i; } });
+  const dayT = DAYS.map((_, d) => g.slice(d * 24, d * 24 + 24).reduce((a, b) => a + b, 0));
+  const hourT = Array.from({ length: 24 }, (_, h) => DAYS.reduce((a, _, d) => a + g[d * 24 + h], 0));
+  const dayMax = Math.max(...dayT), hourMax = Math.max(...hourT);
+  return (
+    <div className="hours">
+      <div className="hm">
+        <div className="hm-grid" role="img" aria-label="Mapa de calor de partidas por día y hora">
+          <span />
+          {Array.from({ length: 24 }, (_, h) => <small key={h} className={`hm-h ${h % 6 === 0 ? 'm' : ''}`}>{h % 3 === 0 ? h : ''}</small>)}
+          <small className="hm-th">Total</small>
+          {DAYS.map((d, di) => (
+            <Fragment key={d}>
+              <small className="hm-d">{d.slice(0, 3)}</small>
+              {Array.from({ length: 24 }, (_, h) => {
+                const i = di * 24 + h, n = g[i];
+                return <i key={h} className={i === busiest ? 'peak' : ''} style={{ opacity: n ? 0.2 + (0.8 * n) / max : 0.06 }} title={`${slot(i)} · ${n} partidas${n ? ` · ${pct(w[i], n)}% victorias` : ''}`} />;
+              })}
+              <span className="hm-tot"><b>{dayT[di]}</b><u style={{ width: `${(dayT[di] / dayMax) * 100}%` }} /></span>
+            </Fragment>
+          ))}
+          <small className="hm-d">Hora</small>
+          {hourT.map((n, h) => <span key={h} className="hm-hb" title={`${String(h).padStart(2, '0')}:00 · ${n} partidas`}><u style={{ height: `${Math.max(4, (n / hourMax) * 100)}%` }} /></span>)}
+          <span />
         </div>
-        {others.length > 0 && (
-          <div className="wrap">
-            {others.map((d, i) => (
-              <div className="duo" key={d.a + d.b}>
-                <span className="pos">{i + 2}</span>
-                <span className="pair">
-                  <Avatar champ={champOf(d.a)} ver={ver} size={38} color={colorOf(d.a)} />
-                  <Avatar champ={champOf(d.b)} ver={ver} size={38} color={colorOf(d.b)} />
-                </span>
-                <span className="who">{nick(d.a)} <span className="dim">+</span> {nick(d.b)}</span>
-                <span className="dim">{d.games} partidas · {d.wins}V {d.games - d.wins}D</span>
-                <Wr wins={d.wins} games={d.games} />
-              </div>
-            ))}
-          </div>
-        )}
-      </>
-    );
-  };
-  const tagOf = (main) => <PTag t={tags[main.id]} />;
-  // Récords con fecha (calculados en el servidor) + el total de partidas de la temporada
-  const liveRecords = (() => {
-    const out = [...(data.records || [])];
-    const gm = players.map((p) => ({ p, v: totalOf(p).games })).sort((a, b) => b.v - a.v)[0];
-    if (gm && gm.v > 0) out.push({ key: 'games', icon: '🎮', title: 'Más partidas clasificatorias', id: gm.p.id, value: `${gm.v} partidas`, note: 'Esta temporada' });
-    return out;
-  })();
-  const colorOf = (n) => { const e = byName[n] && solo(byName[n]); return e ? TIER_COLOR[e.tier] : undefined; };
-
-  const sortVal = (p, k) => {
-    const a = p;
-    if (k === 'solo') return eloValue(solo(a));
-    if (k === 'flex') return eloValue(flex(a));
-    if (k === 'games') return (stat(a, mode) || { games: 0 }).games;
-    if (k === 'wr') { const m = stat(a, mode); return m && m.games ? m.wins / m.games : -1; }
-    if (k === 'kda') return a.games ? (a.k + a.a) / Math.max(a.d, 1) : -1;
-    return 0;
-  };
-  const tableRows = sort ? [...ranking].sort((x, y) => (sortVal(pick('ranking', y), sort.k) - sortVal(pick('ranking', x), sort.k)) * (sort.dir === 'asc' ? -1 : 1)) : ranking;
-  const toggleSort = (k) => setSort((o) => (!o || o.k !== k ? { k, dir: 'desc' } : o.dir === 'desc' ? { k, dir: 'asc' } : null));
-  const SortTh = ({ k, children, num }) => (
-    <th className={num ? 'num' : ''} aria-sort={sort?.k === k ? (sort.dir === 'desc' ? 'descending' : 'ascending') : 'none'}>
-      <button className="thsort" onClick={() => toggleSort(k)} title="Ordenar">{children}<i>{sort?.k === k ? (sort.dir === 'desc' ? '▼' : '▲') : '↕'}</i></button>
-    </th>
+        <div className="hsum">
+          <div><b>{slot(busiest)}</b><span>Franja más activa · {max} partidas</span></div>
+          <div><b>{DAYS[dayT.indexOf(dayMax)]}</b><span>Día en que más se juega</span></div>
+          <div><b>{hourT.indexOf(hourMax)}:00</b><span>Hora favorita del equipo</span></div>
+          <div><b>{bestI >= 0 ? slot(bestI) : '—'}</b><span>{bestI >= 0 ? `Mejor franja · ${Math.round(bestV * 100)}% de victorias` : 'Mejor franja (mín. 8 partidas)'}</span></div>
+        </div>
+      </div>
+    </div>
   );
-  const liveOf = (m) => live[m.id] || (m.alt && live[m.alt.id]) || null;
-  async function doShare() { setMsg('Generando imagen…'); const r = await import('./share').then((m) => m.shareImage(podium.length === 3 ? [top[0], top[1], top[2]] : top, modeName, ranking, modeEntry)).catch(() => null); setMsg(r === 'downloaded' ? 'Imagen del podio descargada.' : r === 'shared' ? '' : 'No se pudo crear la imagen.'); }
+}
 
-  const founder = players.find((p) => /nikpau16/i.test(p.name));
-  const totalRanked = players.reduce((a, p) => a + (stat(p, 420)?.games || 0) + (stat(p, 440)?.games || 0), 0);
-  const bestSolo = [...players].filter((p) => solo(p)).sort((a, b) => eloValue(solo(b)) - eloValue(solo(a)))[0];
+/* ---------- Comparador 1 vs 1 ---------- */
+export function Compare({ players, mode, duos, totalOf, champById, pick, altSw }) {
+  const [ia, setIa] = useState(0);
+  const [ib, setIb] = useState(1);
+  if (players.length < 2) return <Empty title="Hacen falta dos jugadores" hint="El comparador se activa cuando el grupo tiene al menos dos jugadores." />;
+  const MA = players[Math.min(ia, players.length - 1)], MB = players[Math.min(ib, players.length - 1)];
+  const A = pick ? pick('compA', MA) : MA, B = pick ? pick('compB', MB) : MB;
+  const key = mode === 420 ? 'RANKED_SOLO_5x5' : 'RANKED_FLEX_SR';
+  const rows = [];
+  const num = (label, fa, fb, fmt, low = false) => rows.push({ label, a: fa, b: fb, fmt, low });
+  num('Elo ' + (mode === 420 ? 'Solo/Dúo' : 'Flex'), entry(A, key) ? eloValue(entry(A, key)) : null, entry(B, key) ? eloValue(entry(B, key)) : null, (v, p) => { const e = entry(p, key); return e ? `${tierName(e)} · ${e.leaguePoints} LP` : '–'; });
+  num('Partidas clasificatorias', totalOf(A).games, totalOf(B).games, (v) => v);
+  const wr = (p) => { const t = totalOf(p); return t.games ? (t.wins / t.games) * 100 : null; };
+  num('Winrate', wr(A), wr(B), (v) => (v == null ? '–' : `${Math.round(v)}%`));
+  num('KDA medio', A.games ? kdaNum(A) : null, B.games ? kdaNum(B) : null, (v) => (v == null ? '–' : v.toFixed(2)));
+  num('Muertes por partida', A.games ? A.d / A.games : null, B.games ? B.d / B.games : null, (v) => (v == null ? '–' : v.toFixed(1)), true);
+  num('Mejor racha de victorias', A.bestStreak || 0, B.bestStreak || 0, (v) => v);
+  const tc = (p) => topChamp(p);
+  rows.push({ label: 'Campeón más jugado', text: [tc(A) ? `${tc(A).name} (${tc(A).games})` : '–', tc(B) ? `${tc(B).name} (${tc(B).games})` : '–'] });
+  const mt = (p) => (p.mastery?.[0] && champById[p.mastery[0].id] ? `${champById[p.mastery[0].id]} · ${short(p.mastery[0].points)}` : '–');
+  rows.push({ label: 'Mayor maestría', text: [mt(A), mt(B)] });
+  rows.push({ label: 'Rol favorito', text: [favRole(A) || '–', favRole(B) || '–'] });
+  const together = (duos?.all || []).find((d) => (d.a === A.name && d.b === B.name) || (d.a === B.name && d.b === A.name));
+  return (
+    <div className="cmp">
+      <div className="cmp-head">
+        <div className="cmp-side">
+          <select value={ia} onChange={(e) => setIa(Number(e.target.value))} aria-label="Jugador A">{players.map((p, i) => <option key={p.id} value={i}>{nick(p.name)}</option>)}</select>
+          {altSw && <span className="cmp-sw">{altSw('compA', MA)}</span>}
+        </div>
+        <span className="vs">VS</span>
+        <div className="cmp-side">
+          <select value={ib} onChange={(e) => setIb(Number(e.target.value))} aria-label="Jugador B">{players.map((p, i) => <option key={p.id} value={i}>{nick(p.name)}</option>)}</select>
+          {altSw && <span className="cmp-sw">{altSw('compB', MB)}</span>}
+        </div>
+      </div>
+      <div className="wrap"><table>
+        <thead><tr><th></th><th className="num">{nick(A.name)}</th><th className="num">{nick(B.name)}</th></tr></thead>
+        <tbody>
+          {rows.map((r) => {
+            if (r.text) return <tr key={r.label}><td className="dim">{r.label}</td><td className="num">{r.text[0]}</td><td className="num">{r.text[1]}</td></tr>;
+            const ok = r.a != null && r.b != null && r.a !== r.b;
+            const aw = ok && (r.low ? r.a < r.b : r.a > r.b), bw = ok && (r.low ? r.b < r.a : r.b > r.a);
+            return <tr key={r.label}><td className="dim">{r.label}</td><td className={`num ${aw ? 'cwin' : ''}`}>{r.fmt(r.a, A)}</td><td className={`num ${bw ? 'cwin' : ''}`}>{r.fmt(r.b, B)}</td></tr>;
+          })}
+          <tr><td className="dim">Partidas jugando juntos</td><td className="num" colSpan="2">{A === B ? '–' : together ? `${together.games} partidas · ${together.wins}V ${together.games - together.wins}D (${pct(together.wins, together.games)}%)` : 'Ninguna registrada'}</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  );
+}
 
+/* ---------- Temporadas guardadas ---------- */
+export function Seasons({ seasons }) {
+  if (!seasons?.length) return null;
   return (
     <>
-      <div className="aurora" aria-hidden="true">
-        <i className="grid" />
-        {Array.from({ length: 16 }, (_, i) => <b key={i} className={`pt p${i % 4}`} style={{ left: `${(i * 37 + 8) % 100}%`, animationDelay: `${-(i * 2.7) % 22}s`, animationDuration: `${18 + (i % 5) * 4}s` }} />)}
-        {[0, 1, 2].map((i) => <u key={i} className={`rune r${i}`} />)}
-      </div>
-      <style>{COMMUNITY_CSS}</style>
-      <style>{PAGE_CSS}</style>
-      <div className="rails" aria-hidden="true">
-        <div className="rail l"><i className="fill" /><b className="gem" /></div>
-        <div className="rail r"><i className="fill" /><b className="gem" /></div>
-      </div>
-      <a className="skip" href="#top">Saltar al contenido</a>
-      <nav className={`nav ${scrolled ? 'solid' : ''}`} aria-label="Secciones">
-        <i className="progress" aria-hidden="true" />
-        <a className="brand" href="#top">KBT</a>
-        <div className="links">
-          {SECTIONS.filter(([id]) => (id !== 'temporadas' || data.seasons?.length) && (id !== 'ranked5s' || r5List.length) && (id !== 'integrantes' || members.length) && (id !== 'retos' || comm.challenges?.ok) && (id !== 'objetivos' || data.goals?.items?.length)).map(([id, label]) => <a key={id} href={`#${id}`} aria-current={active === id ? 'location' : undefined} className={`${active === id ? 'cur' : ''} ${MORE_IDS.includes(id) ? 'extra' : ''} ${WIDE_IDS.includes(id) ? 'wide' : ''}`}>{label}</a>)}
-          <a href="#admin" className="extra" onClick={(e) => { e.preventDefault(); openAdmin(); }}>Gestionar</a>
-        </div>
-        <div className="more">
-          <button className={`morebtn ${MORE_IDS.includes(active) ? 'cur' : ''}`} onClick={() => setMoreOpen(!moreOpen)} aria-expanded={moreOpen} aria-haspopup="true">Más <i>▾</i></button>
-          {moreOpen && (
-            <div className="moremenu" role="menu">
-              {SECTIONS.filter(([id]) => MORE_IDS.includes(id) && (id !== 'temporadas' || data.seasons?.length) && (id !== 'ranked5s' || r5List.length) && (id !== 'integrantes' || members.length) && (id !== 'retos' || comm.challenges?.ok) && (id !== 'objetivos' || data.goals?.items?.length)).map(([id, label]) => <a key={id} href={`#${id}`} role="menuitem" aria-current={active === id ? 'location' : undefined} className={`${active === id ? 'cur' : ''} ${WIDE_IDS.includes(id) ? 'wide' : ''}`} onClick={() => setMoreOpen(false)}>{label}</a>)}
-              <button type="button" role="menuitem" className="instbtn admbtn" onClick={openAdmin}>{showAdmin ? '⚙ Cerrar gestión' : '⚙ Gestionar grupos'}</button>
-              {!standalone && (
-                <>
-                  <button type="button" role="menuitem" className="instbtn" onClick={installApp}>⤓ Instalar app</button>
-                  {installHint && !installEv && <small className="insthint">En Chrome/Edge: menú ⋮ → «Instalar KBT Stats». En iPhone: Compartir → «Añadir a pantalla de inicio».</small>}
-                </>
-              )}
-            </div>
-          )}
-        </div>
-        <div className="seg" role="group" aria-label="Modo de clasificación">
-          <button type="button" className={mode === 420 ? 'on' : ''} aria-pressed={mode === 420} onClick={() => setMode(420)}>Solo/Dúo</button>
-          <button type="button" className={mode === 440 ? 'on' : ''} aria-pressed={mode === 440} onClick={() => setMode(440)}>Flex</button>
-        </div>
-        <div className="tools">
-          <button className="ico-btn" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} title={theme === 'dark' ? 'Modo claro' : 'Modo oscuro'} aria-label="Cambiar tema">{theme === 'dark' ? '☀' : '☾'}</button>
-          <button className={`ico-btn mebtn ${mem ? 'on' : ''}`} onClick={() => setMemberOpen(true)} title={mem ? `Sesión iniciada: ${nick(mem.name)}` : 'Acceso de miembros'} aria-label="Acceso de miembros"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" /></svg></button>
-          <button className={`ico-btn tvbtn ${tv ? 'on' : ''}`} onClick={toggleTv} title="Modo TV: pantalla completa que recorre las secciones" aria-label="Modo TV">▣</button>
-        </div>
-        <button className={`cta ${busy ? 'busy' : ''}`} onClick={refresh} disabled={busy} aria-label={busy ? 'Actualizando datos' : 'Actualizar datos'}><span className="lbl">{busy ? 'Actualizando…' : 'Actualizar'}</span><span className="ric" aria-hidden="true">⟳</span></button>
-      </nav>
-    <main id="top" tabIndex={-1}>
-      <header className="top">
-        <div>
-          <h1 className="mark">KBT</h1>
-          <p className="tagline">Estadísticas de League of Legends · Season desde el {new Date(data.seasonStart).toLocaleDateString('es-ES')} · EUW</p>
-          {data.lastRefresh && <p className="fresh"><span className="dot" />Datos actualizados {ago(now - data.lastRefresh)}</p>}
-        </div>
-      </header>
-
-      {data.groups.length > 1 && (
-        <div className="tabs">
-          {data.groups.map((g) => (
-            <button key={g.id} className={g.id === gid ? 'on' : ''} onClick={() => load(g.id)}>{g.name}</button>
-          ))}
-        </div>
-      )}
-      {msg && <div className="notice" role="status" aria-live="polite">{msg}</div>}
-      {data.pending > 0 && !busy && <div className="notice">Quedan {data.pending} partidas por descargar. Pulsa «Actualizar datos» para continuar.</div>}
-      {data.unresolved?.length > 0 && <div className="notice">Cuentas sin vincular: {data.unresolved.join(', ')}. Revisa que el Riot ID esté bien escrito.</div>}
-
-      {comm.maintenance && <div className="mnt-bar" role="status"><b>🔒 La web está cerrada al público.</b><span className="dim">Solo la ves tú como administrador.</span><button type="button" className="mini" onClick={openAdmin}>Gestionar</button></div>}
-      <LiveBanner live={live} players={players} champById={champById} />
-      {mem && <FavStrip favs={comm.myFavs} players={players} stats={comm.stats} curOf={curOf} ver={ver} tagOf={tagOf} onEdit={() => { setMemberTab('favoritos'); setMemberOpen(true); }} />}
-      <LfgBar lfg={comm.lfg} players={players} me={mem} now={now} onChange={loadTags} />
-      <span id="ranking" className="anchor" />
-      <p className="podium-cap">Podio · {modeName} {podium.length > 0 && <button className="mini" onClick={doShare}>Compartir imagen</button>}</p>
-      {podium.length === 0 && <div className="notice">Nadie del grupo tiene rango en {modeName} todavía.</div>}
-      {podium.length > 0 && (
-        <section className={`podium ${podium.length < 3 ? 'few' : ''}`} aria-label="Podio de la clasificación Solo/Dúo">
-          {podium.map((main) => {
-            const p = pick('podio', main);
-            const place = ranking.indexOf(main) + 1;
-            const e = modeEntry(p);
-            const ms = stat(p, mode) || { games: 0, wins: 0 };
-            const c = (champsOf(p)[0] || p.champs[0])?.name;
-            return (
-              <article key={main.id} className={`pod ${place === 1 ? 'first' : ''}`} style={{ '--d': `${place === 1 ? 0.25 : place === 2 ? 0 : 0.12}s` }}>
-                {c && <img className="art" src={`https://ddragon.leagueoflegends.com/cdn/img/champion/loading/${c}_0.jpg`} alt="" onError={hide} />}
-                <span className="place">{place}</span>
-                {main.alt && <span className="altsw-pod">{altSwitch('podio', main)}</span>}
-                <span className="emb"><Emblem e={e} size={place === 1 ? 70 : 58} /></span>
-                <h3 title={p.name}>{nick(p.name)}{tagOf(main)}{acc(p, main)}</h3>
-                <div className="elo">{e ? `${tierName(e)} · ${e.leaguePoints} LP` : 'Sin clasificar'}</div>
-                <div className="meta">{c ? `Más jugado: ${c}` : 'Sin partidas esta season'}</div>
-                {liveOf(main) && <LiveBadge info={liveOf(main)} champById={champById} />}
-                {e && <span className="lp"><b style={{ width: `${APEX.includes(e.tier) ? 100 : e.leaguePoints}%` }} /></span>}
-                <div className="sub">
-                  <span><b>{ms.games}</b> <span className="dim">partidas {modeName}</span></span>
-                  <span><b>{pct(ms.wins, ms.games)}%</b> <span className="dim">winrate</span></span>
-                  <span><b>{ms.wins}V {ms.games - ms.wins}D</b></span>
-                </div>
-              </article>
-            );
-          })}
-        </section>
-      )}
-
-      <h2 className="sec" id="semana">Resumen de la semana</h2>
-      <WeekRecap players={players} mode={mode} pick={pick} altSw={altSwitch} />
-
-      <h2 className="sec" id="clasificacion">Clasificación</h2>
-      <div className="wrap"><table className="rank">
-        <thead><tr><th></th><th>Jugador</th><SortTh k="solo">Solo/Dúo</SortTh><SortTh k="flex">Flex</SortTh><th title={`Distancia en ${modeName}`}>Distancia</th><th>Forma</th><SortTh k="games" num>Partidas</SortTh><SortTh k="wr" num>Winrate</SortTh><SortTh k="kda" num>KDA</SortTh></tr></thead>
-        <tbody>
-          {tableRows.map((main, i) => {
-            const p = pick('ranking', main);
-            const eloPos = ranking.indexOf(main);
-            const aboveM = eloPos > 0 ? ranking[eloPos - 1] : null;
-            const s = solo(p), f = flex(p);
-            return (
-              <tr key={main.id}>
-                <td className="pos">{sort ? i + 1 : eloPos + 1}</td>
-                <td className="c-who"><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={s && TIER_COLOR[s.tier]} /><span className="wbox"><span className="wline"><button className="plink" title={mem ? `Ver ficha de ${nick(main.name)}` : 'Entra como miembro para ver la ficha'} onClick={() => openProfile(main.id)}>{nick(p.name)}</button>{tagOf(main)}</span>{main.alt && <span className="wsub">{altSwitch('ranking', main)}{acc(p, main)}</span>}</span></span>{liveOf(main) && <div className="rank-live"><LiveBadge info={liveOf(main)} champById={champById} /></div>}</td>
-                {[s, f].map((e, k) => (
-                  <td key={k} className={k === 0 ? 'c-solo' : 'c-flex'} data-l={k === 0 ? 'Solo/Dúo' : 'Flex'}>
-                    {e ? <span className="eloc"><Emblem e={e} size={34} /><span className="t">{tierName(e)}<small>{e.leaguePoints} LP · {e.wins}V {e.losses}D</small></span></span> : <span className="dim">Sin clasificar</span>}
-                  </td>
-                ))}
-                <td className="c-dist"><Distance e={modeEntry(p)} above={aboveM ? modeEntry(pick('ranking', aboveM)) : null} aboveName={aboveM ? nick(aboveM.name) : ''} /></td>
-                <td className="c-form"><FormDots p={p} /></td>
-                <td className="num c-g" data-l="Partidas">{(stat(p, mode) || { games: 0 }).games}</td>
-                <td className="num c-wr" data-l="Winrate"><Wr wins={(stat(p, mode) || { wins: 0 }).wins} games={(stat(p, mode) || { games: 0 }).games} /></td>
-                <td className="num kdacell c-kda" data-l="KDA">{p.games ? kdaOf(p.k, p.d, p.a) : <span className="dim">–</span>}</td>
-              </tr>
-            );
-          })}
-          {!players.length && <tr><td colSpan="9" className="dim">Este grupo no tiene jugadores todavía.</td></tr>}
-        </tbody>
-      </table></div>
-
-      <h2 className="sec" id="winrates">Winrate por modo</h2>
-      <div className="wrap"><table>
-        <thead><tr><th>Jugador</th>{queuesInUse.map((q) => <th key={q} className="num">{queueName(Number(q))}</th>)}</tr></thead>
-        <tbody>
-          {players.map((main) => { const p = pick('winrates', main); return (
-            <tr key={main.id}>
-              <td><span className="who">{nick(p.name)}{tagOf(main)}{acc(p, main)}{altSwitch('winrates', main)}</span></td>
-              {queuesInUse.map((q) => {
-                const m = stat(p, q);
-                return <td key={q} className="heat" style={m ? heatStyle(m.wins, m.games) : {}}>{m ? <>{pct(m.wins, m.games)}% <small>({m.games})</small></> : <span className="dim">–</span>}</td>;
-              })}
-            </tr>
-          ); })}
-        </tbody>
-      </table></div>
-
-
-      {r5List.length > 0 && (
-        <>
-          <h2 className="sec" id="ranked5s">Ranked 5s</h2>
-          <div className="wrap"><table className="rank">
-            <thead><tr><th></th><th>Jugador</th><th>Ranked 5s</th><th>Distancia</th><th className="num">Partidas</th><th className="num">Winrate</th></tr></thead>
+      {seasons.map((s) => (
+        <div key={s.label} style={{ marginBottom: 18 }}>
+          <p className="hint" style={{ margin: '0 0 8px' }}>{s.label} · guardada el {new Date(s.saved_at * 1000).toLocaleDateString('es-ES')}</p>
+          <div className="wrap"><table>
+            <thead><tr><th>Jugador</th><th>Solo/Dúo</th><th>Flex</th></tr></thead>
             <tbody>
-              {r5List.map(({ main, p, e }, i) => {
-                const prev = i > 0 ? r5List[i - 1].main : null;
-                const above = i > 0 ? r5List[i - 1].e : null;
-                const games = e ? e.wins + e.losses : 0;
-                return (
-                  <tr key={main.id}>
-                    <td className="pos">{i + 1}</td>
-                    <td className="c-who"><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={e && TIER_COLOR[e.tier]} /><span className="wbox"><span className="wline"><button className="plink" title={mem ? `Ver ficha de ${nick(main.name)}` : 'Entra como miembro para ver la ficha'} onClick={() => openProfile(main.id)}>{nick(p.name)}</button>{tagOf(main)}</span>{main.alt && <span className="wsub">{altSwitch('ranked5s', main, p !== main)}{acc(p, main)}</span>}</span></span></td>
-                    <td data-l="Ranked 5s">
-                      {e ? <span className="eloc"><Emblem e={e} size={34} /><span className="t">{tierName(e)}<small>{e.leaguePoints} LP · {e.wins}V {e.losses}D</small></span></span> : <span className="dim">Sin clasificar en esta cuenta</span>}
-                    </td>
-                    <td className="c-dist"><Distance e={e} above={above} aboveName={prev ? nick(prev.name) : ''} /></td>
-                    <td className="num c-g" data-l="Partidas">{games}</td>
-                    <td className="num c-wr" data-l="Winrate"><Wr wins={e ? e.wins : 0} games={games} /></td>
-                  </tr>
-                );
-              })}
+              {[...s.rows].sort((a, b) => eloValue(b.solo) - eloValue(a.solo)).map((r) => (
+                <tr key={r.name}>
+                  <td><span className="who">{nick(r.name)}</span></td>
+                  {[r.solo, r.flex].map((e, k) => <td key={k}>{e ? <span className="eloc"><Emblem e={e} size={30} /><span className="t">{tierName(e)}<small>{e.leaguePoints} LP · {e.wins}V {e.losses}D</small></span></span> : <span className="dim">Sin clasificar</span>}</td>)}
+                </tr>
+              ))}
             </tbody>
           </table></div>
-        </>
-      )}
-
-      <h2 className="sec" id="maestrias">Maestrías</h2>
-      <div className="cards">
-        {players.map((main) => { const p = pick('maestrias', main); return (
-          <article className="card mastery" key={main.id}>
-            <h3 title={p.name}>{nick(p.name)}{tagOf(main)}{acc(p, main)}{/nikpau16/i.test(main.name) && <span className="badge">Fundador</span>}{altSwitch('maestrias', main)}</h3>
-            <div className="mrow">
-              {p.mastery.length === 0 && <span className="dim">Sin datos todavía</span>}
-              {p.mastery.map((m, i) => {
-                const n = champById[m.id];
-                return (
-                  <div className={`mtile ${i === 0 ? 'top1' : ''}`} key={m.id}>
-                    {n && <img src={`https://ddragon.leagueoflegends.com/cdn/img/champion/loading/${n}_0.jpg`} alt="" loading="lazy" onError={hide} />}
-                    <span className="lvl">M{m.level}</span>
-                    <span className="mn">{n || '…'}</span>
-                    <span className="mp">{short(m.points)} pts</span>
-                  </div>
-                );
-              })}
-            </div>
-          </article>
-        ); })}
-      </div>
-
-      <h2 className="sec" id="campeones">Campeones más usados · {modeName}</h2>
-      <div className="cards">
-        {players.map((main) => { const p = pick('campeones', main); return (
-          <article className="card" key={main.id}>
-            <div className="banner">
-              {champsOf(p)[0] && <img src={`https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${champsOf(p)[0].name}_0.jpg`} alt="" loading="lazy" onError={hide} />}
-              <h3 title={p.name}>{nick(p.name)}{tagOf(main)}{acc(p, main)}</h3>
-              <span className="altsw-ban">{altSwitch('campeones', main)}</span>
-            </div>
-            {champsOf(p).length === 0 && <Empty wrap={false} title={`Sin partidas en ${modeName}`} hint="Aparecerán cuando se descarguen sus partidas." />}
-            {champsOf(p).map((c) => (
-              <div className="champ" key={c.name}>
-                <img src={iconUrl(ver, c.name)} alt="" loading="lazy" onError={hide} />
-                <span className="n">{c.name}</span>
-                <span className="dim">{c.games} part.</span>
-                <span className="kda" title={`${(c.k / c.games).toFixed(1)} / ${(c.d / c.games).toFixed(1)} / ${(c.a / c.games).toFixed(1)}`}>{kdaOf(c.k, c.d, c.a)} <small>KDA</small></span>
-                <Wr wins={c.wins} games={c.games} />
-              </div>
-            ))}
-          </article>
-        ); })}
-      </div>
-
-      <h3 className="subsec">Campeones del equipo · {modeName}</h3>
-      <TeamChamps list={data.teamChamps?.[mode]} ver={ver} modeName={modeName} />
-
-      <h2 className="sec" id="roles">Roles favoritos</h2>
-      <RolesGrid players={players} ver={ver} pick={pick} altSw={altSwitch} />
-
-      <h2 className="sec" id="duos">Ranking de duos</h2>
-      <div className="row" style={{ marginBottom: 16 }}>
-        <select value={duoQ} onChange={(e) => setDuoQ(e.target.value)} aria-label="Modo de juego">
-          <option value="all">Todos los modos</option>
-          {duoQueues.map((q) => <option key={q} value={q}>{queueName(q)}</option>)}
-        </select>
-        <span className="altsw duoview" role="group" aria-label="Vista de los duos">
-          <button type="button" className={duoView === 'list' ? 'on' : ''} aria-pressed={duoView === 'list'} onClick={() => setDuoView('list')}>Lista</button>
-          <button type="button" className={duoView === 'map' ? 'on' : ''} aria-pressed={duoView === 'map'} onClick={() => setDuoView('map')}>Mapa</button>
-        </span>
-        {duoView === 'list' && <button type="button" className={duoSort === 'games' ? 'on' : ''} aria-pressed={duoSort === 'games'} onClick={() => setDuoSort('games')}>Más partidas juntos</button>}
-        {duoView === 'list' && <button type="button" className={duoSort === 'wr' ? 'on' : ''} aria-pressed={duoSort === 'wr'} onClick={() => setDuoSort('wr')}>Mejor winrate (mín. {duoMin} partidas)</button>}
-      </div>
-      {duoView === 'map'
-        ? <Lazy h={320}><DuoMap players={players} duos={duoAll} min={2} modeLabel={duoQ === 'all' ? 'todos los modos' : queueName(Number(duoQ))} /></Lazy>
-        : duoBlock(duoSort === 'games' ? duosByGames : duosByWr)}
-
-      <h3 className="subsec">Mejor y peor compañero de cada jugador</h3>
-      <Partners players={players} duos={data.duos} pick={pick} altSw={altSwitch} memberOf={memberOf} />
-
-      <h2 className="sec" id="combos">Mejores combos de campeones</h2>
-      <Defer h={420}><Combos combos={data.combos} ver={ver} /></Defer>
-
-      <h2 className="sec" id="premios">Premios del grupo</h2>
-      <p className="cm-note">En los premios cuentan la cuenta principal y la secundaria de cada jugador juntas.</p>
-      <Awards players={players} totalOf={totalOf} champById={champById} ver={ver} />
-      <VotesPanel votes={comm.votes} players={players} me={mem} onChange={loadTags} onLogin={() => setMemberOpen(true)} />
-      <HallOfFame hof={comm.hof} extra={liveRecords} players={players} ver={ver} />
-
-      {data.goals?.items?.length > 0 && (
-        <>
-          <h2 className="sec" id="objetivos">Objetivos del equipo</h2>
-          <TeamGoals goals={data.goals} />
-        </>
-      )}
-
-      {comm.challenges?.ok && (
-        <>
-          <h2 className="sec" id="retos">Retos del grupo</h2>
-          <ChallengesPanel ch={comm.challenges} preds={comm.preds} players={players} me={mem} curOf={curOf} ver={ver} now={now} onChange={loadTags} onLogin={() => setMemberOpen(true)} />
-          <PredictionsPanel preds={comm.preds} players={players} me={mem} now={now} onChange={loadTags} onLogin={() => setMemberOpen(true)} />
-        </>
-      )}
-
-      <h2 className="sec" id="evolucion">Evolución de LP · {modeName}</h2>
-      <LpChart players={players} mode={mode} />
-
-      <h2 className="sec" id="horarios">¿Cuándo juega KBT?</h2>
-      <Defer h={470}><Hours players={players} /></Defer>
-
-      <h2 className="sec" id="comparador">Comparador 1 vs 1</h2>
-      <Defer h={520}><Compare players={players} mode={mode} duos={data.duos} totalOf={totalMain} champById={champById} pick={pick} altSw={altSwitch} /></Defer>
-
-      {data.seasons?.length > 0 && (
-        <>
-          <h2 className="sec" id="temporadas">Temporadas anteriores</h2>
-          <Defer h={220}><Seasons seasons={data.seasons} /></Defer>
-        </>
-      )}
-
-      <h2 className="sec" id="kbt">La historia de KBT</h2>
-      <Defer h={900}><Story players={players} ver={ver} founder={founder} totalRanked={totalRanked} bestSolo={bestSolo} vidOk={vidOk} setVidOk={setVidOk} setVidSrc={setVidSrc} /></Defer>
-
-      {members.length > 0 && (
-        <>
-          <h2 className="sec" id="integrantes">Conoce a nuestros integrantes</h2>
-          <Defer h={260}><MembersGrid members={members} onPlay={setVidSrc} tagOf={tagOf} profs={profs} curOf={curOf} ver={ver} /></Defer>
-        </>
-      )}
-
-      <footer className="foot">
-        <div className="foot-line" aria-hidden="true"><i /><b>◆</b><i /></div>
-        <p className="foot-txt">Hecho por <strong>Rusito</strong> para el equipo <strong>KBT</strong></p>
-        <div className="foot-line thin" aria-hidden="true"><i /><b>◆</b><i /></div>
-      </footer>
-      {showAdmin && (
-        <div className="admin" id="admin">
-          {!adminOk ? (
-            <div className="row">
-              <input type="password" placeholder="Contraseña de administrador" value={pw} onChange={(e) => setPw(e.target.value)} />
-              <button onClick={login}>Entrar</button>
-            </div>
-          ) : <Lazy h={260}><AdminPanel data={data} gid={gid} admin={admin} pw={pw} maint={!!comm.maintenance} membersOnly={comm.membersOnly !== false} challenges={comm.challenges} reloadTags={loadTags} reload={() => load(gid)} load={load} /></Lazy>}
         </div>
-      )}
-      {vidSrc && <VideoModal src={vidSrc} onClose={() => setVidSrc(null)} />}
-      {memberOpen && <MemberModal me={mem} tags={tags} prof={mem ? profs[mem.id] : null} champs={champList} players={players} myFavs={comm.myFavs} startTab={memberTab} onClose={() => { setMemberOpen(false); setMemberTab(''); }} onChange={refreshAll} />}
-      {profile && players.find((m) => m.id === profile) && (
-        <Lazy h={0}><Profile main={players.find((m) => m.id === profile)} mode={mode} ver={ver} champById={champById} duos={data.duos} stat={stat} onClose={() => setProfile(null)} memberOf={memberOf} defAlt={profs[profile]?.d === 'alt'}
-          extra={<><ProfileLine prof={profs[profile]} ver={ver} /><GoalBar goal={profs[profile]?.g} cur={curOf(players.find((m) => m.id === profile))} /></>} /></Lazy>
-      )}
-    </main>
+      ))}
     </>
   );
 }
 
-function VideoModal({ src, onClose }) {
-  const ref = useDialog();
+/* ---------- Ficha de jugador ---------- */
+export function Profile({ main, mode, ver, champById, duos, stat, onClose, extra, defAlt, memberOf }) {
+  const [v, setV] = useState(defAlt && main.alt ? 'alt' : 'main');
+  const [note, setNote] = useState('');
+  const dlg = useDialog();
+  useEffect(() => {
+    const k = (e) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', k);
+    document.body.style.overflow = 'hidden';
+    return () => { window.removeEventListener('keydown', k); document.body.style.overflow = ''; };
+  }, [onClose]);
+  const p = v === 'alt' && main.alt ? main.alt : main;
+  const solo = entry(p, 'RANKED_SOLO_5x5'), flex = entry(p, 'RANKED_FLEX_SR'), r5 = entry(p, 'RANKED_PREMADE_5x5');
+  const champs = p.champsQ?.[mode] || [];
+  const roles = Object.entries(p.roles || {});
+  const rt = roles.reduce((a, [, n]) => a + n, 0);
+  const { best, worst } = partnersOf(p.name, duos?.all, memberOf);
+  const sm = stat(p, mode) || { games: 0, wins: 0 };
+  // Tarjeta para compartir (imagen): el código del dibujo se descarga solo al pulsar el botón
+  async function share() {
+    setNote('Generando imagen…');
+    try {
+      const { shareCard } = await import('./share');
+      const e = mode === 420 ? solo : flex;
+      const top = champs[0] || topChamp(p);
+      const r = await shareCard({
+        nick: nick(p.name), account: p.name, entry: e, modeName: mode === 420 ? 'Solo/Dúo' : 'Flex',
+        games: sm.games, wins: sm.wins, kda: p.games ? kdaOf(p.k, p.d, p.a) : null,
+        champ: top?.name || null, champGames: top?.games || 0, role: favRole(p), bestStreak: p.bestStreak || 0, ver,
+      });
+      setNote(r === 'downloaded' ? 'Tarjeta descargada.' : r === 'shared' ? '' : 'No se pudo crear la imagen.');
+    } catch { setNote('No se pudo crear la imagen.'); }
+  }
   return (
-    <div className="kvmodal" role="dialog" aria-modal="true" aria-label="Vídeo" onClick={onClose}>
-      <div className="kvbox" ref={ref} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
-        <button type="button" className="kvclose" onClick={onClose} aria-label="Cerrar vídeo" />
-        <video key={src} src={src} controls autoPlay playsInline />
+    <div className="modal" role="dialog" aria-modal="true" aria-label={`Ficha de ${nick(main.name)}`} onClick={onClose}>
+      <div className="mbox" ref={dlg} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="mclose" onClick={onClose} aria-label="Cerrar">✕</button>
+        <header className="mhead">
+          <Avatar champ={topChamp(p)?.name} ver={ver} size={72} color={solo ? TIER_COLOR[solo.tier] : 'var(--gold)'} />
+          <div>
+            <h3>{nick(p.name)}</h3>
+            <p className="dim">{p.name}</p>
+            {main.alt && (
+              <span className="altsw" role="group" aria-label="Cuenta">
+                <button type="button" className={v === 'main' ? 'on' : ''} aria-pressed={v === 'main'} onClick={() => setV('main')}>Principal</button>
+                <button type="button" className={v === 'alt' ? 'on' : ''} aria-pressed={v === 'alt'} onClick={() => setV('alt')}>Secundaria</button>
+              </span>
+            )}
+            {extra}
+            <div className="shrow">
+              <button type="button" className="mini" onClick={share}>Compartir tarjeta</button>
+              {note && <span className="dim" role="status">{note}</span>}
+            </div>
+          </div>
+        </header>
+        <div className="mranks">
+          {[['Solo/Dúo', solo], ['Flex', flex], ...(r5 ? [['Ranked 5s', r5]] : [])].map(([n, e]) => (
+            <div key={n} className="eloc"><Emblem e={e} size={44} /><span className="t">{e ? tierName(e) : 'Sin clasificar'}<small>{n}{e ? ` · ${e.leaguePoints} LP · ${e.wins}V ${e.losses}D` : ''}</small></span></div>
+          ))}
+        </div>
+        <div className="mkpis">
+          <div><b>{sm.games}</b><span>Partidas {mode === 420 ? 'Solo/Dúo' : 'Flex'}</span></div>
+          <div><b>{pct(sm.wins, sm.games)}%</b><span>Winrate</span></div>
+          <div><b>{p.games ? kdaOf(p.k, p.d, p.a) : '–'}</b><span>KDA medio</span></div>
+          <div><b>{p.bestStreak || 0}</b><span>Mejor racha</span></div>
+        </div>
+        <h4>Últimas partidas</h4>
+        <div className="mrecent">
+          {(p.recent || []).length === 0 && <span className="dim">Sin partidas descargadas</span>}
+          {(p.recent || []).map((g, i) => (
+            <span key={i} className={`mg ${g.w ? 'w' : 'l'}`} title={`${g.w ? 'Victoria' : 'Derrota'} · ${g.c} ${g.k}/${g.d}/${g.a}`}>
+              <img src={iconUrl(ver, g.c)} alt="" loading="lazy" onError={hide} /><small>{g.k}/{g.d}/{g.a}</small>
+            </span>
+          ))}
+        </div>
+        {p.streak && p.streak.n >= 2 && <p className={`streak-line ${p.streak.win ? 'w' : 'l'}`}>{p.streak.win ? '🔥 Racha de' : '❄️ Racha de'} {p.streak.n} {p.streak.win ? 'victorias' : 'derrotas'}</p>}
+        <div className="mcols">
+          <div>
+            <h4>Campeones · {mode === 420 ? 'Solo/Dúo' : 'Flex'}</h4>
+            {champs.length === 0 && <p className="dim">Sin partidas</p>}
+            {champs.map((c) => (
+              <div className="champ" key={c.name}>
+                <img src={iconUrl(ver, c.name)} alt="" loading="lazy" onError={hide} />
+                <span className="n">{c.name}</span><span className="dim">{c.games}</span>
+                <span className="kda">{kdaOf(c.k, c.d, c.a)}</span><Wr wins={c.wins} games={c.games} />
+              </div>
+            ))}
+          </div>
+          <div>
+            <h4>Maestrías</h4>
+            <div className="mmast">
+              {p.mastery.length === 0 && <p className="dim">Sin datos</p>}
+              {p.mastery.map((m) => <span key={m.id} className="mm"><img src={iconUrl(ver, champById[m.id] || '')} alt="" onError={hide} /><b>M{m.level}</b><small>{champById[m.id] || '…'} · {short(m.points)}</small></span>)}
+            </div>
+            <h4>Roles</h4>
+            {rt === 0 ? <p className="dim">Aún sin datos de rol</p> : ROLE_KEYS.map((k) => (
+              <div className="rbar" key={k}><span>{ROLE[k]}</span><i><b style={{ width: `${pct(p.roles?.[k] || 0, rt)}%` }} /></i><em>{pct(p.roles?.[k] || 0, rt)}%</em></div>
+            ))}
+            <h4>Compañeros</h4>
+            <p className="dim" style={{ margin: 0 }}>
+              {best ? <>Mejor: <b className="good">{nick(best.who)}</b> ({pct(best.wins, best.games)}% en {best.games})</> : 'Sin datos suficientes'}
+              {worst && <><br />Peor: <b className="bad">{nick(worst.who)}</b> ({pct(worst.wins, worst.games)}% en {worst.games})</>}
+            </p>
+          </div>
+        </div>
+        <h4>Evolución de LP · {mode === 420 ? 'Solo/Dúo' : 'Flex'}</h4>
+        <LpChart players={[p]} mode={mode} compact />
       </div>
+    </div>
+  );
+}
+
+
+/* ---------- Mapa de duos: winrate de cada pareja del grupo ---------- */
+// duos: [{ a, b, games, wins }] ya agrupados por jugador (principal + secundaria juntas). players: los jugadores del grupo.
+export function DuoMap({ players, duos, min = 1, modeLabel = '' }) {
+  const names = players.map((m) => m.name);
+  const cell = {};
+  for (const d of duos) { cell[`${d.a}|${d.b}`] = d; cell[`${d.b}|${d.a}`] = d; }
+  // Los jugadores que no han jugado con nadie no aportan nada a la matriz
+  const rows = players.filter((m) => names.some((n) => n !== m.name && cell[`${m.name}|${n}`]?.games >= min));
+  if (rows.length < 2) return <Empty title="Aún no hay parejas que mostrar" hint="El mapa se rellena con las partidas jugadas en dúo. Aparecerá en cuanto haya partidas de dos miembros del grupo." />;
+  // La mejor pareja (con partidas suficientes) se marca con un borde dorado
+  let best = null;
+  for (const d of duos) if (d.games >= Math.max(min, 3) && (!best || pct(d.wins, d.games) > pct(best.wins, best.games) || (pct(d.wins, d.games) === pct(best.wins, best.games) && d.games > best.games))) best = d;
+  const isBest = (a, b) => best && ((best.a === a && best.b === b) || (best.a === b && best.b === a));
+  return (
+    <div className="duomap">
+      <div className="wrap">
+        <table className="dm" aria-label={`Winrate de cada pareja${modeLabel ? ` · ${modeLabel}` : ''}`}>
+          <thead>
+            <tr><th scope="col"><span className="sr">Jugador</span></th>{rows.map((c) => <th key={c.id} scope="col" title={c.name}>{nick(c.name)}</th>)}</tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id}>
+                <th scope="row" title={r.name}>{nick(r.name)}</th>
+                {rows.map((c) => {
+                  if (c.id === r.id) return <td key={c.id} className="dm-self" aria-hidden="true" />;
+                  const d = cell[`${r.name}|${c.name}`];
+                  if (!d || d.games < min) return <td key={c.id} className="dm-none"><span className="dim">–</span></td>;
+                  const label = `${nick(r.name)} y ${nick(c.name)}: ${pct(d.wins, d.games)}% de victorias en ${d.games} partidas (${d.wins}V ${d.games - d.wins}D)`;
+                  return (
+                    <td key={c.id} className={`dm-c ${isBest(r.name, c.name) ? 'best' : ''}`} style={heatStyle(d.wins, d.games)} title={label}>
+                      <b>{pct(d.wins, d.games)}%</b><small>{d.games}</small>
+                      <span className="sr">{label}</span>
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="dm-leg"><span><i className="g" />Más del 50% de victorias</span><span><i className="r" />Menos del 50%</span><span><i className="b" />Mejor pareja</span><span className="dim">Cada casilla: winrate y partidas juntos.</span></p>
+    </div>
+  );
+}
+
+/* Mejores combos de campeones: partidas en las que un grupo entero del equipo jugó junto. */
+const COMBO_MIN = 5;
+const COMBO_TABS = [
+  ['duo', 'Solo/Dúo', 'Parejas de campeones (dos miembros en el mismo equipo)'],
+  ['flex', 'Flex', 'Cinco miembros jugando juntos en Flex'],
+  ['r5', 'Ranked 5s', 'Cinco miembros jugando juntos en Ranked 5s'],
+];
+function ComboRow({ c, ver, best }) {
+  const losses = c.games - c.wins;
+  return (
+    <li className={`combo ${best ? 'best' : ''}`}>
+      <ul className="combo-ch" aria-label={c.champs.map((m) => `${ROLE[m.r] || 'Sin rol'}: ${m.c}`).join(', ')}>
+        {c.champs.map((m, i) => (
+          <li key={i}>
+            <img src={iconUrl(ver, m.c)} alt="" loading="lazy" onError={hide} />
+            <b>{ROLE[m.r] || '?'}</b>
+            <small>{m.c}</small>
+          </li>
+        ))}
+      </ul>
+      <div className="combo-st">
+        <strong>{pct(c.wins, c.games)}%</strong>
+        <span>{c.games} partidas · {c.wins}V {losses}D</span>
+      </div>
+    </li>
+  );
+}
+export function Combos({ combos, ver }) {
+  const [tab, setTab] = useState('duo');
+  const list = (combos?.[tab] || []).filter((c) => c.games >= COMBO_MIN).slice(0, 5);
+  const info = COMBO_TABS.find((t) => t[0] === tab);
+  const most = Math.max(0, ...(combos?.[tab] || []).map((c) => c.games));
+  return (
+    <div className="combos">
+      <div className="lp-ctl">
+        <span className="altsw" role="group" aria-label="Tipo de combo">
+          {COMBO_TABS.map(([k, label]) => <button key={k} className={tab === k ? 'on' : ''} aria-pressed={tab === k} onClick={() => setTab(k)}>{label}</button>)}
+        </span>
+        <span className="note">{info[2]} · mínimo {COMBO_MIN} partidas</span>
+      </div>
+      {list.length ? (
+        <ol className="combo-list" aria-label={`Mejores combos de ${info[1]}`}>
+          {list.map((c, i) => <ComboRow key={c.champs.map((m) => `${m.r}${m.c}`).join('|')} c={c} ver={ver} best={i === 0} />)}
+        </ol>
+      ) : tab === 'r5' && !combos?.r5Known ? (
+        <Empty title="Aún no hay partidas de Ranked 5s guardadas" hint="Se detectan solas cuando el equipo completo juega una partida de Ranked 5s y la web se actualiza." />
+      ) : (
+        <Empty title={`Todavía no hay combos de ${info[1]} con ${COMBO_MIN} partidas`} hint={most ? `El combo más repetido lleva ${most} ${most === 1 ? 'partida' : 'partidas'}. Hacen falta ${COMBO_MIN} con los mismos campeones.` : 'Aparecerán cuando se repita el mismo combo de campeones en varias partidas.'} />
+      )}
     </div>
   );
 }
