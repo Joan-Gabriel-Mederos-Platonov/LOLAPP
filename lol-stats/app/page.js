@@ -23,14 +23,15 @@ const Trivia = part(() => import('./insights'), 'Trivia');
 const Tilt = part(() => import('./insights'), 'Tilt');
 const Monthly = part(() => import('./insights'), 'Monthly');
 const ChampSheet = part(() => import('./insights'), 'ChampSheet');
-const Roulette = part(() => import('./roulette'), 'default');
+// «Apps»: ventanas que se abren encima de la página desde el menú «Más». Para añadir otra, registrarla aquí.
+const APPS = [{ id: 'ruleta', label: 'Ruleta', View: part(() => import('./roulette'), 'default') }];
 const Story = part(() => import('./story'), 'Story');
 const MembersGrid = part(() => import('./story'), 'MembersGrid');
 const AdminPanel = part(() => import('./admin'), 'default');
 
-const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['roles', 'Roles'], ['duos', 'Duos'], ['combos', 'Combos'], ['ideal', 'Equipo ideal'], ['premios', 'Premios'], ['objetivos', 'Objetivos'], ['retos', 'Retos'], ['trivia', 'Trivia'], ['evolucion', 'Evolución'], ['carrera', 'Carrera'], ['mes', 'Mes a mes'], ['tilt', 'Rachas'], ['horarios', 'Horarios'], ['comparador', 'Comparar'], ['ruleta', 'Ruleta'], ['resumen', 'Resumen'], ['temporadas', 'Temporadas'], ['kbt', 'KBT'], ['integrantes', 'Integrantes']];
+const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['roles', 'Roles'], ['duos', 'Duos'], ['combos', 'Combos'], ['ideal', 'Equipo ideal'], ['premios', 'Premios'], ['objetivos', 'Objetivos'], ['retos', 'Retos'], ['trivia', 'Trivia'], ['evolucion', 'Evolución'], ['carrera', 'Carrera'], ['mes', 'Mes a mes'], ['tilt', 'Rachas'], ['horarios', 'Horarios'], ['comparador', 'Comparar'], ['resumen', 'Resumen'], ['temporadas', 'Temporadas'], ['kbt', 'KBT'], ['integrantes', 'Integrantes']];
 const WIDE_IDS = ['roles', 'objetivos']; // en pantallas muy anchas salen en la barra, no en «Más»
-const MORE_IDS = ['roles', 'ideal', 'trivia', 'carrera', 'mes', 'tilt', 'horarios', 'ruleta', 'resumen', 'temporadas', 'objetivos', 'retos', 'kbt', 'integrantes']; // en escritorio van dentro de «Más»
+const MORE_IDS = ['roles', 'ideal', 'trivia', 'carrera', 'mes', 'tilt', 'horarios', 'resumen', 'temporadas', 'objetivos', 'retos', 'kbt', 'integrantes']; // en escritorio van dentro de «Más»
 // Integrantes con vídeo de presentación: nombre (para buscar la cuenta) y archivo en /public
 const MEMBERS = [[/monchitoo/i, '/integrante-monchitoo.mp4'], [/jerediaz03/i, '/integrante-jerediaz03.mp4'], [/dimo89/i, '/integrante-dimo89.mp4']];
 const TV_IDS = ['top', 'semana', 'ranking', 'winrates', 'maestrias', 'campeones', 'roles', 'duos', 'combos', 'ideal', 'premios', 'objetivos', 'retos', 'trivia', 'evolucion', 'carrera', 'mes', 'tilt', 'horarios', 'comparador', 'resumen', 'kbt', 'integrantes'];
@@ -43,6 +44,7 @@ export default function Home() {
   const [now, setNow] = useState(Date.now());
   const [mode, setMode] = useState(420);
   const [champSel, setChampSel] = useState(null); // campeón abierto en la ficha
+  const [appOpen, setAppOpen] = useState(null); // app abierta encima de la página (id de APPS)
   const [views, setViews] = useState({});
   const [active, setActive] = useState('');
   const [scrolled, setScrolled] = useState(false);
@@ -470,6 +472,7 @@ export default function Home() {
         <a className="brand" href="#top">KBT</a>
         <div className="links">
           {SECTIONS.filter(([id]) => (id !== 'temporadas' || data.seasons?.length) && (id !== 'integrantes' || members.length) && (id !== 'retos' || comm.challenges?.ok) && (id !== 'objetivos' || data.goals?.items?.length)).map(([id, label]) => <a key={id} href={`#${id}`} aria-current={active === id ? 'location' : undefined} className={`${active === id ? 'cur' : ''} ${MORE_IDS.includes(id) ? 'extra' : ''} ${WIDE_IDS.includes(id) ? 'wide' : ''}`}>{label}</a>)}
+          {APPS.map((a) => <a key={a.id} href={`#${a.id}`} className="extra" onClick={(e) => { e.preventDefault(); setAppOpen(a.id); }}>{a.label}</a>)}
           <a href="#admin" className="extra" onClick={(e) => { e.preventDefault(); openAdmin(); }}>Gestionar</a>
         </div>
         <div className="more">
@@ -477,6 +480,8 @@ export default function Home() {
           {moreOpen && (
             <div className="moremenu" role="menu">
               {SECTIONS.filter(([id]) => MORE_IDS.includes(id) && (id !== 'temporadas' || data.seasons?.length) && (id !== 'integrantes' || members.length) && (id !== 'retos' || comm.challenges?.ok) && (id !== 'objetivos' || data.goals?.items?.length)).map(([id, label]) => <a key={id} href={`#${id}`} role="menuitem" aria-current={active === id ? 'location' : undefined} className={`${active === id ? 'cur' : ''} ${WIDE_IDS.includes(id) ? 'wide' : ''}`} onClick={() => setMoreOpen(false)}>{label}</a>)}
+              <span className="appsep" role="presentation">Apps</span>
+              {APPS.map((a) => <button key={a.id} type="button" role="menuitem" className="appbtn" onClick={() => { setMoreOpen(false); setAppOpen(a.id); }}>{a.label}</button>)}
               <button type="button" role="menuitem" className="instbtn admbtn" onClick={openAdmin}>{showAdmin ? '⚙ Cerrar gestión' : '⚙ Gestionar grupos'}</button>
               {!standalone && (
                 <>
@@ -727,9 +732,6 @@ export default function Home() {
       <h2 className="sec" id="comparador">Comparador 1 vs 1</h2>
       <Defer h={520}><Compare players={players} mode={mode} duos={data.duos} totalOf={totalMain} champById={champById} pick={acct} altSw={altSwitch} /></Defer>
 
-      <h2 className="sec" id="ruleta">Ruleta de partida</h2>
-      <Defer h={300}><Roulette ver={ver} /></Defer>
-
       <h2 className="sec" id="resumen">Resumen de la season</h2>
       <Defer h={260}><SeasonSummary players={players} duos={data.duos} ver={ver} /></Defer>
 
@@ -765,6 +767,7 @@ export default function Home() {
           ) : <Lazy h={260}><AdminPanel data={data} gid={gid} admin={admin} pw={pw} maint={!!comm.maintenance} membersOnly={comm.membersOnly !== false} challenges={comm.challenges} reloadTags={loadTags} reload={() => load(gid)} load={load} /></Lazy>}
         </div>
       )}
+      {APPS.map((a) => appOpen === a.id && <Lazy key={a.id} h={0}><a.View ver={ver} onClose={() => setAppOpen(null)} /></Lazy>)}
       {champSel && <Lazy h={0}><ChampSheet name={champSel} board={data.insights?.champBoard} players={players} ver={ver} onClose={() => setChampSel(null)} /></Lazy>}
       {vidSrc && <VideoModal src={vidSrc} onClose={() => setVidSrc(null)} />}
       {memberOpen && <MemberModal me={mem} tags={tags} prof={mem ? profs[mem.id] : null} champs={champList} players={players} myFavs={comm.myFavs} startTab={memberTab} onClose={() => { setMemberOpen(false); setMemberTab(''); }} onChange={refreshAll} />}
