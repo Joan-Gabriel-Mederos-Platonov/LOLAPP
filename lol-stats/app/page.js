@@ -25,7 +25,11 @@ const Monthly = part(() => import('./insights'), 'Monthly');
 const ChampSheet = part(() => import('./insights'), 'ChampSheet');
 // «Apps»: ventanas que se abren encima de la página desde el menú «Más». Para añadir otra, registrarla aquí.
 const APPS = [{ id: 'ruleta', label: 'Ruleta', View: part(() => import('./roulette'), 'default') },
-  { id: 'parches', label: 'Parches', View: part(() => import('./patches'), 'default') }];
+  { id: 'parches', label: 'Parches', View: part(() => import('./patches'), 'default') },
+  { id: 'draft', label: 'Draft del grupo', View: part(() => import('./draft'), 'default') },
+  { id: 'logros', label: 'Álbum de logros', View: part(() => import('./achievements'), 'default') },
+  { id: 'buscador', label: 'Buscador', View: part(() => import('./codex'), 'default') },
+  { id: 'calendario', label: 'Calendario', View: part(() => import('./calendar'), 'default') }];
 const Story = part(() => import('./story'), 'Story');
 const MembersGrid = part(() => import('./story'), 'MembersGrid');
 const AdminPanel = part(() => import('./admin'), 'default');
@@ -768,7 +772,7 @@ export default function Home() {
           ) : <Lazy h={260}><AdminPanel data={data} gid={gid} admin={admin} pw={pw} maint={!!comm.maintenance} membersOnly={comm.membersOnly !== false} challenges={comm.challenges} reloadTags={loadTags} reload={() => load(gid)} load={load} /></Lazy>}
         </div>
       )}
-      {APPS.map((a) => appOpen === a.id && <Lazy key={a.id} h={0}><a.View ver={ver} onClose={() => setAppOpen(null)} /></Lazy>)}
+      {APPS.map((a) => appOpen === a.id && <Lazy key={a.id} h={0}><a.View ver={ver} players={players} ins={data.insights} duos={data.duos} champById={champById} onClose={() => setAppOpen(null)} /></Lazy>)}
       {champSel && <Lazy h={0}><ChampSheet name={champSel} board={data.insights?.champBoard} players={players} ver={ver} onClose={() => setChampSel(null)} /></Lazy>}
       {vidSrc && <VideoModal src={vidSrc} onClose={() => setVidSrc(null)} />}
       {memberOpen && <MemberModal me={mem} tags={tags} prof={mem ? profs[mem.id] : null} champs={champList} players={players} myFavs={comm.myFavs} startTab={memberTab} onClose={() => { setMemberOpen(false); setMemberTab(''); }} onChange={refreshAll} />}
