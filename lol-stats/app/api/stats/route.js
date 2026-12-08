@@ -44,7 +44,7 @@ function buildCombos(rows, size) {
     const g = (agg[key] ||= { champs, games: 0, wins: 0 });
     g.games++; if (team[0].win) g.wins++;
   }
-  return Object.values(agg).filter((g) => g.games >= 2).sort((a, b) => b.wins / b.games - a.wins / a.games || b.games - a.games).slice(0, 150);
+  return Object.values(agg).filter((g) => g.games >= 3).sort((a, b) => b.games - a.games || b.wins / b.games - a.wins / a.games).slice(0, 300);
 }
 
 async function compute(req) {
