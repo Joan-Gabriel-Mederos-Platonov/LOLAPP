@@ -67,7 +67,7 @@ async function runInner(req, ctx) {
 
   // Diagnóstico (solo administrador/cron): /api/refresh?key=...&diag=Zacker compara lo que Riot lista con lo guardado
   const diagName = new URL(req.url).searchParams.get('diag');
-  if (diagName && privileged) return NextResponse.json(await diagnose(sb, diagName));
+  if (diagName && privileged) return NextResponse.json(await diagnose(sb, diagName, new URL(req.url).searchParams.get('desde')));
 
   // Solo miembros con sesión (o administrador / cron) pueden gastar cuota de Riot
   if (!privileged) {
@@ -235,7 +235,9 @@ async function runInner(req, ctx) {
   return NextResponse.json({ processed, pending: pending || 0, log });
 }
 
-async function diagnose(sb, name) {
+async function diagnose(sb, name, desde) {
+  const from = desde && /^\d{4}-\d{2}-\d{2}$/.test(desde) ? Math.floor(Date.parse(`${desde}T00:00:00Z`) / 1000) : null;
+  if (from) return diagnoseAll(sb, name, from);
   const { data: pl } = await sb.from('players').select('id,game_name,tag_line,puuid').ilike('game_name', `%${name}%`);
   const out = [];
   for (const p of (pl || []).filter((x) => x.puuid).slice(0, 3)) {
@@ -266,4 +268,39 @@ async function diagnose(sb, name) {
     out.push(res);
   }
   return { diag: name, cuentas: out };
+}
+
+// Con &desde=2025-11-01: lista TODAS las partidas (sin filtro) desde esa fecha y cuenta las que no están guardadas, por modo y mes
+async function diagnoseAll(sb, name, from) {
+  const { data: pl } = await sb.from('players').select('game_name,tag_line,puuid').ilike('game_name', `%${name}%`);
+  const p = (pl || []).find((x) => x.puuid);
+  if (!p) return { error: 'cuenta no encontrada' };
+  const ids = [];
+  for (let start = 0; start < 3000; start += 100) {
+    const page = await getMatchIds(p.puuid, from, start);
+    if (!page) break;
+    ids.push(...page);
+    if (page.length < 100) break;
+  }
+  const have = new Set();
+  for (let i = 0; i < ids.length; i += 100) {
+    const chunk = ids.slice(i, i + 100);
+    const { data: a } = await sb.from('participants').select('match_id').eq('puuid', p.puuid).in('match_id', chunk);
+    (a || []).forEach((r) => have.add(r.match_id));
+    const { data: b } = await sb.from('matches').select('match_id').in('match_id', chunk);
+    (b || []).forEach((r) => have.add(r.match_id));
+  }
+  const missing = ids.filter((id) => !have.has(id));
+  const resumen = {};
+  let visto = 0;
+  const t0 = Date.now();
+  for (const id of missing) {
+    if (Date.now() - t0 > 25000) break;
+    const m = await getMatch(id);
+    visto++;
+    if (!m?.info) continue;
+    const k = `${new Date(m.info.gameStartTimestamp).toISOString().slice(0, 7)} cola ${m.info.queueId}`;
+    resumen[k] = (resumen[k] || 0) + 1;
+  }
+  return { cuenta: `${p.game_name}#${p.tag_line}`, desde: new Date(from * 1000).toISOString().slice(0, 10), riot_lista_total: ids.length, ya_vistas: have.size, sin_ver: missing.length, detalle_revisadas: visto, resumen_por_mes_y_cola: resumen };
 }
