@@ -19,6 +19,18 @@ const when = (iso) => {
   };
 };
 
+// Secciones cortas y sueltas (sin campeones ni objetos, y que no son un modo de juego) → una sola pestaña «Novedades»
+const KEEP = /destacad|highlight|platos|classic|aram|arena|mayhem|caos|campeon|champion|objet|item|correcci|bug|aspectos|skins/i;
+function mergeShort(secs) {
+  const small = (s) => !s.entries.length && s.blocks.length > 0 && s.blocks.length <= 6 && !KEEP.test(s.title);
+  const parts = secs.filter(small);
+  if (parts.length < 2) return secs;
+  const merged = { title: 'Novedades', entries: [], blocks: parts.flatMap((s) => s.blocks.map((b) => ({ sub: s.title, text: b.text }))) };
+  const out = []; let put = false;
+  for (const s of secs) { if (small(s)) { if (!put) { out.push(merged); put = true; } } else out.push(s); }
+  return out;
+}
+
 const Line = ({ t }) => {
   const i = t.indexOf('⇒');
   if (i < 0) return <li>{t}</li>;
@@ -75,7 +87,7 @@ function Detail({ patch }) {
   }, [patch.version]);
 
   const d = st.data;
-  const secs = d?.sections || [];
+  const secs = useMemo(() => mergeShort(d?.sections || []), [d]);
   const cur = secs[Math.min(sec, secs.length - 1)];
   const ql = q.trim().toLowerCase();
   const entries = useMemo(() => (cur ? cur.entries.filter((e) => !ql || e.name.toLowerCase().includes(ql)) : []), [cur, ql]);
