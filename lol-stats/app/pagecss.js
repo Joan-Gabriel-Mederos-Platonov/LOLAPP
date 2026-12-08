@@ -289,4 +289,13 @@ html.bg-paused .aurora::before,html.bg-paused .aurora::after,html.bg-paused .aur
 .adm-meter{height:12px;margin:8px 0;background:rgba(255,255,255,.08);border:1px solid var(--goldline)}
 .adm-meter i{display:block;height:100%;background:linear-gradient(90deg,var(--neon-c),#6ff7ea)}
 .adm-meter.warn i{background:var(--loss)}
+/* Barra superior algo más grande en escritorio */
+@media(min-width:861px){
+.nav{padding-top:17px;padding-bottom:17px}
+.nav .brand{font-size:1.85rem}
+.nav .links a{font-size:.96rem;padding:10px 8px}
+.nav .seg button{font-size:.98rem;padding:11px 14px}
+.nav .cta{padding:10px 16px;font-size:.98rem}
+}
+.ix-sw{margin:0 0 12px!important}
 `;
