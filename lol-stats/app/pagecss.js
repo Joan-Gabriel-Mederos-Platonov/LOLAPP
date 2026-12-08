@@ -468,4 +468,12 @@ main>.wrap,main>.cards,main>.combos,main>.ix-box,main>.chartbox,main>.hours,main
 .rl-crawl .rl-payline{background:rgba(255,215,110,.95);animation:rlpay .32s ease-in-out infinite alternate}
 @keyframes rlpay{from{opacity:.3}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){.rl-crawl .rl-payline{animation:none}}
+
+.tools a.dcbtn{display:inline-flex;align-items:center;justify-content:center;color:var(--gold-hi);background:transparent;border:1px solid var(--goldline);border-radius:2px;text-decoration:none;transition:background .15s,border-color .15s,color .15s}
+.tools a.dcbtn:hover{border-color:#8c9eff;color:#c5cdff;background:rgba(88,101,242,.16)}
+.tools a.dcbtn:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+
+@media(max-width:560px){.nav .brand{font-size:1.3rem}.tools{gap:3px}.tools .ico-btn{min-width:34px!important;padding:7px 8px!important}.nav .cta{padding:8px 10px}.nav .seg button{font-size:.78rem;padding:9px 4px}}
+@media(max-width:560px){.nav{column-gap:6px}}
+@media(max-width:400px){.nav .brand{display:none}}
 `;
