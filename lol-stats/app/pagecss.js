@@ -171,6 +171,18 @@ html.bg-paused .aurora::before,html.bg-paused .aurora::after,html.bg-paused .aur
 .cm-zero b{color:var(--gold-hi);font-weight:600}
 
 .combos .lp-ctl{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:12px}
+.combo-cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:start}
+.combo-cols section{min-width:0}
+.combo-h.gold{color:#c8aa6e}
+.combo.lead{border-color:#c8aa6e;box-shadow:inset 3px 0 0 #c8aa6e}
+.combo.worst.lead{border-color:#ff4655;box-shadow:inset 3px 0 0 #ff4655}
+.combo-cols .combo{padding:10px 12px;gap:8px 12px}
+.combo-cols .combo-ch{gap:6px}
+.combo-cols .combo-ch li{width:54px}
+.combo-cols .combo-ch img{width:42px;height:42px}
+.combo-cols .combo-st{margin-left:auto}
+.combo-cols .combo-st strong{font-size:1.3rem}
+@media(max-width:1100px){.combo-cols{grid-template-columns:1fr}}
 .combo-duel{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
 .combo-duel>div{min-width:0}
 .combo-h{margin:0 0 6px;font-size:.78rem;letter-spacing:.1em;text-transform:uppercase;font-weight:600;color:#19f0e0}
