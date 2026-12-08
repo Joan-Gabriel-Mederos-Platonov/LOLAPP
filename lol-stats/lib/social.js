@@ -435,3 +435,77 @@ export async function checkHealth(sb) {
   if (r.ok) await sb.from('site_flags').upsert({ key: 'health_alert_at', value: String(Date.now()) }, { onConflict: 'key' });
   return { ok: r.ok, sent: r.ok, reason: r.ok ? 'Aviso de datos sin actualizar enviado.' : r.reason, text };
 }
+
+// ---------- Avisos con humor: rachas de derrotas y victorias ----------
+const LOSS_AT = [4, 6, 8, 10];
+const WIN_AT = [6, 8, 10, 12];
+const LOSS_MSG = {
+  4: (n) => `**${n}** lleva 4 derrotas seguidas en ranked. Que alguien le prepare una tila.`,
+  6: (n) => `**${n}** va por 6 derrotas seguidas. Se pide un minuto de silencio por sus LP.`,
+  8: (n) => `**${n}** acumula 8 derrotas seguidas. Esto ya es una investigación oficial.`,
+  10: (n) => `**${n}** lleva 10 derrotas seguidas. Que apague el ordenador, por favor.`,
+};
+const WIN_MSG = {
+  6: (n) => `**${n}** lleva 6 victorias seguidas. Que alguien lo vigile.`,
+  8: (n) => `**${n}** suma 8 victorias seguidas. ¿Smurf o simple suerte?`,
+  10: (n) => `**${n}** va por 10 victorias seguidas. Esto ya es sospechoso.`,
+  12: (n) => `**${n}** lleva 12 victorias seguidas. Que le hagan un control antidopaje.`,
+};
+export async function checkFunny(sb) {
+  const { data: flag } = await sb.from('site_flags').select('value').eq('key', 'funny_state').maybeSingle();
+  let state = {};
+  try { state = flag?.value ? JSON.parse(flag.value) : {}; } catch {}
+  const first = !flag;
+  const { data: players } = await sb.from('players').select('*');
+  const mains = pickMains(players);
+  const acc = accountsOf(players, mains);
+  const puuidOwner = {};
+  for (const [mid, ids] of Object.entries(acc)) for (const id of ids) { const p = (players || []).find((x) => x.id === id); if (p?.puuid) puuidOwner[p.puuid] = Number(mid); }
+  const puuids = Object.keys(puuidOwner);
+  if (!puuids.length) return { ok: true, sent: false, reason: 'Sin cuentas vinculadas.' };
+  const r5 = await sb.from('meta').select('value').eq('key', 'r5_queue').maybeSingle();
+  const queues = [420, 440, ...String(r5.data?.value || '').split(',').map(Number).filter(Boolean)];
+  const since = Date.now() - 21 * DAY;
+  const games = {};
+  for (let from = 0; from < 6000; from += 1000) {
+    const { data, error } = await sb.from('participants').select('puuid,win,game_start').in('puuid', puuids).in('queue_id', queues).gte('game_start', since).order('game_start', { ascending: false }).range(from, from + 999);
+    if (error) return { ok: false, sent: false, reason: 'No se pudieron leer las partidas.' };
+    for (const g of data || []) (games[puuidOwner[g.puuid]] ||= []).push(g);
+    if (!data || data.length < 1000) break;
+  }
+  const nm = (id) => { const p = (players || []).find((x) => x.id === Number(id)); return p ? String(p.game_name).replace(/^kbt\s*/i, '').replace(/#.*/, '') : '—'; };
+  const next = {}, lines = [];
+  for (const [mid, list] of Object.entries(games)) {
+    list.sort((a, b) => Number(b.game_start) - Number(a.game_start));
+    const type = list[0].win ? 'W' : 'L';
+    let n = 0; for (const g of list) { if (!!g.win === (type === 'W')) n++; else break; }
+    const steps = type === 'W' ? WIN_AT : LOSS_AT;
+    const hit = [...steps].reverse().find((s) => n >= s);
+    if (!hit) continue;
+    next[mid] = `${type}${hit}`;
+    const prev = state[mid];
+    const same = prev && prev[0] === type;
+    if (!first && (!same || Number(prev.slice(1)) < hit)) lines.push((type === 'W' ? WIN_MSG : LOSS_MSG)[hit](nm(mid)));
+  }
+  const save = () => sb.from('site_flags').upsert({ key: 'funny_state', value: JSON.stringify(next) }, { onConflict: 'key' });
+  if (!lines.length) { await save(); return { ok: true, sent: false, reason: first ? 'Primera ejecución: a partir de ahora se avisará de las rachas.' : 'Sin rachas nuevas.' }; }
+  const r = await discord(lines.join('\n'));
+  if (!r.ok) return { ok: false, sent: false, reason: r.reason, text: lines.join('\n') }; // no avanza: se reintenta
+  await save();
+  return { ok: true, sent: true, text: lines.join('\n') };
+}
+
+// ---------- Aviso de capacidad de la base de datos (plan gratuito: 500 MB) ----------
+export async function checkCapacity(sb) {
+  let size = null;
+  try { const { data, error } = await sb.rpc('kbt_db_size'); if (!error && data != null) size = Number(data); } catch {}
+  if (size == null) return { ok: true, sent: false, reason: 'Falta la función kbt_db_size en Supabase (SQL del panel de salud).' };
+  const pct = size / (500 * 1024 * 1024);
+  const { data: fl } = await sb.from('site_flags').select('value').eq('key', 'db_alert_at').maybeSingle();
+  const at = fl ? Number(fl.value) : 0;
+  if (pct < 0.75) { if (at) await sb.from('site_flags').delete().eq('key', 'db_alert_at'); return { ok: true, sent: false, reason: `Base de datos al ${Math.round(pct * 100)}%.`, pct }; }
+  if (pct < 0.8 || (at && Date.now() - at < 7 * DAY)) return { ok: true, sent: false, reason: `Base de datos al ${Math.round(pct * 100)}%.`, pct };
+  const r = await discord(`Aviso: la base de datos de KBT Stats ha llegado al ${Math.round(pct * 100)}% del límite gratuito (${Math.round(size / 1048576)} MB de 500 MB). Conviene limpiar datos antiguos o revisar el plan.`);
+  if (r.ok) await sb.from('site_flags').upsert({ key: 'db_alert_at', value: String(Date.now()) }, { onConflict: 'key' });
+  return { ok: r.ok, sent: r.ok, reason: r.ok ? 'Aviso de capacidad enviado.' : r.reason, pct };
+}
