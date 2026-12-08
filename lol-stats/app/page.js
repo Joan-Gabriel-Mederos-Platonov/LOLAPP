@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import { queueName, eloValue, ALLOWED_QUEUES } from '@/lib/queues';
+import { queueName, eloValue, R5_QUEUE, QUEUE_ORDER } from '@/lib/queues';
 import { TIER_COLOR, APEX, nick, pct, entry, tierName, iconUrl, hide, Emblem, Avatar, ago, kdaOf, short, Wr, heatStyle } from './ui';
 import { MemberModal, LfgBar, VotesPanel, ChallengesPanel, ProfileLine, GoalBar, PTag, FavStrip, PredictionsPanel, HallOfFame, TeamGoals, MaintenanceScreen, COMMUNITY_CSS } from './community';
 import { Distance, lpTotal, WeekRecap, TeamChamps, FormDots, LiveBadge, LiveBanner, Awards, LpChart, RolesGrid, Partners } from './extras';
@@ -20,12 +20,12 @@ const Story = part(() => import('./story'), 'Story');
 const MembersGrid = part(() => import('./story'), 'MembersGrid');
 const AdminPanel = part(() => import('./admin'), 'default');
 
-const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['ranked5s', 'Ranked 5s'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['roles', 'Roles'], ['duos', 'Duos'], ['combos', 'Combos'], ['premios', 'Premios'], ['objetivos', 'Objetivos'], ['retos', 'Retos'], ['evolucion', 'Evolución'], ['horarios', 'Horarios'], ['comparador', 'Comparar'], ['temporadas', 'Temporadas'], ['kbt', 'KBT'], ['integrantes', 'Integrantes']];
+const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['roles', 'Roles'], ['duos', 'Duos'], ['combos', 'Combos'], ['premios', 'Premios'], ['objetivos', 'Objetivos'], ['retos', 'Retos'], ['evolucion', 'Evolución'], ['horarios', 'Horarios'], ['comparador', 'Comparar'], ['temporadas', 'Temporadas'], ['kbt', 'KBT'], ['integrantes', 'Integrantes']];
 const WIDE_IDS = ['roles', 'objetivos']; // en pantallas muy anchas salen en la barra, no en «Más»
 const MORE_IDS = ['roles', 'horarios', 'temporadas', 'objetivos', 'retos', 'kbt', 'integrantes']; // en escritorio van dentro de «Más»
 // Integrantes con vídeo de presentación: nombre (para buscar la cuenta) y archivo en /public
 const MEMBERS = [[/monchitoo/i, '/integrante-monchitoo.mp4'], [/jerediaz03/i, '/integrante-jerediaz03.mp4'], [/dimo89/i, '/integrante-dimo89.mp4']];
-const TV_IDS = ['top', 'semana', 'ranking', 'winrates', 'ranked5s', 'maestrias', 'campeones', 'roles', 'duos', 'combos', 'premios', 'objetivos', 'retos', 'evolucion', 'horarios', 'comparador', 'kbt', 'integrantes'];
+const TV_IDS = ['top', 'semana', 'ranking', 'winrates', 'maestrias', 'campeones', 'roles', 'duos', 'combos', 'premios', 'objetivos', 'retos', 'evolucion', 'horarios', 'comparador', 'kbt', 'integrantes'];
 
 export default function Home() {
   const [data, setData] = useState(null);
@@ -306,40 +306,38 @@ export default function Home() {
   const solo = (p) => entry(p, 'RANKED_SOLO_5x5');
   const flex = (p) => entry(p, 'RANKED_FLEX_SR');
   // Solo/Dúo y Flex: recuento oficial de Riot (igual que op.gg). Resto de modos: partidas descargadas.
+  const r5 = (p) => entry(p, 'RANKED_PREMADE_5x5'); // Ranked 5s: cola de equipos de 5 con su propia clasificación
   const stat = (p, q) => {
-    if (q === 420 || q === 440) {
-      const e = q === 420 ? solo(p) : flex(p);
+    if (q === 420 || q === 440 || q === R5_QUEUE) {
+      const e = q === 420 ? solo(p) : q === 440 ? flex(p) : r5(p);
       if (e) return { wins: e.wins, games: e.wins + e.losses };
     }
     return p.modes[q];
   };
-  const totalMain = (p) => ALLOWED_QUEUES.reduce((a, q) => { const m = stat(p, q); if (m) { a.games += m.games; a.wins += m.wins; } return a; }, { games: 0, wins: 0 });
+  const totalMain = (p) => QUEUE_ORDER.reduce((a, q) => { const m = stat(p, q); if (m) { a.games += m.games; a.wins += m.wins; } return a; }, { games: 0, wins: 0 });
   const totalOf = (p) => { const t = totalMain(p); if (p.alt) { const u = totalMain(p.alt); t.games += u.games; t.wins += u.wins; } return t; }; // principal + secundaria juntas
-  // Ranked 5s: cola experimental de equipos de 5 (en Riot es RANKED_PREMADE_5x5). Tiene su propia clasificación.
-  const r5 = (p) => entry(p, 'RANKED_PREMADE_5x5');
-  // Cuenta que se muestra en Ranked 5s: la elegida; si no hay elección, la principal (o la secundaria si solo ella tiene rango)
   const viewOf = (sec, main) => views[`${sec}:${main.id}`] ?? (profs[main.id]?.d === 'alt' ? 'alt' : 'main');
-  const r5Pick = (main) => {
-    const v = views[`ranked5s:${main.id}`] ?? (profs[main.id]?.d === 'alt' ? 'alt' : undefined);
+  // Ranked 5s: cuenta que se muestra por jugador. La elegida; si no hay elección, la principal (o la secundaria si solo ella tiene rango o partidas)
+  const hasR5Of = (x) => !!r5(x) || !!x.modes?.[R5_QUEUE];
+  const hasR5 = players.some((m) => hasR5Of(m) || (m.alt && hasR5Of(m.alt)));
+  const r5Acct = (sec, main) => {
+    const v = views[`${sec}:${main.id}`] ?? (profs[main.id]?.d === 'alt' ? 'alt' : undefined);
     if (main.alt && v) return v === 'alt' ? main.alt : main;
-    return !r5(main) && main.alt && r5(main.alt) ? main.alt : main;
+    return !hasR5Of(main) && main.alt && hasR5Of(main.alt) ? main.alt : main;
   };
-  const r5List = players
-    .filter((m) => r5(m) || (m.alt && r5(m.alt)))
-    .map((main) => { const p = r5Pick(main); return { main, p, e: r5(p) }; })
-    .sort((a, b) => (lpTotal(b.e) ?? -1) - (lpTotal(a.e) ?? -1));
   const members = MEMBERS.map(([re, src]) => ({ p: players.find((x) => re.test(x.name)), src })).filter((m) => m.p);
   // Mejor LP total en Solo/Dúo entre cuenta principal y secundaria (para objetivos y retos)
   const curOf = (m) => { const v = [m, m.alt].filter(Boolean).map((x) => lpTotal(solo(x))).filter((x) => x != null); return v.length ? Math.max(...v) : null; };
   const champList = Object.values(champById).sort((a, b) => a.localeCompare(b));
-  const modeEntry = (p) => (mode === 420 ? solo(p) : flex(p));
+  const modeEntry = (p) => (mode === 420 ? solo(p) : mode === R5_QUEUE ? r5(p) : flex(p));
+  const rankE = (m) => modeEntry(mode === R5_QUEUE ? r5Acct('ranking', m) : m); // entrada con la que se ordena cada jugador
   const modeName = queueName(mode);
   const champsOf = (p) => p.champsQ?.[mode] || [];
-  const ranking = [...players].sort((a, b) => eloValue(modeEntry(b)) - eloValue(modeEntry(a)));
-  const top = ranking.filter((p) => modeEntry(p)).slice(0, 3);
+  const ranking = [...players].sort((a, b) => eloValue(rankE(b)) - eloValue(rankE(a)));
+  const top = ranking.filter((p) => rankE(p)).slice(0, 3);
   const podium = top.length === 3 ? [top[1], top[0], top[2]] : top;
   const byName = Object.fromEntries(players.map((p) => [p.name, p]));
-  const queuesInUse = ALLOWED_QUEUES.filter((q) => players.some((p) => stat(p, q)));
+  const queuesInUse = QUEUE_ORDER.filter((q) => players.some((p) => stat(p, q) || (p.alt && stat(p.alt, q))));
   // Dúos: cada cuenta (principal o secundaria) cuenta para su jugador. Los modos salen de los que tengan partidas, Ranked 5s incluido.
   const memberOf = {};
   for (const m of players) { memberOf[m.name] = m.name; if (m.alt) memberOf[m.alt.name] = m.name; }
@@ -361,6 +359,7 @@ export default function Home() {
   const champOf = (n) => byName[n]?.champs?.[0]?.name;
   // Cuentas secundarias: cada sección recuerda por separado qué cuenta se está viendo
   const pick = (sec, main) => (main.alt && viewOf(sec, main) === 'alt' ? main.alt : main);
+  const acct = (sec, main) => (mode === R5_QUEUE ? r5Acct(sec, main) : pick(sec, main)); // cuenta mostrada, con el criterio de Ranked 5s cuando toca
   const acc = (p, main) => (p !== main ? <small className="acc">{p.name}</small> : null);
   const altSwitch = (sec, main, shownAlt) => {
     if (!main.alt) return null;
@@ -422,12 +421,13 @@ export default function Home() {
     const a = p;
     if (k === 'solo') return eloValue(solo(a));
     if (k === 'flex') return eloValue(flex(a));
+    if (k === 'r5') return eloValue(r5(a));
     if (k === 'games') return (stat(a, mode) || { games: 0 }).games;
     if (k === 'wr') { const m = stat(a, mode); return m && m.games ? m.wins / m.games : -1; }
     if (k === 'kda') return a.games ? (a.k + a.a) / Math.max(a.d, 1) : -1;
     return 0;
   };
-  const tableRows = sort ? [...ranking].sort((x, y) => (sortVal(pick('ranking', y), sort.k) - sortVal(pick('ranking', x), sort.k)) * (sort.dir === 'asc' ? -1 : 1)) : ranking;
+  const tableRows = sort ? [...ranking].sort((x, y) => (sortVal(acct('ranking', y), sort.k) - sortVal(acct('ranking', x), sort.k)) * (sort.dir === 'asc' ? -1 : 1)) : ranking;
   const toggleSort = (k) => setSort((o) => (!o || o.k !== k ? { k, dir: 'desc' } : o.dir === 'desc' ? { k, dir: 'asc' } : null));
   const SortTh = ({ k, children, num }) => (
     <th className={num ? 'num' : ''} aria-sort={sort?.k === k ? (sort.dir === 'desc' ? 'descending' : 'ascending') : 'none'}>
@@ -459,14 +459,14 @@ export default function Home() {
         <i className="progress" aria-hidden="true" />
         <a className="brand" href="#top">KBT</a>
         <div className="links">
-          {SECTIONS.filter(([id]) => (id !== 'temporadas' || data.seasons?.length) && (id !== 'ranked5s' || r5List.length) && (id !== 'integrantes' || members.length) && (id !== 'retos' || comm.challenges?.ok) && (id !== 'objetivos' || data.goals?.items?.length)).map(([id, label]) => <a key={id} href={`#${id}`} aria-current={active === id ? 'location' : undefined} className={`${active === id ? 'cur' : ''} ${MORE_IDS.includes(id) ? 'extra' : ''} ${WIDE_IDS.includes(id) ? 'wide' : ''}`}>{label}</a>)}
+          {SECTIONS.filter(([id]) => (id !== 'temporadas' || data.seasons?.length) && (id !== 'integrantes' || members.length) && (id !== 'retos' || comm.challenges?.ok) && (id !== 'objetivos' || data.goals?.items?.length)).map(([id, label]) => <a key={id} href={`#${id}`} aria-current={active === id ? 'location' : undefined} className={`${active === id ? 'cur' : ''} ${MORE_IDS.includes(id) ? 'extra' : ''} ${WIDE_IDS.includes(id) ? 'wide' : ''}`}>{label}</a>)}
           <a href="#admin" className="extra" onClick={(e) => { e.preventDefault(); openAdmin(); }}>Gestionar</a>
         </div>
         <div className="more">
           <button className={`morebtn ${MORE_IDS.includes(active) ? 'cur' : ''}`} onClick={() => setMoreOpen(!moreOpen)} aria-expanded={moreOpen} aria-haspopup="true">Más <i>▾</i></button>
           {moreOpen && (
             <div className="moremenu" role="menu">
-              {SECTIONS.filter(([id]) => MORE_IDS.includes(id) && (id !== 'temporadas' || data.seasons?.length) && (id !== 'ranked5s' || r5List.length) && (id !== 'integrantes' || members.length) && (id !== 'retos' || comm.challenges?.ok) && (id !== 'objetivos' || data.goals?.items?.length)).map(([id, label]) => <a key={id} href={`#${id}`} role="menuitem" aria-current={active === id ? 'location' : undefined} className={`${active === id ? 'cur' : ''} ${WIDE_IDS.includes(id) ? 'wide' : ''}`} onClick={() => setMoreOpen(false)}>{label}</a>)}
+              {SECTIONS.filter(([id]) => MORE_IDS.includes(id) && (id !== 'temporadas' || data.seasons?.length) && (id !== 'integrantes' || members.length) && (id !== 'retos' || comm.challenges?.ok) && (id !== 'objetivos' || data.goals?.items?.length)).map(([id, label]) => <a key={id} href={`#${id}`} role="menuitem" aria-current={active === id ? 'location' : undefined} className={`${active === id ? 'cur' : ''} ${WIDE_IDS.includes(id) ? 'wide' : ''}`} onClick={() => setMoreOpen(false)}>{label}</a>)}
               <button type="button" role="menuitem" className="instbtn admbtn" onClick={openAdmin}>{showAdmin ? '⚙ Cerrar gestión' : '⚙ Gestionar grupos'}</button>
               {!standalone && (
                 <>
@@ -478,8 +478,9 @@ export default function Home() {
           )}
         </div>
         <div className="seg" role="group" aria-label="Modo de clasificación">
-          <button type="button" className={mode === 420 ? 'on' : ''} aria-pressed={mode === 420} onClick={() => setMode(420)}>Solo/Dúo</button>
-          <button type="button" className={mode === 440 ? 'on' : ''} aria-pressed={mode === 440} onClick={() => setMode(440)}>Flex</button>
+          {[[420, 'Solo/Dúo'], [440, 'Flex'], ...(hasR5 ? [[R5_QUEUE, 'Ranked 5s']] : [])].map(([q, n]) => (
+            <button key={q} type="button" className={mode === q ? 'on' : ''} aria-pressed={mode === q} onClick={() => setMode(q)}>{n}</button>
+          ))}
         </div>
         <div className="tools">
           <button className="ico-btn" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} title={theme === 'dark' ? 'Modo claro' : 'Modo oscuro'} aria-label="Cambiar tema">{theme === 'dark' ? '☀' : '☾'}</button>
@@ -516,9 +517,9 @@ export default function Home() {
       <p className="podium-cap">Podio · {modeName} {podium.length > 0 && <button className="mini" onClick={doShare}>Compartir imagen</button>}</p>
       {podium.length === 0 && <div className="notice">Nadie del grupo tiene rango en {modeName} todavía.</div>}
       {podium.length > 0 && (
-        <section className={`podium ${podium.length < 3 ? 'few' : ''}`} aria-label="Podio de la clasificación Solo/Dúo">
+        <section className={`podium ${podium.length < 3 ? 'few' : ''}`} aria-label={`Podio de la clasificación ${modeName}`}>
           {podium.map((main) => {
-            const p = pick('podio', main);
+            const p = acct('podio', main);
             const place = ranking.indexOf(main) + 1;
             const e = modeEntry(p);
             const ms = stat(p, mode) || { games: 0, wins: 0 };
@@ -546,27 +547,28 @@ export default function Home() {
       )}
 
       <h2 className="sec" id="semana">Resumen de la semana</h2>
-      <WeekRecap players={players} mode={mode} pick={pick} altSw={altSwitch} />
+      <WeekRecap players={players} mode={mode} pick={acct} altSw={altSwitch} />
 
       <h2 className="sec" id="clasificacion">Clasificación</h2>
       <div className="wrap"><table className="rank">
-        <thead><tr><th></th><th>Jugador</th><SortTh k="solo">Solo/Dúo</SortTh><SortTh k="flex">Flex</SortTh><th title={`Distancia en ${modeName}`}>Distancia</th><th>Forma</th><SortTh k="games" num>Partidas</SortTh><SortTh k="wr" num>Winrate</SortTh><SortTh k="kda" num>KDA</SortTh></tr></thead>
+        <thead><tr><th></th><th>Jugador</th><SortTh k="solo">Solo/Dúo</SortTh><SortTh k="flex">Flex</SortTh>{hasR5 && <SortTh k="r5">Ranked 5s</SortTh>}<th title={`Distancia en ${modeName}`}>Distancia</th><th>Forma</th><SortTh k="games" num>Partidas</SortTh><SortTh k="wr" num>Winrate</SortTh><SortTh k="kda" num>KDA</SortTh></tr></thead>
         <tbody>
           {tableRows.map((main, i) => {
-            const p = pick('ranking', main);
+            const p = acct('ranking', main);
             const eloPos = ranking.indexOf(main);
             const aboveM = eloPos > 0 ? ranking[eloPos - 1] : null;
-            const s = solo(p), f = flex(p);
+            const s = solo(p), f = flex(p), r = r5(p);
+            const lead = mode === R5_QUEUE ? r : s; // el color del avatar sigue al modo elegido
             return (
               <tr key={main.id}>
                 <td className="pos">{sort ? i + 1 : eloPos + 1}</td>
-                <td className="c-who"><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={s && TIER_COLOR[s.tier]} /><span className="wbox"><span className="wline"><button className="plink" title={mem ? `Ver ficha de ${nick(main.name)}` : 'Entra como miembro para ver la ficha'} onClick={() => openProfile(main.id)}>{nick(p.name)}</button>{tagOf(main)}</span>{main.alt && <span className="wsub">{altSwitch('ranking', main)}{acc(p, main)}</span>}</span></span>{liveOf(main) && <div className="rank-live"><LiveBadge info={liveOf(main)} champById={champById} /></div>}</td>
-                {[s, f].map((e, k) => (
-                  <td key={k} className={k === 0 ? 'c-solo' : 'c-flex'} data-l={k === 0 ? 'Solo/Dúo' : 'Flex'}>
+                <td className="c-who"><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={lead && TIER_COLOR[lead.tier]} /><span className="wbox"><span className="wline"><button className="plink" title={mem ? `Ver ficha de ${nick(main.name)}` : 'Entra como miembro para ver la ficha'} onClick={() => openProfile(main.id)}>{nick(p.name)}</button>{tagOf(main)}</span>{main.alt && <span className="wsub">{altSwitch('ranking', main, mode === R5_QUEUE ? p !== main : undefined)}{acc(p, main)}</span>}</span></span>{liveOf(main) && <div className="rank-live"><LiveBadge info={liveOf(main)} champById={champById} /></div>}</td>
+                {[s, f, ...(hasR5 ? [r] : [])].map((e, k) => (
+                  <td key={k} className={['c-solo', 'c-flex', 'c-r5'][k]} data-l={['Solo/Dúo', 'Flex', 'Ranked 5s'][k]}>
                     {e ? <span className="eloc"><Emblem e={e} size={34} /><span className="t">{tierName(e)}<small>{e.leaguePoints} LP · {e.wins}V {e.losses}D</small></span></span> : <span className="dim">Sin clasificar</span>}
                   </td>
                 ))}
-                <td className="c-dist"><Distance e={modeEntry(p)} above={aboveM ? modeEntry(pick('ranking', aboveM)) : null} aboveName={aboveM ? nick(aboveM.name) : ''} /></td>
+                <td className="c-dist"><Distance e={modeEntry(p)} above={aboveM ? modeEntry(acct('ranking', aboveM)) : null} aboveName={aboveM ? nick(aboveM.name) : ''} /></td>
                 <td className="c-form"><FormDots p={p} /></td>
                 <td className="num c-g" data-l="Partidas">{(stat(p, mode) || { games: 0 }).games}</td>
                 <td className="num c-wr" data-l="Winrate"><Wr wins={(stat(p, mode) || { wins: 0 }).wins} games={(stat(p, mode) || { games: 0 }).games} /></td>
@@ -574,7 +576,7 @@ export default function Home() {
               </tr>
             );
           })}
-          {!players.length && <tr><td colSpan="9" className="dim">Este grupo no tiene jugadores todavía.</td></tr>}
+          {!players.length && <tr><td colSpan={hasR5 ? 10 : 9} className="dim">Este grupo no tiene jugadores todavía.</td></tr>}
         </tbody>
       </table></div>
 
@@ -586,7 +588,7 @@ export default function Home() {
             <tr key={main.id}>
               <td><span className="who">{nick(p.name)}{tagOf(main)}{acc(p, main)}{altSwitch('winrates', main)}</span></td>
               {queuesInUse.map((q) => {
-                const m = stat(p, q);
+                const m = stat(q === R5_QUEUE ? r5Acct('winrates', main) : p, q);
                 return <td key={q} className="heat" style={m ? heatStyle(m.wins, m.games) : {}}>{m ? <>{pct(m.wins, m.games)}% <small>({m.games})</small></> : <span className="dim">–</span>}</td>;
               })}
             </tr>
@@ -594,34 +596,6 @@ export default function Home() {
         </tbody>
       </table></div>
 
-
-      {r5List.length > 0 && (
-        <>
-          <h2 className="sec" id="ranked5s">Ranked 5s</h2>
-          <div className="wrap"><table className="rank">
-            <thead><tr><th></th><th>Jugador</th><th>Ranked 5s</th><th>Distancia</th><th className="num">Partidas</th><th className="num">Winrate</th></tr></thead>
-            <tbody>
-              {r5List.map(({ main, p, e }, i) => {
-                const prev = i > 0 ? r5List[i - 1].main : null;
-                const above = i > 0 ? r5List[i - 1].e : null;
-                const games = e ? e.wins + e.losses : 0;
-                return (
-                  <tr key={main.id}>
-                    <td className="pos">{i + 1}</td>
-                    <td className="c-who"><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={e && TIER_COLOR[e.tier]} /><span className="wbox"><span className="wline"><button className="plink" title={mem ? `Ver ficha de ${nick(main.name)}` : 'Entra como miembro para ver la ficha'} onClick={() => openProfile(main.id)}>{nick(p.name)}</button>{tagOf(main)}</span>{main.alt && <span className="wsub">{altSwitch('ranked5s', main, p !== main)}{acc(p, main)}</span>}</span></span></td>
-                    <td data-l="Ranked 5s">
-                      {e ? <span className="eloc"><Emblem e={e} size={34} /><span className="t">{tierName(e)}<small>{e.leaguePoints} LP · {e.wins}V {e.losses}D</small></span></span> : <span className="dim">Sin clasificar en esta cuenta</span>}
-                    </td>
-                    <td className="c-dist"><Distance e={e} above={above} aboveName={prev ? nick(prev.name) : ''} /></td>
-                    <td className="num c-g" data-l="Partidas">{games}</td>
-                    <td className="num c-wr" data-l="Winrate"><Wr wins={e ? e.wins : 0} games={games} /></td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table></div>
-        </>
-      )}
 
       <h2 className="sec" id="maestrias">Maestrías</h2>
       <div className="cards">
@@ -648,7 +622,7 @@ export default function Home() {
 
       <h2 className="sec" id="campeones">Campeones más usados · {modeName}</h2>
       <div className="cards">
-        {players.map((main) => { const p = pick('campeones', main); return (
+        {players.map((main) => { const p = acct('campeones', main); return (
           <article className="card" key={main.id}>
             <div className="banner">
               {champsOf(p)[0] && <img src={`https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${champsOf(p)[0].name}_0.jpg`} alt="" loading="lazy" onError={hide} />}
@@ -726,7 +700,7 @@ export default function Home() {
       <Defer h={470}><Hours players={players} /></Defer>
 
       <h2 className="sec" id="comparador">Comparador 1 vs 1</h2>
-      <Defer h={520}><Compare players={players} mode={mode} duos={data.duos} totalOf={totalMain} champById={champById} pick={pick} altSw={altSwitch} /></Defer>
+      <Defer h={520}><Compare players={players} mode={mode} duos={data.duos} totalOf={totalMain} champById={champById} pick={acct} altSw={altSwitch} /></Defer>
 
       {data.seasons?.length > 0 && (
         <>
