@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db, fetchAll } from '@/lib/supabase';
-import { ALLOWED_QUEUES, eloValue } from '@/lib/queues';
+import { ALLOWED_QUEUES, R5_QUEUE, eloValue } from '@/lib/queues';
 import { canSeeData } from '@/lib/session';
 import { isAdmin } from '@/lib/auth';
 import { buildSeries, valueAt, lpTotal, toMs } from '@/lib/social';
@@ -108,6 +108,13 @@ async function compute(req) {
   if (puuids.length) {
     try { rows = await loadRows(`${BASE},position`); } catch { rows = await loadRows(BASE); } // sin mejoras-3.sql aún no existe "position"
   }
+  // Ranked 5s: /api/refresh guarda su número de cola real al detectarla; aquí sus partidas se reúnen en la cola virtual R5_QUEUE
+  let r5ids = [];
+  try { const { data: m } = await sb.from('meta').select('value').eq('key', 'r5_queue').maybeSingle(); r5ids = String(m?.value || '').split(',').map(Number).filter(Boolean); } catch {}
+  if (puuids.length && r5ids.length) {
+    const r5rows = await fetchAll(() => sb.from('participants').select(`${BASE},position`).in('puuid', puuids).in('queue_id', r5ids).gte('game_start', seasonStartMs).order('match_id').order('puuid')).catch(() => []);
+    for (const r of r5rows) rows.push({ ...r, queue_id: R5_QUEUE });
+  }
 
   const teamC = {};
   const byPuuid = {};
@@ -156,19 +163,13 @@ async function compute(req) {
   // Combos de campeones (Solo/Dúo en pareja, Flex y Ranked 5s con equipo completo)
   let combos = { duo: [], flex: [], r5: [], r5Known: false };
   try {
-    let r5ids = [];
-    try { const { data: m } = await sb.from('meta').select('value').eq('key', 'r5_queue').maybeSingle(); r5ids = String(m?.value || '').split(',').map(Number).filter(Boolean); } catch {}
-    let r5rows = [];
-    if (puuids.length && r5ids.length) {
-      const cols = `${BASE},position`;
-      r5rows = await fetchAll(() => sb.from('participants').select(cols).in('puuid', puuids).in('queue_id', r5ids).gte('game_start', seasonStartMs).order('match_id').order('puuid')).catch(() => []);
-    }
+    const r5r = rows.filter((r) => r.queue_id === R5_QUEUE);
     combos = {
       duo: buildCombos(rows.filter((r) => r.queue_id === 420), 2),
       flex: buildCombos(rows.filter((r) => r.queue_id === 440), 5),
-      r5: buildCombos(r5rows, 5),
+      r5: buildCombos(r5r, 5),
       r5Known: r5ids.length > 0,
-      lines: { flex: buildLines(rows.filter((r) => r.queue_id === 440), 5), r5: buildLines(r5rows, 5) },
+      lines: { flex: buildLines(rows.filter((r) => r.queue_id === 440), 5), r5: buildLines(r5r, 5) },
     };
   } catch (e) { console.error('combos', e); }
 
@@ -218,8 +219,8 @@ async function compute(req) {
     const snapsP = sb.from('season_snapshots').select('label,player_id,player_name,ranks,saved_at').in('player_id', pidAll).order('saved_at', { ascending: false });
     const [hist, { data: snaps, error: se }] = await Promise.all([histP, snapsP]);
     for (const h of hist || []) {
-      const q = h.queue_type === 'RANKED_SOLO_5x5' ? 420 : 440;
-      const pl = (lp[h.player_id] ||= { 420: [], 440: [] });
+      const q = h.queue_type === 'RANKED_SOLO_5x5' ? 420 : h.queue_type === 'RANKED_PREMADE_5x5' ? R5_QUEUE : 440;
+      const pl = (lp[h.player_id] ||= { 420: [], 440: [], [R5_QUEUE]: [] });
       pl[q].push([h.at, eloValue({ tier: h.tier, rank: h.rank, leaguePoints: h.lp }), h.tier, h.rank, h.lp]);
     }
     if (!se) {
@@ -233,7 +234,7 @@ async function compute(req) {
     }
   }
   const teamChamps = Object.fromEntries(Object.entries(teamC).map(([q, m]) => [q, Object.entries(m).map(([name, v]) => ({ name, ...v })).filter((c) => c.games >= 3).sort((a, b) => b.games - a.games).slice(0, 80)]));
-  const withLp = (p) => ({ ...p, lp: lp[p.id] || { 420: [], 440: [] } });
+  const withLp = (p) => ({ ...p, lp: { 420: [], 440: [], [R5_QUEUE]: [], ...(lp[p.id] || {}) } });
   const out2 = out.map((p) => ({ ...withLp(p), alt: p.alt ? withLp(p.alt) : null }));
 
   // Récords con fecha y objetivos del mes (se calculan con las partidas de todas las cuentas del grupo)
