@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getList, getDetail, parseList, parsePatch } from '@/lib/patches';
+import { getList, getDetail, findChanges, parseList, parsePatch } from '@/lib/patches';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -17,6 +17,14 @@ export async function GET(req) {
       let detail = null;
       if (first) { try { const d = await getDetail(first); detail = { lang: d.lang, title: d.title, sections: d.sections.map((s) => ({ t: s.title, entries: s.entries.length, blocks: s.blocks.length })) }; } catch (e) { detail = { error: String(e.message || e).slice(0, 160) }; } }
       return NextResponse.json({ patches: list.length, first3: list.slice(0, 3), detail });
+    }
+    // /api/patches?kind=champion&q=Annie&alt=Annie → cambios de ese campeón (o kind=item) en los últimos parches
+    const kind = url.searchParams.get('kind');
+    if (kind === 'champion' || kind === 'item') {
+      const names = [url.searchParams.get('q'), url.searchParams.get('alt')].filter(Boolean).map((s) => s.slice(0, 60));
+      if (!names.length) return NextResponse.json({ error: 'Falta el nombre.' }, { status: 400 });
+      const r = await findChanges(kind, names);
+      return NextResponse.json({ ok: true, ...r }, { headers: CACHE });
     }
     const v = url.searchParams.get('v');
     if (v) {
