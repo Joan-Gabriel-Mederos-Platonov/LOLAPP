@@ -301,7 +301,7 @@ export function DuoMap({ players, duos, min = 1, modeLabel = '' }) {
 }
 
 /* Mejores combos de campeones: partidas en las que un grupo entero del equipo jugó junto. */
-const COMBO_MIN = 5;
+const COMBO_MIN = { duo: 15, flex: 5, r5: 5 }; // partidas mínimas para que un combo aparezca, por pestaña
 const COMBO_TABS = [
   ['duo', 'Solo/Dúo', 'Parejas de campeones (dos miembros en el mismo equipo)'],
   ['flex', 'Flex', 'Cinco miembros jugando juntos en Flex'],
@@ -329,7 +329,8 @@ function ComboRow({ c, ver, best }) {
 }
 export function Combos({ combos, ver }) {
   const [tab, setTab] = useState('duo');
-  const list = (combos?.[tab] || []).filter((c) => c.games >= COMBO_MIN).slice(0, 5);
+  const min = COMBO_MIN[tab];
+  const list = (combos?.[tab] || []).filter((c) => c.games >= min).slice(0, 5);
   const info = COMBO_TABS.find((t) => t[0] === tab);
   const most = Math.max(0, ...(combos?.[tab] || []).map((c) => c.games));
   return (
@@ -338,7 +339,7 @@ export function Combos({ combos, ver }) {
         <span className="altsw" role="group" aria-label="Tipo de combo">
           {COMBO_TABS.map(([k, label]) => <button key={k} className={tab === k ? 'on' : ''} aria-pressed={tab === k} onClick={() => setTab(k)}>{label}</button>)}
         </span>
-        <span className="note">{info[2]} · mínimo {COMBO_MIN} partidas</span>
+        <span className="note">{info[2]} · mínimo {min} partidas</span>
       </div>
       {list.length ? (
         <ol className="combo-list" aria-label={`Mejores combos de ${info[1]}`}>
@@ -347,7 +348,7 @@ export function Combos({ combos, ver }) {
       ) : tab === 'r5' && !combos?.r5Known ? (
         <Empty title="Aún no hay partidas de Ranked 5s guardadas" hint="Se detectan solas cuando el equipo completo juega una partida de Ranked 5s y la web se actualiza." />
       ) : (
-        <Empty title={`Todavía no hay combos de ${info[1]} con ${COMBO_MIN} partidas`} hint={most ? `El combo más repetido lleva ${most} ${most === 1 ? 'partida' : 'partidas'}. Hacen falta ${COMBO_MIN} con los mismos campeones.` : 'Aparecerán cuando se repita el mismo combo de campeones en varias partidas.'} />
+        <Empty title={`Todavía no hay combos de ${info[1]} con ${min} partidas`} hint={most ? `El combo más repetido lleva ${most} ${most === 1 ? 'partida' : 'partidas'}. Hacen falta ${min} con los mismos campeones.` : 'Aparecerán cuando se repita el mismo combo de campeones en varias partidas.'} />
       )}
     </div>
   );
