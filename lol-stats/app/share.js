@@ -143,3 +143,52 @@ export async function shareImage(podium, modeName, ranking, modeEntry) {
   x.textAlign = 'center'; x.fillStyle = '#8f9aa8'; x.font = '18px sans-serif'; x.fillText(location.host, W / 2, H - 46);
   return finish(c, 'kbt-podio.png', 'KBT · Podio');
 }
+
+/* ---------- Resumen de la season de un jugador ---------- */
+// d: { nick, games, wins, kda, champ, champGames, bestStreak, hour, duo, duoGames, duoWr }
+export async function shareSummary(d) {
+  const W = 1200, H = 630;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  const art = d.champ ? await loadImg(`https://ddragon.leagueoflegends.com/cdn/img/champion/loading/${d.champ}_0.jpg`) : null;
+  backdrop(x, W, H);
+  const px = W - 60 - 300, py = 60, pw = 300, ph = H - 120;
+  if (art) {
+    const sc = Math.max(pw / art.width, ph / art.height), sw = pw / sc, sh = ph / sc;
+    x.save(); x.beginPath(); x.rect(px, py, pw, ph); x.clip();
+    x.drawImage(art, (art.width - sw) / 2, 0, sw, sh, px, py, pw, ph);
+    const gg = x.createLinearGradient(px, 0, px + pw * 0.6, 0); gg.addColorStop(0, 'rgba(1,10,19,.96)'); gg.addColorStop(1, 'rgba(1,10,19,0)');
+    x.fillStyle = gg; x.fillRect(px, py, pw, ph);
+    x.restore();
+    x.strokeStyle = '#c8aa6e'; x.lineWidth = 2; x.strokeRect(px, py, pw, ph);
+  }
+  const maxW = (art ? px - 30 : W - 70) - 70;
+  x.textAlign = 'left';
+  x.fillStyle = '#c8aa6e'; x.font = '700 30px Georgia, serif'; x.fillText('KBT', 70, 100);
+  x.fillStyle = '#8f9aa8'; x.font = '20px sans-serif'; x.fillText('Resumen de la season', 150, 98);
+  x.fillStyle = '#f0e6d2'; x.font = '700 70px Georgia, serif';
+  let nm = d.nick; while (x.measureText(nm).width > maxW && nm.length > 3) nm = nm.slice(0, -1);
+  x.fillText(nm, 70, 182);
+  x.fillStyle = '#c8aa6e'; x.font = '600 26px sans-serif';
+  x.fillText(`${d.games} partidas · ${d.games ? pct(d.wins, d.games) : 0}% de victorias · KDA ${d.kda}`, 70, 228);
+  const cells = [
+    ['Campeón estrella', d.champ || '–', d.champ ? `${d.champGames} partidas` : ''],
+    ['Mejor racha', String(d.bestStreak || 0), 'victorias seguidas'],
+    ['Hora favorita', d.hour ? d.hour.slice(0, 5) : '–', d.hour || ''],
+    ['Dúo favorito', d.duo || '–', d.duo ? `${d.duoGames} partidas · ${d.duoWr}%` : ''],
+  ];
+  const cw = maxW / 2;
+  cells.forEach(([k, v, s], i) => {
+    const cx = 70 + (i % 2) * cw, cy = 300 + Math.floor(i / 2) * 140;
+    x.fillStyle = 'rgba(200,170,110,.35)'; x.fillRect(cx, cy - 36, cw - 24, 1);
+    x.fillStyle = '#8f9aa8'; x.font = '19px sans-serif'; x.fillText(k, cx, cy - 8);
+    x.fillStyle = '#f0e6d2'; x.font = '700 44px Georgia, serif';
+    let t = v; while (x.measureText(t).width > cw - 30 && t.length > 3) t = t.slice(0, -1);
+    x.fillText(t, cx, cy + 40);
+    x.fillStyle = '#c8aa6e'; x.font = '20px sans-serif'; x.fillText(s, cx, cy + 70);
+  });
+  x.fillStyle = '#8f9aa8'; x.font = '18px sans-serif'; x.textAlign = 'right';
+  x.fillText(`${location.host} · ${new Date().toLocaleDateString('es-ES', { day: '2-digit', month: 'long', year: 'numeric' })}`, art ? px - 24 : W - 70, 590);
+  const slug = String(d.nick).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'jugador';
+  return finish(c, `kbt-resumen-${slug}.png`, `KBT · Resumen de ${d.nick}`);
+}
