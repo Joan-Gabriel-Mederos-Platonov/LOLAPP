@@ -307,10 +307,11 @@ const COMBO_TABS = [
   ['flex', 'Flex', 'Cinco miembros jugando juntos en Flex'],
   ['r5', 'Ranked 5s', 'Cinco miembros jugando juntos en Ranked 5s'],
 ];
-function ComboRow({ c, ver, best, worst }) {
+function ComboRow({ c, ver, lead, tone }) {
   const losses = c.games - c.wins;
+  const cls = ['combo', lead && 'lead', lead && tone === 'good' && 'best', lead && tone === 'bad' && 'worst'].filter(Boolean).join(' ');
   return (
-    <li className={`combo ${best ? 'best' : ''} ${worst ? 'worst' : ''}`}>
+    <li className={cls}>
       <ul className="combo-ch" aria-label={c.champs.map((m) => `${ROLE[m.r] || 'Sin rol'}: ${m.c}`).join(', ')}>
         {c.champs.map((m, i) => (
           <li key={i}>
@@ -327,54 +328,38 @@ function ComboRow({ c, ver, best, worst }) {
     </li>
   );
 }
+const COMBO_SHOW = 5; // combos por columna
+const wrOf = (c) => c.wins / c.games;
+const COMBO_COLS = [
+  ['good', 'Mejor winrate', (a, b) => wrOf(b) - wrOf(a) || b.games - a.games],
+  ['bad', 'Peor winrate', (a, b) => wrOf(a) - wrOf(b) || b.games - a.games],
+  ['n', 'Más jugados', (a, b) => b.games - a.games || wrOf(b) - wrOf(a)],
+];
 export function Combos({ combos, ver }) {
   const [tab, setTab] = useState('duo');
-  const [sort, setSort] = useState('wr');
-  const [more, setMore] = useState(false);
   const min = COMBO_MIN[tab];
-  const all = (combos?.[tab] || []).filter((c) => c.games >= min)
-    .sort((a, b) => (sort === 'wr' ? b.wins / b.games - a.wins / a.games || b.games - a.games : b.games - a.games || b.wins / b.games - a.wins / a.games));
-  const list = all.slice(0, more ? 15 : 5);
-  // Cara a cara: mejor y peor winrate (mismo mínimo de partidas); a igualdad gana el más jugado
-  const byWr = [...all].sort((a, b) => b.wins / b.games - a.wins / a.games || b.games - a.games);
-  const bestC = byWr[0];
-  const worstC = byWr.length > 1 ? [...byWr].sort((a, b) => a.wins / a.games - b.wins / b.games || b.games - a.games)[0] : null;
+  const all = (combos?.[tab] || []).filter((c) => c.games >= min);
   const info = COMBO_TABS.find((t) => t[0] === tab);
   const most = Math.max(0, ...(combos?.[tab] || []).map((c) => c.games));
   return (
     <div className="combos">
       <div className="lp-ctl">
         <span className="altsw" role="group" aria-label="Tipo de combo">
-          {COMBO_TABS.map(([k, label]) => <button key={k} className={tab === k ? 'on' : ''} aria-pressed={tab === k} onClick={() => { setTab(k); setMore(false); }}>{label}</button>)}
-        </span>
-        <span className="altsw" role="group" aria-label="Ordenar combos">
-          <button className={sort === 'wr' ? 'on' : ''} aria-pressed={sort === 'wr'} onClick={() => setSort('wr')}>Mejor winrate</button>
-          <button className={sort === 'n' ? 'on' : ''} aria-pressed={sort === 'n'} onClick={() => setSort('n')}>Más jugados</button>
+          {COMBO_TABS.map(([k, label]) => <button key={k} className={tab === k ? 'on' : ''} aria-pressed={tab === k} onClick={() => setTab(k)}>{label}</button>)}
         </span>
         <span className="note">{info[2]} · mínimo {min} partidas</span>
       </div>
-      {bestC && (
-        <div className="combo-duel">
-          <div>
-            <h3 className="combo-h">Mejor winrate</h3>
-            <ul className="combo-list"><ComboRow c={bestC} ver={ver} best /></ul>
-          </div>
-          <div>
-            <h3 className="combo-h bad">Peor winrate</h3>
-            {worstC ? <ul className="combo-list"><ComboRow c={worstC} ver={ver} worst /></ul> : <p className="note combo-one">Aún no hay un segundo combo con {min} partidas para comparar.</p>}
-          </div>
+      {all.length ? (
+        <div className="combo-cols">
+          {COMBO_COLS.map(([tone, title, cmp]) => (
+            <section key={tone} aria-label={`${title} en ${info[1]}`}>
+              <h3 className={`combo-h ${tone === 'bad' ? 'bad' : ''} ${tone === 'n' ? 'gold' : ''}`}>{title}</h3>
+              <ol className="combo-list">
+                {[...all].sort(cmp).slice(0, COMBO_SHOW).map((c, i) => <ComboRow key={c.champs.map((m) => `${m.r}${m.c}`).join('|')} c={c} ver={ver} lead={i === 0} tone={tone} />)}
+              </ol>
+            </section>
+          ))}
         </div>
-      )}
-      {list.length ? (
-        <>
-          <h3 className="combo-h" style={{ color: '#c8aa6e' }}>{sort === 'wr' ? 'Ranking por winrate' : 'Más jugados'}</h3>
-          <ol className="combo-list" aria-label={`Mejores combos de ${info[1]}`}>
-            {list.map((c, i) => <ComboRow key={c.champs.map((m) => `${m.r}${m.c}`).join('|')} c={c} ver={ver} best={i === 0} />)}
-          </ol>
-          {all.length > 5 && (
-            <button type="button" className="mini" style={{ marginTop: 10 }} aria-expanded={more} onClick={() => setMore((v) => !v)}>{more ? 'Ver menos' : `Ver más (${Math.min(all.length, 15) - 5} más)`}</button>
-          )}
-        </>
       ) : tab === 'r5' && !combos?.r5Known ? (
         <Empty title="Aún no hay partidas de Ranked 5s guardadas" hint="Se detectan solas cuando el equipo completo juega una partida de Ranked 5s y la web se actualiza." />
       ) : (
