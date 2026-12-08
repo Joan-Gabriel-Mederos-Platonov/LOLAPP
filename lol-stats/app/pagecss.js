@@ -207,4 +207,7 @@ html.bg-paused .aurora::before,html.bg-paused .aurora::after,html.bg-paused .aur
 .combo.t-bad .combo-st strong{color:#ff4655}
 .combo-st span{font-size:.78rem;color:#a09b8c}
 @media(max-width:560px){.combo-ch li{width:56px}.combo-ch img{width:42px;height:42px}.combo-st{justify-items:start;text-align:left;margin-left:0}}
+@media(max-width:860px){.rank .c-r5{grid-column:1/-1}}
+.seg button{white-space:nowrap}
+@media(max-width:560px){.nav .seg button{padding:9px 5px;font-size:.8rem}}
 `;
