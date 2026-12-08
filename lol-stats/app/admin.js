@@ -1,10 +1,69 @@
 'use client';
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { nick } from './ui';
 import { MemberAdmin, MaintenanceSwitch } from './community';
 import { tabKeys } from './a11y';
 
-const ADM_TABS = [['estado', 'Estado'], ['jugadores', 'Jugadores'], ['grupos', 'Grupos y temporadas'], ['miembros', 'Miembros'], ['avisos', 'Avisos y copias']];
+const ADM_TABS = [['estado', 'Estado'], ['jugadores', 'Jugadores'], ['grupos', 'Grupos y temporadas'], ['miembros', 'Miembros'], ['avisos', 'Avisos y copias'], ['salud', 'Salud']];
+
+const fmtDate = (ms) => (ms ? new Date(ms).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : '–');
+const ageText = (ms) => { if (!ms) return 'nunca'; const m = Math.floor((Date.now() - ms) / 60000); return m < 1 ? 'ahora mismo' : m < 90 ? `hace ${m} min` : m < 2880 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} días`; };
+const mb = (b) => `${(b / 1048576).toFixed(b < 10485760 ? 1 : 0)} MB`;
+
+function HealthTab({ admin, pw }) {
+  const [h, setH] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const load = useCallback(async () => { const d = await admin({ action: 'health' }); if (d?.health) setH(d.health); }, [admin]);
+  useEffect(() => { load(); }, []);
+  async function backup() {
+    setBusy(true); setNote('Haciendo la copia… puede tardar hasta un minuto.');
+    try {
+      const d = await admin({ action: 'backup_now' });
+      setNote(d?.ok ? `Copia guardada: ${d.name} (${mb(d.bytes)})${d.partial ? '. Algunas tablas quedaron incompletas por tiempo.' : '.'}` : 'No se pudo hacer la copia. Revisa que el almacenamiento de Supabase esté activo.');
+      await load();
+    } catch { setNote('No se pudo hacer la copia.'); }
+    setBusy(false);
+  }
+  if (!h) return <p className="dim">Cargando estado…</p>;
+  const stale = !h.lastRefresh || Date.now() - h.lastRefresh > 3 * 3600_000;
+  const db = h.db;
+  const warn = db.known && db.pct >= 80;
+  const bk = h.backups?.[0];
+  const bkOld = !bk || (bk.at && Date.now() - Date.parse(bk.at) > 9 * 86400_000);
+  return (
+    <>
+      <div className="adm-kpis">
+        <div><b className={stale ? 'adm-bad' : ''}>{ageText(h.lastRefresh)}</b><span>Última actualización de datos</span></div>
+        <div><b>{h.queue ?? '–'}</b><span>Partidas en cola</span></div>
+        <div><b className={h.error ? 'adm-bad' : ''}>{h.error ? 'Con error' : 'Sin errores'}</b><span>Último refresco</span></div>
+        <div><b className={!h.alertsAt || Date.now() - h.alertsAt > 2 * 3600_000 ? 'adm-bad' : ''}>{ageText(h.alertsAt)}</b><span>Último paso del job de avisos</span></div>
+        <div><b>{h.participants ?? '–'}</b><span>Filas de partidas</span></div>
+        <div><b>{h.lpRows ?? '–'}</b><span>Puntos de historial de LP</span></div>
+      </div>
+      {h.error && <section className="adm-card"><h4>Último error de actualización</h4><p className="dim">{fmtDate(h.error.at)} · {h.error.msg}</p></section>}
+      <section className="adm-card">
+        <h4>Base de datos (plan gratuito)</h4>
+        {db.known ? (
+          <>
+            <div className={`adm-meter ${warn ? 'warn' : ''}`} role="img" aria-label={`Base de datos al ${db.pct}% del límite`}><i style={{ width: `${Math.min(db.pct, 100)}%` }} /></div>
+            <p className={warn ? 'adm-bad' : 'dim'}>{mb(db.bytes)} de {mb(db.limit)} ({db.pct}%). {warn ? 'Pasa del 80%: conviene limpiar datos antiguos. También se avisa por Discord.' : 'Todo bien: se avisa por Discord al llegar al 80%.'}</p>
+          </>
+        ) : <p className="dim">Para ver el uso de la base de datos hay que crear una función en Supabase (SQL «salud-y-copias.sql», un solo paso).</p>}
+      </section>
+      <section className="adm-card">
+        <h4>Copias de seguridad semanales</h4>
+        <p className="dim adm-help">Supabase gratis no hace copias. Cada semana se guarda todo (partidas, LP, miembros, votos) comprimido en un almacén privado y se conservan las últimas 4.</p>
+        {bkOld && <p className="adm-bad">{bk ? 'La última copia tiene más de 9 días: revisa el job semanal en cron-job.org.' : 'Todavía no hay ninguna copia.'}</p>}
+        <div className="adm-list">
+          {(h.backups || []).map((f) => <div className="adm-row" key={f.name}><span>{f.name}</span><small className="dim">{f.bytes ? mb(f.bytes) : ''}</small></div>)}
+        </div>
+        <div className="row"><button type="button" disabled={busy} onClick={backup}>{busy ? 'Haciendo copia…' : 'Hacer copia ahora'}</button><button type="button" disabled={busy} onClick={load}>Actualizar estado</button></div>
+        {note && <p className="dim" role="status">{note}</p>}
+      </section>
+    </>
+  );
+}
 
 export default function AdminPanel({ data, gid, admin, pw, maint, membersOnly, challenges, reloadTags, reload, load }) {
   const [tab, setTab] = useState('estado');
@@ -123,6 +182,7 @@ export default function AdminPanel({ data, gid, admin, pw, maint, membersOnly, c
       )}
 
       {tab === 'miembros' && <MemberAdmin part="access" pw={pw} onTags={reloadTags} challenges={challenges} players={data.players} />}
+      {tab === 'salud' && <HealthTab admin={admin} pw={pw} />}
       {tab === 'avisos' && <MemberAdmin part="tools" pw={pw} onTags={reloadTags} challenges={challenges} players={data.players} />}
       </div>
     </>
