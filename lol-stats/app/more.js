@@ -1,6 +1,6 @@
 'use client';
 import { Fragment, useEffect, useState } from 'react';
-import { eloValue } from '@/lib/queues';
+import { eloValue, MODE_KEY, R5_QUEUE, queueName } from '@/lib/queues';
 import { TIER_COLOR, nick, pct, entry, tierName, Emblem, Avatar, Wr, kdaOf, short, iconUrl, hide, heatStyle } from './ui';
 import { LpChart, partnersOf } from './extras';
 import { Empty } from './empty';
@@ -71,10 +71,10 @@ export function Compare({ players, mode, duos, totalOf, champById, pick, altSw }
   if (players.length < 2) return <Empty title="Hacen falta dos jugadores" hint="El comparador se activa cuando el grupo tiene al menos dos jugadores." />;
   const MA = players[Math.min(ia, players.length - 1)], MB = players[Math.min(ib, players.length - 1)];
   const A = pick ? pick('compA', MA) : MA, B = pick ? pick('compB', MB) : MB;
-  const key = mode === 420 ? 'RANKED_SOLO_5x5' : 'RANKED_FLEX_SR';
+  const key = MODE_KEY[mode] || 'RANKED_FLEX_SR';
   const rows = [];
   const num = (label, fa, fb, fmt, low = false) => rows.push({ label, a: fa, b: fb, fmt, low });
-  num('Elo ' + (mode === 420 ? 'Solo/Dúo' : 'Flex'), entry(A, key) ? eloValue(entry(A, key)) : null, entry(B, key) ? eloValue(entry(B, key)) : null, (v, p) => { const e = entry(p, key); return e ? `${tierName(e)} · ${e.leaguePoints} LP` : '–'; });
+  num('Elo ' + queueName(mode), entry(A, key) ? eloValue(entry(A, key)) : null, entry(B, key) ? eloValue(entry(B, key)) : null, (v, p) => { const e = entry(p, key); return e ? `${tierName(e)} · ${e.leaguePoints} LP` : '–'; });
   num('Partidas clasificatorias', totalOf(A).games, totalOf(B).games, (v) => v);
   const wr = (p) => { const t = totalOf(p); return t.games ? (t.wins / t.games) * 100 : null; };
   num('Winrate', wr(A), wr(B), (v) => (v == null ? '–' : `${Math.round(v)}%`));
@@ -164,10 +164,10 @@ export function Profile({ main, mode, ver, champById, duos, stat, onClose, extra
     setNote('Generando imagen…');
     try {
       const { shareCard } = await import('./share');
-      const e = mode === 420 ? solo : flex;
+      const e = mode === 420 ? solo : mode === R5_QUEUE ? r5 : flex;
       const top = champs[0] || topChamp(p);
       const r = await shareCard({
-        nick: nick(p.name), account: p.name, entry: e, modeName: mode === 420 ? 'Solo/Dúo' : 'Flex',
+        nick: nick(p.name), account: p.name, entry: e, modeName: queueName(mode),
         games: sm.games, wins: sm.wins, kda: p.games ? kdaOf(p.k, p.d, p.a) : null,
         champ: top?.name || null, champGames: top?.games || 0, role: favRole(p), bestStreak: p.bestStreak || 0, ver,
       });
@@ -202,7 +202,7 @@ export function Profile({ main, mode, ver, champById, duos, stat, onClose, extra
           ))}
         </div>
         <div className="mkpis">
-          <div><b>{sm.games}</b><span>Partidas {mode === 420 ? 'Solo/Dúo' : 'Flex'}</span></div>
+          <div><b>{sm.games}</b><span>Partidas {queueName(mode)}</span></div>
           <div><b>{pct(sm.wins, sm.games)}%</b><span>Winrate</span></div>
           <div><b>{p.games ? kdaOf(p.k, p.d, p.a) : '–'}</b><span>KDA medio</span></div>
           <div><b>{p.bestStreak || 0}</b><span>Mejor racha</span></div>
@@ -219,7 +219,7 @@ export function Profile({ main, mode, ver, champById, duos, stat, onClose, extra
         {p.streak && p.streak.n >= 2 && <p className={`streak-line ${p.streak.win ? 'w' : 'l'}`}>{p.streak.win ? '🔥 Racha de' : '❄️ Racha de'} {p.streak.n} {p.streak.win ? 'victorias' : 'derrotas'}</p>}
         <div className="mcols">
           <div>
-            <h4>Campeones · {mode === 420 ? 'Solo/Dúo' : 'Flex'}</h4>
+            <h4>Campeones · {queueName(mode)}</h4>
             {champs.length === 0 && <p className="dim">Sin partidas</p>}
             {champs.map((c) => (
               <div className="champ" key={c.name}>
@@ -246,7 +246,7 @@ export function Profile({ main, mode, ver, champById, duos, stat, onClose, extra
             </p>
           </div>
         </div>
-        <h4>Evolución de LP · {mode === 420 ? 'Solo/Dúo' : 'Flex'}</h4>
+        <h4>Evolución de LP · {queueName(mode)}</h4>
         <LpChart players={[p]} mode={mode} compact />
       </div>
     </div>
