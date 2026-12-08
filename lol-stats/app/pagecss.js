@@ -183,6 +183,9 @@ html.bg-paused .aurora::before,html.bg-paused .aurora::after,html.bg-paused .aur
 .combo-cols .combo-st{margin-left:auto}
 .combo-cols .combo-st strong{font-size:1.3rem}
 @media(max-width:1100px){.combo-cols{grid-template-columns:1fr}}
+.combo-none{display:flex;gap:10px;align-items:center;min-height:62px;border-style:dashed}
+.combo-none b{font-size:.68rem;letter-spacing:.06em;text-transform:uppercase;color:#19f0e0;min-width:58px}
+.combo-none span{font-size:.8rem;color:#a09b8c}
 .combo-duel{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
 .combo-duel>div{min-width:0}
 .combo-h{margin:0 0 6px;font-size:.78rem;letter-spacing:.1em;text-transform:uppercase;font-weight:600;color:#19f0e0}
