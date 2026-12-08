@@ -171,6 +171,14 @@ html.bg-paused .aurora::before,html.bg-paused .aurora::after,html.bg-paused .aur
 .cm-zero b{color:var(--gold-hi);font-weight:600}
 
 .combos .lp-ctl{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:12px}
+.combo-duel{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
+.combo-duel>div{min-width:0}
+.combo-h{margin:0 0 6px;font-size:.78rem;letter-spacing:.1em;text-transform:uppercase;font-weight:600;color:#19f0e0}
+.combo-h.bad{color:#ff4655}
+.combo.worst{border-color:#ff4655;box-shadow:inset 3px 0 0 #ff4655}
+.combo.worst .combo-st strong{color:#ff4655}
+.combo-one{margin:0;padding:12px 14px;border:1px dashed rgba(200,170,110,.3)}
+@media(max-width:760px){.combo-duel{grid-template-columns:1fr}}
 .combos .note{font-size:.82rem;color:#a09b8c}
 .combo-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .combo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 18px;padding:12px 14px;background:var(--panel,#0e1a24);border:1px solid rgba(200,170,110,.22)}
