@@ -301,13 +301,14 @@ export function DuoMap({ players, duos, min = 1, modeLabel = '' }) {
 }
 
 /* Mejores combos de campeones: partidas en las que un grupo entero del equipo jugó junto. */
-const COMBO_MIN = { duo: 5, flex: 5, r5: 5 }; // partidas mínimas para que un combo aparezca, por pestaña
+const COMBO_MIN = { duo: 5, flex: 5, r5: 3 };
+const LINE_FALLBACK = { flex: 3 }; // Flex: si en una línea nadie llega a 5 partidas se baja a 3 // partidas mínimas para que un combo aparezca, por pestaña
 const COMBO_TABS = [
   ['duo', 'Solo/Dúo', 'Parejas de campeones (dos miembros en el mismo equipo)'],
-  ['flex', 'Flex', 'Cinco miembros jugando juntos en Flex'],
-  ['r5', 'Ranked 5s', 'Cinco miembros jugando juntos en Ranked 5s'],
+  ['flex', 'Flex', 'Un campeón por línea en partidas de Flex con el equipo completo'],
+  ['r5', 'Ranked 5s', 'Un campeón por línea en partidas de Ranked 5s con el equipo completo'],
 ];
-function ComboRow({ c, ver, lead, tone }) {
+function ComboRow({ c, ver, lead, tone, note }) {
   const losses = c.games - c.wins;
   const cls = ['combo', lead && 'lead', lead && tone === 'good' && 'best', lead && tone === 'bad' && 'worst'].filter(Boolean).join(' ');
   return (
@@ -323,7 +324,7 @@ function ComboRow({ c, ver, lead, tone }) {
       </ul>
       <div className="combo-st">
         <strong>{pct(c.wins, c.games)}%</strong>
-        <span>{c.games} partidas · {c.wins}V {losses}D</span>
+        <span>{c.games} partidas · {c.wins}V {losses}D{note ? ` · ${note}` : ''}</span>
       </div>
     </li>
   );
@@ -335,21 +336,52 @@ const COMBO_COLS = [
   ['bad', 'Peor winrate', (a, b) => wrOf(a) - wrOf(b) || b.games - a.games],
   ['n', 'Más jugados', (a, b) => b.games - a.games || wrOf(b) - wrOf(a)],
 ];
+const LINES = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
+/* Un campeón por línea: el mejor, el peor o el más jugado, entre los que cumplen el mínimo de partidas (Flex baja a 3 si en esa línea nadie llega a 5). */
+function pickLines(lines, tab, cmp) {
+  const min = COMBO_MIN[tab];
+  const fb = LINE_FALLBACK[tab];
+  return LINES.map((pos) => {
+    const pool = lines?.[pos] || [];
+    let use = pool.filter((g) => g.games >= min);
+    let relaxed = false;
+    if (!use.length && fb) { use = pool.filter((g) => g.games >= fb); relaxed = use.length > 0; }
+    const top = [...use].sort(cmp)[0];
+    return { pos, g: top, relaxed, min: relaxed ? fb : min };
+  });
+}
 export function Combos({ combos, ver }) {
   const [tab, setTab] = useState('duo');
+  const byLine = tab !== 'duo';
   const min = COMBO_MIN[tab];
-  const all = (combos?.[tab] || []).filter((c) => c.games >= min);
+  const lineSet = byLine ? combos?.lines?.[tab] : null;
+  const all = byLine ? [] : (combos?.[tab] || []).filter((c) => c.games >= min);
+  const hasLines = byLine && LINES.some((pos) => (lineSet?.[pos] || []).some((g) => g.games >= (LINE_FALLBACK[tab] || min)));
   const info = COMBO_TABS.find((t) => t[0] === tab);
-  const most = Math.max(0, ...(combos?.[tab] || []).map((c) => c.games));
+  const most = Math.max(0, ...(byLine ? LINES.flatMap((pos) => (lineSet?.[pos] || []).map((g) => g.games)) : (combos?.[tab] || []).map((c) => c.games)));
+  const minNote = byLine ? (LINE_FALLBACK[tab] ? `mínimo ${min} partidas por línea (${LINE_FALLBACK[tab]} si nadie llega)` : `mínimo ${min} partidas por línea`) : `mínimo ${min} partidas`;
   return (
     <div className="combos">
       <div className="lp-ctl">
         <span className="altsw" role="group" aria-label="Tipo de combo">
           {COMBO_TABS.map(([k, label]) => <button key={k} className={tab === k ? 'on' : ''} aria-pressed={tab === k} onClick={() => setTab(k)}>{label}</button>)}
         </span>
-        <span className="note">{info[2]} · mínimo {min} partidas</span>
+        <span className="note">{info[2]} · {minNote}</span>
       </div>
-      {all.length ? (
+      {byLine && hasLines ? (
+        <div className="combo-cols">
+          {COMBO_COLS.map(([tone, title, cmp]) => (
+            <section key={tone} aria-label={`${title} en ${info[1]}`}>
+              <h3 className={`combo-h ${tone === 'bad' ? 'bad' : ''} ${tone === 'n' ? 'gold' : ''}`}>{title}</h3>
+              <ol className="combo-list">
+                {pickLines(lineSet, tab, cmp).map(({ pos, g, relaxed, min: m }) => g
+                  ? <ComboRow key={pos} c={{ champs: [{ c: g.c, r: pos }], games: g.games, wins: g.wins }} ver={ver} note={relaxed ? `mín. ${m}` : ''} />
+                  : <li key={pos} className="combo combo-none"><b>{ROLE[pos]}</b><span>Ningún campeón con {LINE_FALLBACK[tab] || min} partidas</span></li>)}
+              </ol>
+            </section>
+          ))}
+        </div>
+      ) : !byLine && all.length ? (
         <div className="combo-cols">
           {COMBO_COLS.map(([tone, title, cmp]) => (
             <section key={tone} aria-label={`${title} en ${info[1]}`}>
@@ -363,7 +395,7 @@ export function Combos({ combos, ver }) {
       ) : tab === 'r5' && !combos?.r5Known ? (
         <Empty title="Aún no hay partidas de Ranked 5s guardadas" hint="Se detectan solas cuando el equipo completo juega una partida de Ranked 5s y la web se actualiza." />
       ) : (
-        <Empty title={`Todavía no hay combos de ${info[1]} con ${min} partidas`} hint={most ? `El combo más repetido lleva ${most} ${most === 1 ? 'partida' : 'partidas'}. Hacen falta ${min} con los mismos campeones.` : 'Aparecerán cuando se repita el mismo combo de campeones en varias partidas.'} />
+        <Empty title={`Todavía no hay datos de ${info[1]} con ${byLine ? (LINE_FALLBACK[tab] || min) : min} partidas`} hint={most ? `El campeón o combo más repetido lleva ${most} ${most === 1 ? 'partida' : 'partidas'}.` : 'Aparecerán cuando el equipo complete partidas juntos.'} />
       )}
     </div>
   );
