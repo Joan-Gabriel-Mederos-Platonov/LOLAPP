@@ -459,4 +459,8 @@ html.bg-paused .aurora::before,html.bg-paused .aurora::after,html.bg-paused .aur
 .cal-events{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
 .cal-events article{padding:12px;border:1px solid rgba(200,170,110,.2);background:rgba(200,170,110,.04)}.cal-events h6{margin:0 0 4px;font-family:var(--head);font-size:1.1rem;color:var(--gold-hi)}.cal-events p{margin:0 0 6px;font-size:.84rem;color:var(--muted);line-height:1.4}.cal-when{color:var(--text)}
 @media(max-width:700px){.dr-row{grid-template-columns:50px 1fr;gap:4px 10px}.dr-champ,.dr-wr{grid-column:1/-1;text-align:left}.ac-rank li{grid-template-columns:24px 1fr;}.ac-rank .ac-bar,.ac-rank small{grid-column:1/-1}.cx-cols{grid-template-columns:1fr}.cal-count div{min-width:54px}}
+
+/* Rendimiento: lo que queda fuera de la pantalla no se calcula ni se dibuja hasta que se acerca (la página es muy larga) */
+main>.wrap,main>.cards,main>.combos,main>.ix-box,main>.chartbox,main>.hours,main>.cmp,main>.week,main>.story{content-visibility:auto;contain-intrinsic-size:auto 600px;overflow-clip-margin:14px}
+.away .mark,.away .dot,.away .live i{animation-play-state:paused}
 `;
