@@ -157,9 +157,10 @@ export default function Home() {
   }
 
   async function admin(body) {
-    const r = await fetch('/api/admin', { method: 'POST', headers: { 'content-type': 'application/json', 'x-admin-password': pw }, body: JSON.stringify(body) });
-    const d = await r.json();
-    if (!r.ok) { setMsg(d.error || 'Error'); return false; }
+    let r;
+    try { r = await fetch('/api/admin', { method: 'POST', headers: { 'content-type': 'application/json', 'x-admin-password': pw }, body: JSON.stringify(body) }); } catch { setMsg('Sin conexión con el servidor.'); return false; }
+    const d = await r.json().catch(() => null);
+    if (!r.ok || !d) { setMsg(d?.error || `El servidor respondió con el error ${r.status}. Revisa en Vercel que el último despliegue esté en Ready y que app/api/admin/route.js sea el archivo nuevo.`); return false; }
     return d;
   }
   async function login() {
