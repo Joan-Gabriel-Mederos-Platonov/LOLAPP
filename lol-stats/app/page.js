@@ -24,7 +24,8 @@ const Tilt = part(() => import('./insights'), 'Tilt');
 const Monthly = part(() => import('./insights'), 'Monthly');
 const ChampSheet = part(() => import('./insights'), 'ChampSheet');
 // «Apps»: ventanas que se abren encima de la página desde el menú «Más». Para añadir otra, registrarla aquí.
-const APPS = [{ id: 'ruleta', label: 'Ruleta', View: part(() => import('./roulette'), 'default') }];
+const APPS = [{ id: 'ruleta', label: 'Ruleta', View: part(() => import('./roulette'), 'default') },
+  { id: 'parches', label: 'Parches', View: part(() => import('./patches'), 'default') }];
 const Story = part(() => import('./story'), 'Story');
 const MembersGrid = part(() => import('./story'), 'MembersGrid');
 const AdminPanel = part(() => import('./admin'), 'default');
