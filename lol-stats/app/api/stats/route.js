@@ -47,6 +47,24 @@ function buildCombos(rows, size) {
   return Object.values(agg).filter((g) => g.games >= 3).sort((a, b) => b.games - a.games || b.wins / b.games - a.wins / a.games).slice(0, 300);
 }
 
+// Por línea: rendimiento de cada campeón en partidas con el equipo completo del grupo (5 miembros)
+function buildLines(rows, size) {
+  const teams = {};
+  for (const r of rows) (teams[`${r.match_id}:${r.team_id}`] ||= []).push(r);
+  const agg = {};
+  for (const team of Object.values(teams)) {
+    if (team.length !== size) continue;
+    for (const r of team) {
+      if (!POS_ORDER.includes(r.position)) continue;
+      const g = (agg[`${r.position}|${r.champion}`] ||= { r: r.position, c: r.champion, games: 0, wins: 0 });
+      g.games++; if (r.win) g.wins++;
+    }
+  }
+  const out = {};
+  for (const pos of POS_ORDER) out[pos] = Object.values(agg).filter((g) => g.r === pos && g.games >= 2).sort((a, b) => b.games - a.games || b.wins - a.wins).slice(0, 60);
+  return out;
+}
+
 async function compute(req) {
   const sb = db();
   // Solo miembros con sesión (o el administrador) pueden ver los datos
@@ -150,6 +168,7 @@ async function compute(req) {
       flex: buildCombos(rows.filter((r) => r.queue_id === 440), 5),
       r5: buildCombos(r5rows, 5),
       r5Known: r5ids.length > 0,
+      lines: { flex: buildLines(rows.filter((r) => r.queue_id === 440), 5), r5: buildLines(r5rows, 5) },
     };
   } catch (e) { console.error('combos', e); }
 
