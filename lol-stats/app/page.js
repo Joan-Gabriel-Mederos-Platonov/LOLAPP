@@ -2,7 +2,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { queueName, eloValue, R5_QUEUE, QUEUE_ORDER } from '@/lib/queues';
 import { TIER_COLOR, APEX, nick, pct, entry, tierName, iconUrl, hide, Emblem, Avatar, ago, kdaOf, short, Wr, heatStyle } from './ui';
-import { MemberModal, LfgBar, VotesPanel, ChallengesPanel, ProfileLine, GoalBar, PTag, FavStrip, PredictionsPanel, HallOfFame, TeamGoals, MaintenanceScreen, COMMUNITY_CSS } from './community';
+import { LfgBar, ProfileLine, GoalBar, PTag, MaintenanceScreen } from './community';
+import { COMMUNITY_CSS } from './community-css';
 import { Distance, lpTotal, WeekRecap, TeamChamps, FormDots, LiveBadge, LiveBanner, Awards, LpChart, RolesGrid, Partners } from './extras';
 import { PAGE_CSS } from './pagecss';
 import { Defer, Lazy, part } from './lazy';
@@ -24,6 +25,13 @@ const Tilt = part(() => import('./insights'), 'Tilt');
 const Monthly = part(() => import('./insights'), 'Monthly');
 const ChampSheet = part(() => import('./insights'), 'ChampSheet');
 // «Apps»: ventanas que se abren encima de la página desde el menú «Más». Para añadir otra, registrarla aquí.
+const MemberModal = part(() => import('./community-panels'), 'MemberModal');
+const VotesPanel = part(() => import('./community-panels'), 'VotesPanel');
+const ChallengesPanel = part(() => import('./community-panels'), 'ChallengesPanel');
+const PredictionsPanel = part(() => import('./community-panels'), 'PredictionsPanel');
+const FavStrip = part(() => import('./community-panels'), 'FavStrip');
+const TeamGoals = part(() => import('./community-panels'), 'TeamGoals');
+const HallOfFame = part(() => import('./community-panels'), 'HallOfFame');
 const APPS = [{ id: 'ruleta', label: 'Ruleta', View: part(() => import('./roulette'), 'default') },
   { id: 'parches', label: 'Parches', View: part(() => import('./patches'), 'default') },
   { id: 'draft', label: 'Draft del grupo', View: part(() => import('./draft'), 'default') },
@@ -126,7 +134,7 @@ export default function Home() {
       .then((r) => r.json()).then((j) => setChampById(Object.fromEntries(Object.values(j.data).map((c) => [Number(c.key), c.id])))).catch(() => {});
     // Con la pestaña oculta no se hace nada; al volver, se pone el reloj al día y se recarga lo que esté antiguo
     let lastSync = Date.now();
-    const tick = setInterval(() => { if (!document.hidden) setNow(Date.now()); }, 30000);
+    const tick = setInterval(() => { if (!document.hidden) setNow(Date.now()); }, 60000);
     const poll = setInterval(() => { if (document.visibilityState === 'visible') { lastSync = Date.now(); loadTags(); } }, 120000);
     const onVis = () => {
       if (document.hidden) return;
@@ -207,6 +215,9 @@ export default function Home() {
         raf = 0;
         const h = root.scrollHeight - window.innerHeight;
         root.style.setProperty('--sp', h > 0 ? String(window.scrollY / h) : '0');
+        // Lejos de la cabecera se pausan las animaciones decorativas (el brillo del título, los puntos que laten): no se ven y no hay que gastar en ellas
+        const away = window.scrollY > 700;
+        if (away !== root.classList.contains('away')) root.classList.toggle('away', away);
       });
     };
     onScroll();
@@ -314,7 +325,7 @@ export default function Home() {
       <style>{COMMUNITY_CSS}</style>
       <style>{PAGE_CSS}</style>
       <MaintenanceScreen kind="members" pw={pw} setPw={setPw} onLogin={login} onMember={() => setMemberOpen(true)} msg={msg} />
-      {memberOpen && <MemberModal me={null} tags={{}} champs={[]} players={[]} onClose={() => setMemberOpen(false)} onChange={refreshAll} />}
+      {memberOpen && <Lazy h={0}><MemberModal me={null} tags={{}} champs={[]} players={[]} onClose={() => setMemberOpen(false)} onChange={refreshAll} /></Lazy>}
     </>
   );
   if (!data) return <main><p className="dim">Cargando…</p></main>;
@@ -531,7 +542,7 @@ export default function Home() {
 
       {comm.maintenance && <div className="mnt-bar" role="status"><b>🔒 La web está cerrada al público.</b><span className="dim">Solo la ves tú como administrador.</span><button type="button" className="mini" onClick={openAdmin}>Gestionar</button></div>}
       <LiveBanner live={live} players={players} champById={champById} />
-      {mem && <FavStrip favs={comm.myFavs} players={players} stats={comm.stats} curOf={curOf} ver={ver} tagOf={tagOf} onEdit={() => { setMemberTab('favoritos'); setMemberOpen(true); }} />}
+      {mem && <Lazy h={0}><FavStrip favs={comm.myFavs} players={players} stats={comm.stats} curOf={curOf} ver={ver} tagOf={tagOf} onEdit={() => { setMemberTab('favoritos'); setMemberOpen(true); }} /></Lazy>}
       <LfgBar lfg={comm.lfg} players={players} me={mem} now={now} onChange={loadTags} />
       <span id="ranking" className="anchor" />
       <p className="podium-cap">Podio · {modeName} {podium.length > 0 && <button className="mini" onClick={doShare}>Compartir imagen</button>}</p>
@@ -698,21 +709,21 @@ export default function Home() {
       <h2 className="sec" id="premios">Premios del grupo</h2>
       <p className="cm-note">En los premios cuentan la cuenta principal y la secundaria de cada jugador juntas.</p>
       <Awards players={players} totalOf={totalOf} champById={champById} ver={ver} />
-      <VotesPanel votes={comm.votes} players={players} me={mem} onChange={loadTags} onLogin={() => setMemberOpen(true)} />
-      <HallOfFame hof={comm.hof} extra={liveRecords} players={players} ver={ver} />
+      <Defer h={320}><VotesPanel votes={comm.votes} players={players} me={mem} onChange={loadTags} onLogin={() => setMemberOpen(true)} /></Defer>
+      <Defer h={260}><HallOfFame hof={comm.hof} extra={liveRecords} players={players} ver={ver} /></Defer>
 
       {data.goals?.items?.length > 0 && (
         <>
           <h2 className="sec" id="objetivos">Objetivos del equipo</h2>
-          <TeamGoals goals={data.goals} />
+          <Defer h={200}><TeamGoals goals={data.goals} /></Defer>
         </>
       )}
 
       {comm.challenges?.ok && (
         <>
           <h2 className="sec" id="retos">Retos del grupo</h2>
-          <ChallengesPanel ch={comm.challenges} preds={comm.preds} players={players} me={mem} curOf={curOf} ver={ver} now={now} onChange={loadTags} onLogin={() => setMemberOpen(true)} />
-          <PredictionsPanel preds={comm.preds} players={players} me={mem} now={now} onChange={loadTags} onLogin={() => setMemberOpen(true)} />
+          <Defer h={360}><ChallengesPanel ch={comm.challenges} preds={comm.preds} players={players} me={mem} curOf={curOf} ver={ver} now={now} onChange={loadTags} onLogin={() => setMemberOpen(true)} /></Defer>
+          <Defer h={260}><PredictionsPanel preds={comm.preds} players={players} me={mem} now={now} onChange={loadTags} onLogin={() => setMemberOpen(true)} /></Defer>
         </>
       )}
 
@@ -775,7 +786,7 @@ export default function Home() {
       {APPS.map((a) => appOpen === a.id && <Lazy key={a.id} h={0}><a.View ver={ver} players={players} ins={data.insights} duos={data.duos} champById={champById} onClose={() => setAppOpen(null)} /></Lazy>)}
       {champSel && <Lazy h={0}><ChampSheet name={champSel} board={data.insights?.champBoard} players={players} ver={ver} onClose={() => setChampSel(null)} /></Lazy>}
       {vidSrc && <VideoModal src={vidSrc} onClose={() => setVidSrc(null)} />}
-      {memberOpen && <MemberModal me={mem} tags={tags} prof={mem ? profs[mem.id] : null} champs={champList} players={players} myFavs={comm.myFavs} startTab={memberTab} onClose={() => { setMemberOpen(false); setMemberTab(''); }} onChange={refreshAll} />}
+      {memberOpen && <Lazy h={0}><MemberModal me={mem} tags={tags} prof={mem ? profs[mem.id] : null} champs={champList} players={players} myFavs={comm.myFavs} startTab={memberTab} onClose={() => { setMemberOpen(false); setMemberTab(''); }} onChange={refreshAll} /></Lazy>}
       {profile && players.find((m) => m.id === profile) && (
         <Lazy h={0}><Profile main={players.find((m) => m.id === profile)} mode={mode} ver={ver} champById={champById} duos={data.duos} stat={stat} onClose={() => setProfile(null)} memberOf={memberOf} defAlt={profs[profile]?.d === 'alt'}
           extra={<><ProfileLine prof={profs[profile]} ver={ver} /><GoalBar goal={profs[profile]?.g} cur={curOf(players.find((m) => m.id === profile))} /></>} /></Lazy>
