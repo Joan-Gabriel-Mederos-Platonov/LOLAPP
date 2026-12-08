@@ -298,4 +298,36 @@ html.bg-paused .aurora::before,html.bg-paused .aurora::after,html.bg-paused .aur
 .nav .cta{padding:10px 16px;font-size:.98rem}
 }
 .ix-sw{margin:0 0 12px!important}
+/* ---------- Ruleta (roulette.js) ---------- */
+.rl-ctl{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;justify-content:space-between;margin-bottom:6px}
+.rl-ctl .ix-chips{margin-bottom:8px}
+.rl-ctl .ix-chips button:disabled{opacity:.5;cursor:default}
+.rl-btns{display:flex;flex-wrap:wrap;gap:8px}
+.rl-btns button{padding:8px 16px;border-radius:0;cursor:pointer}
+.rl-btns button:disabled{opacity:.5;cursor:default}
+.rl-go{font-weight:600}
+.rl-board{display:flex;flex-direction:column;gap:18px;margin-top:8px}
+.rl-top{display:flex;flex-wrap:wrap;gap:22px}
+.rl-sec h4{margin:0 0 10px;font-size:1.05rem;color:var(--gold-hi)}
+.rl-runes{display:flex;flex-wrap:wrap;gap:26px}
+.rl-grp{display:flex;flex-direction:column;gap:8px}
+.rl-tree{font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;color:var(--gold);min-height:1.2em}
+.rl-row{display:flex;flex-wrap:wrap;gap:14px}
+.rl-slot{display:flex;flex-direction:column;align-items:center;gap:6px;max-width:96px}
+.rl-top .rl-slot{max-width:150px}
+.rl-win{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;border:1px solid var(--goldline);background:#050d18;box-shadow:inset 0 0 14px rgba(0,0,0,.8)}
+.rl-win::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(0,0,0,.55),transparent 28%,transparent 72%,rgba(0,0,0,.55))}
+.rl-win.rl-spin{border-color:var(--neon-c);box-shadow:0 0 18px rgba(25,240,224,.35),inset 0 0 14px rgba(0,0,0,.8)}
+.rl-win.rl-done{border-color:var(--gold);animation:rlpop .35s ease-out}
+.rl-win.rl-done::after{display:none}
+.rl-strip{width:100%;will-change:transform}
+.rl-cell{display:flex;align-items:center;justify-content:center;width:100%}
+.rl-cell img{width:100%;height:100%;object-fit:cover;display:block}
+.rl-linetxt{font-family:var(--head);font-size:1.5rem;color:var(--gold-hi)}
+.rl-q{font-family:var(--head);font-size:1.6rem;color:var(--goldline)}
+.rl-lab{font-size:.78rem;line-height:1.2;text-align:center;color:var(--text);min-height:2.4em;overflow-wrap:anywhere}
+.rl-final{margin:0;padding:10px 14px;border-left:3px solid var(--gold);background:rgba(200,170,110,.08);font-size:1rem}
+@keyframes rlpop{0%{transform:scale(.9)}60%{transform:scale(1.06)}100%{transform:scale(1)}}
+@media(max-width:560px){.rl-runes{gap:18px}.rl-row{gap:10px}.rl-top{gap:14px}}
+@media(prefers-reduced-motion:reduce){.rl-win.rl-done{animation:none}}
 `;
