@@ -301,7 +301,7 @@ export function DuoMap({ players, duos, min = 1, modeLabel = '' }) {
 }
 
 /* Mejores combos de campeones: partidas en las que un grupo entero del equipo jugó junto. */
-const COMBO_MIN = { duo: 15, flex: 5, r5: 5 }; // partidas mínimas para que un combo aparezca, por pestaña
+const COMBO_MIN = { duo: 5, flex: 5, r5: 5 }; // partidas mínimas para que un combo aparezca, por pestaña
 const COMBO_TABS = [
   ['duo', 'Solo/Dúo', 'Parejas de campeones (dos miembros en el mismo equipo)'],
   ['flex', 'Flex', 'Cinco miembros jugando juntos en Flex'],
