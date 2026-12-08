@@ -1,235 +1,385 @@
-import { NextResponse } from 'next/server';
-import { db, fetchAll } from '@/lib/supabase';
-import { ALLOWED_QUEUES, eloValue } from '@/lib/queues';
-import { canSeeData } from '@/lib/session';
-import { isAdmin } from '@/lib/auth';
-import { buildSeries, valueAt, lpTotal, toMs } from '@/lib/social';
-import { buildRecords, buildGoals, monthlyLp } from '@/lib/teamstats';
+'use client';
+import { Fragment, useEffect, useState } from 'react';
+import { eloValue } from '@/lib/queues';
+import { TIER_COLOR, nick, pct, entry, tierName, Emblem, Avatar, Wr, kdaOf, short, iconUrl, hide, heatStyle } from './ui';
+import { LpChart, partnersOf } from './extras';
+import { Empty } from './empty';
+import { useDialog } from './a11y';
 
-export const dynamic = 'force-dynamic';
-export const revalidate = 0;
+/* Secciones de la parte baja de la página y la ficha de jugador. Se descargan solo cuando se van a ver. */
 
-export async function GET(req) {
-  try {
-    return await compute(req);
-  } catch (e) {
-    console.error('stats error', e);
-    return NextResponse.json({ error: String(e?.message || e), details: e?.details || e?.hint || null }, { status: 500 });
-  }
-}
-
-// Franja semanal (lunes 0 ... domingo 6) x hora, en hora de Canarias
-const TZ = process.env.APP_TZ || 'Atlantic/Canary';
-const fmtSlot = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, weekday: 'short', hour: 'numeric', hourCycle: 'h23' });
-const DAYS = { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 };
-const hourSlot = (ms) => {
-  const parts = fmtSlot.formatToParts(new Date(ms));
-  const wd = parts.find((x) => x.type === 'weekday')?.value;
-  const h = Number(parts.find((x) => x.type === 'hour')?.value) % 24;
-  return (DAYS[wd] ?? 0) * 24 + h;
+const ROLE = { TOP: 'Top', JUNGLE: 'Jungla', MIDDLE: 'Mid', BOTTOM: 'ADC', UTILITY: 'Soporte' };
+const ROLE_KEYS = Object.keys(ROLE);
+const DAYS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+const kdaNum = (p) => (p.k + p.a) / Math.max(p.d, 1);
+const topChamp = (p) => p.champs?.[0];
+const favRole = (p) => {
+  const r = Object.entries(p.roles || {}).sort((a, b) => b[1] - a[1])[0];
+  return r ? ROLE[r[0]] || r[0] : null;
 };
-const top5 = (m) => Object.entries(m).map(([name, v]) => ({ name, ...v })).sort((a, b) => b.games - a.games).slice(0, 5);
 
-// Combos de campeones: partidas donde un equipo entero del grupo jugó junto. Se agrupan por campeones + rol.
-const POS_ORDER = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
-const posIdx = (r) => { const i = POS_ORDER.indexOf(r); return i < 0 ? 9 : i; };
-function buildCombos(rows, size) {
-  const teams = {};
-  for (const r of rows) (teams[`${r.match_id}:${r.team_id}`] ||= []).push(r);
-  const agg = {};
-  for (const team of Object.values(teams)) {
-    if (team.length !== size) continue; // dúo: justo 2 del grupo en el equipo; 5 jugadores: equipo completo
-    const champs = team.map((r) => ({ c: r.champion, r: r.position || '' })).sort((a, b) => posIdx(a.r) - posIdx(b.r) || a.c.localeCompare(b.c));
-    const key = champs.map((m) => `${m.r}:${m.c}`).join('|');
-    const g = (agg[key] ||= { champs, games: 0, wins: 0 });
-    g.games++; if (team[0].win) g.wins++;
-  }
-  return Object.values(agg).filter((g) => g.games >= 3).sort((a, b) => b.games - a.games || b.wins / b.games - a.wins / a.games).slice(0, 300);
+/* ---------- Horarios ---------- */
+export function Hours({ players }) {
+  const accs = players.flatMap((m) => [m, m.alt].filter(Boolean));
+  const g = new Array(168).fill(0), w = new Array(168).fill(0);
+  for (const p of accs) for (let i = 0; i < 168; i++) { g[i] += p.hg?.[i] || 0; w[i] += p.hw?.[i] || 0; }
+  const max = Math.max(...g);
+  if (!max) return <Empty title="Todavía no hay horarios" hint="El mapa se dibuja con la hora de cada partida descargada. Aparecerá en cuanto haya partidas." />;
+  const slot = (i) => `${DAYS[Math.floor(i / 24)]} ${String(i % 24).padStart(2, '0')}:00`;
+  const busiest = g.indexOf(max);
+  let bestI = -1, bestV = -1;
+  g.forEach((n, i) => { if (n >= 8 && w[i] / n > bestV) { bestV = w[i] / n; bestI = i; } });
+  const dayT = DAYS.map((_, d) => g.slice(d * 24, d * 24 + 24).reduce((a, b) => a + b, 0));
+  const hourT = Array.from({ length: 24 }, (_, h) => DAYS.reduce((a, _, d) => a + g[d * 24 + h], 0));
+  const dayMax = Math.max(...dayT), hourMax = Math.max(...hourT);
+  return (
+    <div className="hours">
+      <div className="hm">
+        <div className="hm-grid" role="img" aria-label="Mapa de calor de partidas por día y hora">
+          <span />
+          {Array.from({ length: 24 }, (_, h) => <small key={h} className={`hm-h ${h % 6 === 0 ? 'm' : ''}`}>{h % 3 === 0 ? h : ''}</small>)}
+          <small className="hm-th">Total</small>
+          {DAYS.map((d, di) => (
+            <Fragment key={d}>
+              <small className="hm-d">{d.slice(0, 3)}</small>
+              {Array.from({ length: 24 }, (_, h) => {
+                const i = di * 24 + h, n = g[i];
+                return <i key={h} className={i === busiest ? 'peak' : ''} style={{ opacity: n ? 0.2 + (0.8 * n) / max : 0.06 }} title={`${slot(i)} · ${n} partidas${n ? ` · ${pct(w[i], n)}% victorias` : ''}`} />;
+              })}
+              <span className="hm-tot"><b>{dayT[di]}</b><u style={{ width: `${(dayT[di] / dayMax) * 100}%` }} /></span>
+            </Fragment>
+          ))}
+          <small className="hm-d">Hora</small>
+          {hourT.map((n, h) => <span key={h} className="hm-hb" title={`${String(h).padStart(2, '0')}:00 · ${n} partidas`}><u style={{ height: `${Math.max(4, (n / hourMax) * 100)}%` }} /></span>)}
+          <span />
+        </div>
+        <div className="hsum">
+          <div><b>{slot(busiest)}</b><span>Franja más activa · {max} partidas</span></div>
+          <div><b>{DAYS[dayT.indexOf(dayMax)]}</b><span>Día en que más se juega</span></div>
+          <div><b>{hourT.indexOf(hourMax)}:00</b><span>Hora favorita del equipo</span></div>
+          <div><b>{bestI >= 0 ? slot(bestI) : '—'}</b><span>{bestI >= 0 ? `Mejor franja · ${Math.round(bestV * 100)}% de victorias` : 'Mejor franja (mín. 8 partidas)'}</span></div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
-async function compute(req) {
-  const sb = db();
-  // Solo miembros con sesión (o el administrador) pueden ver los datos
-  const gate = await canSeeData(req, sb);
-  if (!gate.ok) return NextResponse.json({ error: gate.reason === 'maintenance' ? 'La web está en mantenimiento.' : 'Web privada: inicia sesión como miembro.', locked: true, reason: gate.reason }, { status: 401 });
-  const gid = Number(new URL(req.url).searchParams.get('group')) || null;
+/* ---------- Comparador 1 vs 1 ---------- */
+export function Compare({ players, mode, duos, totalOf, champById, pick, altSw }) {
+  const [ia, setIa] = useState(0);
+  const [ib, setIb] = useState(1);
+  if (players.length < 2) return <Empty title="Hacen falta dos jugadores" hint="El comparador se activa cuando el grupo tiene al menos dos jugadores." />;
+  const MA = players[Math.min(ia, players.length - 1)], MB = players[Math.min(ib, players.length - 1)];
+  const A = pick ? pick('compA', MA) : MA, B = pick ? pick('compB', MB) : MB;
+  const key = mode === 420 ? 'RANKED_SOLO_5x5' : 'RANKED_FLEX_SR';
+  const rows = [];
+  const num = (label, fa, fb, fmt, low = false) => rows.push({ label, a: fa, b: fb, fmt, low });
+  num('Elo ' + (mode === 420 ? 'Solo/Dúo' : 'Flex'), entry(A, key) ? eloValue(entry(A, key)) : null, entry(B, key) ? eloValue(entry(B, key)) : null, (v, p) => { const e = entry(p, key); return e ? `${tierName(e)} · ${e.leaguePoints} LP` : '–'; });
+  num('Partidas clasificatorias', totalOf(A).games, totalOf(B).games, (v) => v);
+  const wr = (p) => { const t = totalOf(p); return t.games ? (t.wins / t.games) * 100 : null; };
+  num('Winrate', wr(A), wr(B), (v) => (v == null ? '–' : `${Math.round(v)}%`));
+  num('KDA medio', A.games ? kdaNum(A) : null, B.games ? kdaNum(B) : null, (v) => (v == null ? '–' : v.toFixed(2)));
+  num('Muertes por partida', A.games ? A.d / A.games : null, B.games ? B.d / B.games : null, (v) => (v == null ? '–' : v.toFixed(1)), true);
+  num('Mejor racha de victorias', A.bestStreak || 0, B.bestStreak || 0, (v) => v);
+  const tc = (p) => topChamp(p);
+  rows.push({ label: 'Campeón más jugado', text: [tc(A) ? `${tc(A).name} (${tc(A).games})` : '–', tc(B) ? `${tc(B).name} (${tc(B).games})` : '–'] });
+  const mt = (p) => (p.mastery?.[0] && champById[p.mastery[0].id] ? `${champById[p.mastery[0].id]} · ${short(p.mastery[0].points)}` : '–');
+  rows.push({ label: 'Mayor maestría', text: [mt(A), mt(B)] });
+  rows.push({ label: 'Rol favorito', text: [favRole(A) || '–', favRole(B) || '–'] });
+  const together = (duos?.all || []).find((d) => (d.a === A.name && d.b === B.name) || (d.a === B.name && d.b === A.name));
+  return (
+    <div className="cmp">
+      <div className="cmp-head">
+        <div className="cmp-side">
+          <select value={ia} onChange={(e) => setIa(Number(e.target.value))} aria-label="Jugador A">{players.map((p, i) => <option key={p.id} value={i}>{nick(p.name)}</option>)}</select>
+          {altSw && <span className="cmp-sw">{altSw('compA', MA)}</span>}
+        </div>
+        <span className="vs">VS</span>
+        <div className="cmp-side">
+          <select value={ib} onChange={(e) => setIb(Number(e.target.value))} aria-label="Jugador B">{players.map((p, i) => <option key={p.id} value={i}>{nick(p.name)}</option>)}</select>
+          {altSw && <span className="cmp-sw">{altSw('compB', MB)}</span>}
+        </div>
+      </div>
+      <div className="wrap"><table>
+        <thead><tr><th></th><th className="num">{nick(A.name)}</th><th className="num">{nick(B.name)}</th></tr></thead>
+        <tbody>
+          {rows.map((r) => {
+            if (r.text) return <tr key={r.label}><td className="dim">{r.label}</td><td className="num">{r.text[0]}</td><td className="num">{r.text[1]}</td></tr>;
+            const ok = r.a != null && r.b != null && r.a !== r.b;
+            const aw = ok && (r.low ? r.a < r.b : r.a > r.b), bw = ok && (r.low ? r.b < r.a : r.b > r.a);
+            return <tr key={r.label}><td className="dim">{r.label}</td><td className={`num ${aw ? 'cwin' : ''}`}>{r.fmt(r.a, A)}</td><td className={`num ${bw ? 'cwin' : ''}`}>{r.fmt(r.b, B)}</td></tr>;
+          })}
+          <tr><td className="dim">Partidas jugando juntos</td><td className="num" colSpan="2">{A === B ? '–' : together ? `${together.games} partidas · ${together.wins}V ${together.games - together.wins}D (${pct(together.wins, together.games)}%)` : 'Ninguna registrada'}</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  );
+}
 
-  // Caché corta en memoria: se reutiliza mientras no haya datos nuevos (cambia la última actualización
-  // o la cola de partidas) y como mucho 60 s. El administrador siempre ve los datos recién calculados.
-  const [{ data: lr }, { count: pending }] = await Promise.all([
-    sb.from('meta').select('value').eq('key', 'last_refresh').maybeSingle(),
-    sb.from('match_queue').select('*', { count: 'exact', head: true }),
-  ]);
-  const lastRefresh = lr ? Number(lr.value) : null;
-  const sig = `${lastRefresh}|${pending || 0}`;
-  const cache = (globalThis.__KBT_STATS ||= {});
-  const hit = cache[gid || 0];
-  if (hit && hit.sig === sig && Date.now() - hit.t < 60000 && !isAdmin(req)) return NextResponse.json(hit.body);
+/* ---------- Temporadas guardadas ---------- */
+export function Seasons({ seasons }) {
+  if (!seasons?.length) return null;
+  return (
+    <>
+      {seasons.map((s) => (
+        <div key={s.label} style={{ marginBottom: 18 }}>
+          <p className="hint" style={{ margin: '0 0 8px' }}>{s.label} · guardada el {new Date(s.saved_at * 1000).toLocaleDateString('es-ES')}</p>
+          <div className="wrap"><table>
+            <thead><tr><th>Jugador</th><th>Solo/Dúo</th><th>Flex</th></tr></thead>
+            <tbody>
+              {[...s.rows].sort((a, b) => eloValue(b.solo) - eloValue(a.solo)).map((r) => (
+                <tr key={r.name}>
+                  <td><span className="who">{nick(r.name)}</span></td>
+                  {[r.solo, r.flex].map((e, k) => <td key={k}>{e ? <span className="eloc"><Emblem e={e} size={30} /><span className="t">{tierName(e)}<small>{e.leaguePoints} LP · {e.wins}V {e.losses}D</small></span></span> : <span className="dim">Sin clasificar</span>}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table></div>
+        </div>
+      ))}
+    </>
+  );
+}
 
-  const { data: groups } = await sb.from('groups').select('id,name').order('id');
-  if (!groups?.length) return NextResponse.json({ groups: [], group: null });
-  const group = groups.find((g) => g.id === gid) || groups[0];
-
-  const { data: links } = await sb.from('group_players').select('player_id').eq('group_id', group.id);
-  const ids = (links || []).map((l) => l.player_id);
-  const COLS = 'id,game_name,tag_line,puuid,ranks,updated_at,mastery,parent_id';
-  // Cuentas principales y secundarias (jugadores cuyo parent_id apunta a una principal del grupo), a la vez
-  const [{ data: mains }, { data: alts }] = ids.length
-    ? await Promise.all([
-        sb.from('players').select(COLS).in('id', ids).order('id'),
-        sb.from('players').select(COLS).in('parent_id', ids).order('id'),
-      ])
-    : [{ data: [] }, { data: [] }];
-  const players = [...mains, ...(alts || [])]; // todas las cuentas
-
-  const seasonStartMs = new Date(process.env.SEASON_START || '2026-01-08').getTime();
-  const puuids = players.map((p) => p.puuid).filter(Boolean);
-  const BASE = 'match_id,puuid,team_id,win,champion,queue_id,game_start,kills,deaths,assists';
-  const loadRows = (cols) => fetchAll(() => sb.from('participants').select(cols).in('puuid', puuids).in('queue_id', ALLOWED_QUEUES).gte('game_start', seasonStartMs).order('match_id').order('puuid'));
-  let rows = [];
-  if (puuids.length) {
-    try { rows = await loadRows(`${BASE},position`); } catch { rows = await loadRows(BASE); } // sin mejoras-3.sql aún no existe "position"
+/* ---------- Ficha de jugador ---------- */
+export function Profile({ main, mode, ver, champById, duos, stat, onClose, extra, defAlt, memberOf }) {
+  const [v, setV] = useState(defAlt && main.alt ? 'alt' : 'main');
+  const [note, setNote] = useState('');
+  const dlg = useDialog();
+  useEffect(() => {
+    const k = (e) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', k);
+    document.body.style.overflow = 'hidden';
+    return () => { window.removeEventListener('keydown', k); document.body.style.overflow = ''; };
+  }, [onClose]);
+  const p = v === 'alt' && main.alt ? main.alt : main;
+  const solo = entry(p, 'RANKED_SOLO_5x5'), flex = entry(p, 'RANKED_FLEX_SR'), r5 = entry(p, 'RANKED_PREMADE_5x5');
+  const champs = p.champsQ?.[mode] || [];
+  const roles = Object.entries(p.roles || {});
+  const rt = roles.reduce((a, [, n]) => a + n, 0);
+  const { best, worst } = partnersOf(p.name, duos?.all, memberOf);
+  const sm = stat(p, mode) || { games: 0, wins: 0 };
+  // Tarjeta para compartir (imagen): el código del dibujo se descarga solo al pulsar el botón
+  async function share() {
+    setNote('Generando imagen…');
+    try {
+      const { shareCard } = await import('./share');
+      const e = mode === 420 ? solo : flex;
+      const top = champs[0] || topChamp(p);
+      const r = await shareCard({
+        nick: nick(p.name), account: p.name, entry: e, modeName: mode === 420 ? 'Solo/Dúo' : 'Flex',
+        games: sm.games, wins: sm.wins, kda: p.games ? kdaOf(p.k, p.d, p.a) : null,
+        champ: top?.name || null, champGames: top?.games || 0, role: favRole(p), bestStreak: p.bestStreak || 0, ver,
+      });
+      setNote(r === 'downloaded' ? 'Tarjeta descargada.' : r === 'shared' ? '' : 'No se pudo crear la imagen.');
+    } catch { setNote('No se pudo crear la imagen.'); }
   }
+  return (
+    <div className="modal" role="dialog" aria-modal="true" aria-label={`Ficha de ${nick(main.name)}`} onClick={onClose}>
+      <div className="mbox" ref={dlg} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="mclose" onClick={onClose} aria-label="Cerrar">✕</button>
+        <header className="mhead">
+          <Avatar champ={topChamp(p)?.name} ver={ver} size={72} color={solo ? TIER_COLOR[solo.tier] : 'var(--gold)'} />
+          <div>
+            <h3>{nick(p.name)}</h3>
+            <p className="dim">{p.name}</p>
+            {main.alt && (
+              <span className="altsw" role="group" aria-label="Cuenta">
+                <button type="button" className={v === 'main' ? 'on' : ''} aria-pressed={v === 'main'} onClick={() => setV('main')}>Principal</button>
+                <button type="button" className={v === 'alt' ? 'on' : ''} aria-pressed={v === 'alt'} onClick={() => setV('alt')}>Secundaria</button>
+              </span>
+            )}
+            {extra}
+            <div className="shrow">
+              <button type="button" className="mini" onClick={share}>Compartir tarjeta</button>
+              {note && <span className="dim" role="status">{note}</span>}
+            </div>
+          </div>
+        </header>
+        <div className="mranks">
+          {[['Solo/Dúo', solo], ['Flex', flex], ...(r5 ? [['Ranked 5s', r5]] : [])].map(([n, e]) => (
+            <div key={n} className="eloc"><Emblem e={e} size={44} /><span className="t">{e ? tierName(e) : 'Sin clasificar'}<small>{n}{e ? ` · ${e.leaguePoints} LP · ${e.wins}V ${e.losses}D` : ''}</small></span></div>
+          ))}
+        </div>
+        <div className="mkpis">
+          <div><b>{sm.games}</b><span>Partidas {mode === 420 ? 'Solo/Dúo' : 'Flex'}</span></div>
+          <div><b>{pct(sm.wins, sm.games)}%</b><span>Winrate</span></div>
+          <div><b>{p.games ? kdaOf(p.k, p.d, p.a) : '–'}</b><span>KDA medio</span></div>
+          <div><b>{p.bestStreak || 0}</b><span>Mejor racha</span></div>
+        </div>
+        <h4>Últimas partidas</h4>
+        <div className="mrecent">
+          {(p.recent || []).length === 0 && <span className="dim">Sin partidas descargadas</span>}
+          {(p.recent || []).map((g, i) => (
+            <span key={i} className={`mg ${g.w ? 'w' : 'l'}`} title={`${g.w ? 'Victoria' : 'Derrota'} · ${g.c} ${g.k}/${g.d}/${g.a}`}>
+              <img src={iconUrl(ver, g.c)} alt="" loading="lazy" onError={hide} /><small>{g.k}/{g.d}/{g.a}</small>
+            </span>
+          ))}
+        </div>
+        {p.streak && p.streak.n >= 2 && <p className={`streak-line ${p.streak.win ? 'w' : 'l'}`}>{p.streak.win ? '🔥 Racha de' : '❄️ Racha de'} {p.streak.n} {p.streak.win ? 'victorias' : 'derrotas'}</p>}
+        <div className="mcols">
+          <div>
+            <h4>Campeones · {mode === 420 ? 'Solo/Dúo' : 'Flex'}</h4>
+            {champs.length === 0 && <p className="dim">Sin partidas</p>}
+            {champs.map((c) => (
+              <div className="champ" key={c.name}>
+                <img src={iconUrl(ver, c.name)} alt="" loading="lazy" onError={hide} />
+                <span className="n">{c.name}</span><span className="dim">{c.games}</span>
+                <span className="kda">{kdaOf(c.k, c.d, c.a)}</span><Wr wins={c.wins} games={c.games} />
+              </div>
+            ))}
+          </div>
+          <div>
+            <h4>Maestrías</h4>
+            <div className="mmast">
+              {p.mastery.length === 0 && <p className="dim">Sin datos</p>}
+              {p.mastery.map((m) => <span key={m.id} className="mm"><img src={iconUrl(ver, champById[m.id] || '')} alt="" onError={hide} /><b>M{m.level}</b><small>{champById[m.id] || '…'} · {short(m.points)}</small></span>)}
+            </div>
+            <h4>Roles</h4>
+            {rt === 0 ? <p className="dim">Aún sin datos de rol</p> : ROLE_KEYS.map((k) => (
+              <div className="rbar" key={k}><span>{ROLE[k]}</span><i><b style={{ width: `${pct(p.roles?.[k] || 0, rt)}%` }} /></i><em>{pct(p.roles?.[k] || 0, rt)}%</em></div>
+            ))}
+            <h4>Compañeros</h4>
+            <p className="dim" style={{ margin: 0 }}>
+              {best ? <>Mejor: <b className="good">{nick(best.who)}</b> ({pct(best.wins, best.games)}% en {best.games})</> : 'Sin datos suficientes'}
+              {worst && <><br />Peor: <b className="bad">{nick(worst.who)}</b> ({pct(worst.wins, worst.games)}% en {worst.games})</>}
+            </p>
+          </div>
+        </div>
+        <h4>Evolución de LP · {mode === 420 ? 'Solo/Dúo' : 'Flex'}</h4>
+        <LpChart players={[p]} mode={mode} compact />
+      </div>
+    </div>
+  );
+}
 
-  const teamC = {};
-  const byPuuid = {};
-  for (const p of players.filter((p) => p.puuid)) byPuuid[p.puuid] = { id: p.id, name: `${p.game_name}#${p.tag_line}`, ranks: p.ranks || [], mastery: p.mastery || [], parent: p.parent_id || null, _g: [], roles: {}, hg: new Array(168).fill(0), hw: new Array(168).fill(0), modes: {}, champs: {}, champsQ: {}, games: 0, wins: 0, k: 0, d: 0, a: 0 };
 
-  for (const r of rows) {
-    const p = byPuuid[r.puuid];
-    if (!p) continue;
-    p.games++; if (r.win) p.wins++;
-    { const tc = ((teamC[r.queue_id] ||= {})[r.champion] ||= { games: 0, wins: 0, k: 0, d: 0, a: 0 }); tc.games++; if (r.win) tc.wins++; tc.k += r.kills || 0; tc.d += r.deaths || 0; tc.a += r.assists || 0; }
-    p._g.push({ t: Number(r.game_start), w: !!r.win, c: r.champion, k: r.kills || 0, d: r.deaths || 0, a: r.assists || 0, q: r.queue_id });
-    if (r.position) p.roles[r.position] = (p.roles[r.position] || 0) + 1;
-    const hk = hourSlot(Number(r.game_start)); p.hg[hk]++; if (r.win) p.hw[hk]++;
-    p.k += r.kills || 0; p.d += r.deaths || 0; p.a += r.assists || 0;
-    const m = (p.modes[r.queue_id] ||= { games: 0, wins: 0 });
-    m.games++; if (r.win) m.wins++;
-    const c = (p.champs[r.champion] ||= { games: 0, wins: 0, k: 0, d: 0, a: 0 });
-    c.k += r.kills || 0; c.d += r.deaths || 0; c.a += r.assists || 0;
-    const cq = ((p.champsQ[r.queue_id] ||= {})[r.champion] ||= { games: 0, wins: 0, k: 0, d: 0, a: 0 });
-    cq.games++; if (r.win) cq.wins++; cq.k += r.kills || 0; cq.d += r.deaths || 0; cq.a += r.assists || 0;
-    c.games++; if (r.win) c.wins++;
-  }
+/* ---------- Mapa de duos: winrate de cada pareja del grupo ---------- */
+// duos: [{ a, b, games, wins }] ya agrupados por jugador (principal + secundaria juntas). players: los jugadores del grupo.
+export function DuoMap({ players, duos, min = 1, modeLabel = '' }) {
+  const names = players.map((m) => m.name);
+  const cell = {};
+  for (const d of duos) { cell[`${d.a}|${d.b}`] = d; cell[`${d.b}|${d.a}`] = d; }
+  // Los jugadores que no han jugado con nadie no aportan nada a la matriz
+  const rows = players.filter((m) => names.some((n) => n !== m.name && cell[`${m.name}|${n}`]?.games >= min));
+  if (rows.length < 2) return <Empty title="Aún no hay parejas que mostrar" hint="El mapa se rellena con las partidas jugadas en dúo. Aparecerá en cuanto haya partidas de dos miembros del grupo." />;
+  // La mejor pareja (con partidas suficientes) se marca con un borde dorado
+  let best = null;
+  for (const d of duos) if (d.games >= Math.max(min, 3) && (!best || pct(d.wins, d.games) > pct(best.wins, best.games) || (pct(d.wins, d.games) === pct(best.wins, best.games) && d.games > best.games))) best = d;
+  const isBest = (a, b) => best && ((best.a === a && best.b === b) || (best.a === b && best.b === a));
+  return (
+    <div className="duomap">
+      <div className="wrap">
+        <table className="dm" aria-label={`Winrate de cada pareja${modeLabel ? ` · ${modeLabel}` : ''}`}>
+          <thead>
+            <tr><th scope="col"><span className="sr">Jugador</span></th>{rows.map((c) => <th key={c.id} scope="col" title={c.name}>{nick(c.name)}</th>)}</tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id}>
+                <th scope="row" title={r.name}>{nick(r.name)}</th>
+                {rows.map((c) => {
+                  if (c.id === r.id) return <td key={c.id} className="dm-self" aria-hidden="true" />;
+                  const d = cell[`${r.name}|${c.name}`];
+                  if (!d || d.games < min) return <td key={c.id} className="dm-none"><span className="dim">–</span></td>;
+                  const label = `${nick(r.name)} y ${nick(c.name)}: ${pct(d.wins, d.games)}% de victorias en ${d.games} partidas (${d.wins}V ${d.games - d.wins}D)`;
+                  return (
+                    <td key={c.id} className={`dm-c ${isBest(r.name, c.name) ? 'best' : ''}`} style={heatStyle(d.wins, d.games)} title={label}>
+                      <b>{pct(d.wins, d.games)}%</b><small>{d.games}</small>
+                      <span className="sr">{label}</span>
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="dm-leg"><span><i className="g" />Más del 50% de victorias</span><span><i className="r" />Menos del 50%</span><span><i className="b" />Mejor pareja</span><span className="dim">Cada casilla: winrate y partidas juntos.</span></p>
+    </div>
+  );
+}
 
-  // Duos: partidas donde dos miembros del grupo estaban en el mismo equipo
-  const teams = {};
-  for (const r of rows) if (byPuuid[r.puuid]) (teams[`${r.match_id}:${r.team_id}`] ||= []).push(r);
-  const duoMap = {}; // 'all' y por cola
-  const add = (key, a, b, win) => {
-    const [x, y] = a < b ? [a, b] : [b, a];
-    const k = `${x}|${y}`;
-    const d = (duoMap[key] ||= {})[k] ||= { a: x, b: y, games: 0, wins: 0 };
-    d.games++; if (win) d.wins++;
-  };
-  for (const team of Object.values(teams)) {
-    if (team.length < 2) continue;
-    for (let i = 0; i < team.length; i++) for (let j = i + 1; j < team.length; j++) {
-      add('all', team[i].puuid, team[j].puuid, team[i].win);
-      add(String(team[i].queue_id), team[i].puuid, team[j].puuid, team[i].win);
-    }
-  }
-  const nameOf = (u) => byPuuid[u]?.name || u;
-  const duos = Object.fromEntries(Object.entries(duoMap).map(([q, m]) => [
-    q, Object.values(m).map((d) => ({ a: nameOf(d.a), b: nameOf(d.b), games: d.games, wins: d.wins })),
-  ]));
-
-  // Combos de campeones (Solo/Dúo en pareja, Flex y Ranked 5s con equipo completo)
-  let combos = { duo: [], flex: [], r5: [], r5Known: false };
-  try {
-    let r5ids = [];
-    try { const { data: m } = await sb.from('meta').select('value').eq('key', 'r5_queue').maybeSingle(); r5ids = String(m?.value || '').split(',').map(Number).filter(Boolean); } catch {}
-    let r5rows = [];
-    if (puuids.length && r5ids.length) {
-      const cols = `${BASE},position`;
-      r5rows = await fetchAll(() => sb.from('participants').select(cols).in('puuid', puuids).in('queue_id', r5ids).gte('game_start', seasonStartMs).order('match_id').order('puuid')).catch(() => []);
-    }
-    combos = {
-      duo: buildCombos(rows.filter((r) => r.queue_id === 420), 2),
-      flex: buildCombos(rows.filter((r) => r.queue_id === 440), 5),
-      r5: buildCombos(r5rows, 5),
-      r5Known: r5ids.length > 0,
-    };
-  } catch (e) { console.error('combos', e); }
-
-  const extras = (p) => {
-    const g = [...p._g].sort((x, y) => y.t - x.t); // más recientes primero
-    const recent = g.slice(0, 10).map((x) => ({ w: x.w, c: x.c, k: x.k, d: x.d, a: x.a, q: x.q, t: x.t }));
-    let cur = 0; const curType = g[0] ? g[0].w : null;
-    for (const x of g) { if (x.w === curType) cur++; else break; }
-    let best = 0, run = 0;
-    for (const x of [...g].reverse()) { if (x.w) { run++; if (run > best) best = run; } else run = 0; }
-    const wk = g.filter((x) => x.t >= Date.now() - 7 * 86400000);
-    return { recent, streak: g.length ? { win: curType, n: cur } : null, bestStreak: best, week: { games: wk.length, wins: wk.filter((x) => x.w).length } };
-  };
-  const gamesById = {}; // partidas de cada cuenta, para récords y objetivos
-  for (const p of Object.values(byPuuid)) gamesById[p.id] = p._g;
-  const built = Object.values(byPuuid).map((p) => {
-    const { _g, ...rest } = p;
-    return {
-      ...rest,
-      ...extras(p),
-      champs: top5(p.champs),
-      champsQ: Object.fromEntries(Object.entries(p.champsQ).map(([q, m]) => [q, top5(m)])),
-    };
-  });
-  // Cada principal lleva su secundaria dentro (campo "alt")
-  const altByParent = Object.fromEntries(built.filter((p) => p.parent).map((p) => [p.parent, p]));
-  // Datos combinados de principal + secundaria (premios, récords, comparador...)
-  const mergeChamps = (list) => {
-    const m = {};
-    for (const c of list) { const t = (m[c.name] ||= { name: c.name, games: 0, wins: 0, k: 0, d: 0, a: 0 }); t.games += c.games; t.wins += c.wins; t.k += c.k; t.d += c.d; t.a += c.a; }
-    return Object.values(m).sort((a, b) => b.games - a.games).slice(0, 5);
-  };
-  const combined = (p, alt) => {
-    const ga = [...(gamesById[p.id] || []), ...(alt ? gamesById[alt.id] || [] : [])];
-    const x = alt ? [p, alt] : [p];
-    const e = extras({ _g: ga });
-    return { streak: e.streak, bestStreak: e.bestStreak, week: e.week, games: x.reduce((a, y) => a + y.games, 0), wins: x.reduce((a, y) => a + y.wins, 0), k: x.reduce((a, y) => a + y.k, 0), d: x.reduce((a, y) => a + y.d, 0), a: x.reduce((a, y) => a + y.a, 0), champs: mergeChamps(x.flatMap((y) => y.champs)) };
-  };
-  const out = built.filter((p) => !p.parent).map((p) => { const alt = altByParent[p.id] || null; return { ...p, alt, all: combined(p, alt) }; });
-  // Historial de LP (por jugador y cola) y temporadas guardadas
-  const pidAll = players.map((p) => p.id);
-  const lp = {};
-  let seasons = [];
-  if (pidAll.length) {
-    // Historial paginado (Supabase corta en 1000 filas por petición) y temporadas guardadas, a la vez
-    const histP = fetchAll(() => sb.from('lp_history').select('player_id,queue_type,tier,rank,lp,at').in('player_id', pidAll).order('at').order('player_id')).catch(() => []);
-    const snapsP = sb.from('season_snapshots').select('label,player_id,player_name,ranks,saved_at').in('player_id', pidAll).order('saved_at', { ascending: false });
-    const [hist, { data: snaps, error: se }] = await Promise.all([histP, snapsP]);
-    for (const h of hist || []) {
-      const q = h.queue_type === 'RANKED_SOLO_5x5' ? 420 : 440;
-      const pl = (lp[h.player_id] ||= { 420: [], 440: [] });
-      pl[q].push([h.at, eloValue({ tier: h.tier, rank: h.rank, leaguePoints: h.lp }), h.tier, h.rank, h.lp]);
-    }
-    if (!se) {
-      const by = {};
-      for (const r of snaps || []) {
-        const e = (by[r.label] ||= { label: r.label, saved_at: r.saved_at, rows: [] });
-        const f = (qt) => (r.ranks || []).find((x) => x.queueType === qt) || null;
-        e.rows.push({ name: r.player_name, solo: f('RANKED_SOLO_5x5'), flex: f('RANKED_FLEX_SR') });
-      }
-      seasons = Object.values(by).sort((a, b) => b.saved_at - a.saved_at);
-    }
-  }
-  const teamChamps = Object.fromEntries(Object.entries(teamC).map(([q, m]) => [q, Object.entries(m).map(([name, v]) => ({ name, ...v })).filter((c) => c.games >= 3).sort((a, b) => b.games - a.games).slice(0, 80)]));
-  const withLp = (p) => ({ ...p, lp: lp[p.id] || { 420: [], 440: [] } });
-  const out2 = out.map((p) => ({ ...withLp(p), alt: p.alt ? withLp(p.alt) : null }));
-
-  // Récords con fecha y objetivos del mes (se calculan con las partidas de todas las cuentas del grupo)
-  let records = [], goals = null;
-  try {
-    const members = out.map((p) => ({ id: p.id, games: [...(gamesById[p.id] || []), ...(p.alt ? gamesById[p.alt.id] || [] : [])] }));
-    records = buildRecords(members);
-    const acc = Object.fromEntries(out.map((p) => [p.id, [p.id, ...(p.alt ? [p.alt.id] : [])]]));
-    const hrows = Object.values(lp).length ? Object.entries(lp).flatMap(([pid, q]) => (q[420] || []).map((h) => ({ pid: Number(pid), ms: toMs(h[0]), v: lpTotal(h[2], h[3], h[4]), w: 0 }))).filter((r) => r.v != null && Number.isFinite(r.ms)).sort((a, b) => a.ms - b.ms) : [];
-    const lpNet = monthlyLp(buildSeries(hrows, acc), out.map((p) => p.id), valueAt);
-    goals = buildGoals(Object.values(gamesById).flat().map((x) => ({ t: x.t, w: x.w, k: x.k, d: x.d, a: x.a })), lpNet);
-  } catch (e) { console.error('records/goals', e); }
-  const unresolved = players.filter((p) => !p.puuid).map((p) => `${p.game_name}#${p.tag_line}`);
-
-  const body = { groups, group, records, goals, players: out2, duos, combos, seasons, teamChamps, pending: pending || 0, unresolved, seasonStart: seasonStartMs, lastRefresh };
-  cache[gid || 0] = { sig, t: Date.now(), body };
-  return NextResponse.json(body);
+/* Mejores combos de campeones: partidas en las que un grupo entero del equipo jugó junto. */
+const COMBO_MIN = { duo: 5, flex: 5, r5: 5 }; // partidas mínimas para que un combo aparezca, por pestaña
+const COMBO_TABS = [
+  ['duo', 'Solo/Dúo', 'Parejas de campeones (dos miembros en el mismo equipo)'],
+  ['flex', 'Flex', 'Cinco miembros jugando juntos en Flex'],
+  ['r5', 'Ranked 5s', 'Cinco miembros jugando juntos en Ranked 5s'],
+];
+function ComboRow({ c, ver, best, worst }) {
+  const losses = c.games - c.wins;
+  return (
+    <li className={`combo ${best ? 'best' : ''} ${worst ? 'worst' : ''}`}>
+      <ul className="combo-ch" aria-label={c.champs.map((m) => `${ROLE[m.r] || 'Sin rol'}: ${m.c}`).join(', ')}>
+        {c.champs.map((m, i) => (
+          <li key={i}>
+            <img src={iconUrl(ver, m.c)} alt="" loading="lazy" onError={hide} />
+            <b>{ROLE[m.r] || '?'}</b>
+            <small>{m.c}</small>
+          </li>
+        ))}
+      </ul>
+      <div className="combo-st">
+        <strong>{pct(c.wins, c.games)}%</strong>
+        <span>{c.games} partidas · {c.wins}V {losses}D</span>
+      </div>
+    </li>
+  );
+}
+export function Combos({ combos, ver }) {
+  const [tab, setTab] = useState('duo');
+  const [sort, setSort] = useState('wr');
+  const [more, setMore] = useState(false);
+  const min = COMBO_MIN[tab];
+  const all = (combos?.[tab] || []).filter((c) => c.games >= min)
+    .sort((a, b) => (sort === 'wr' ? b.wins / b.games - a.wins / a.games || b.games - a.games : b.games - a.games || b.wins / b.games - a.wins / a.games));
+  const list = all.slice(0, more ? 15 : 5);
+  // Cara a cara: mejor y peor winrate (mismo mínimo de partidas); a igualdad gana el más jugado
+  const byWr = [...all].sort((a, b) => b.wins / b.games - a.wins / a.games || b.games - a.games);
+  const bestC = byWr[0];
+  const worstC = byWr.length > 1 ? [...byWr].sort((a, b) => a.wins / a.games - b.wins / b.games || b.games - a.games)[0] : null;
+  const info = COMBO_TABS.find((t) => t[0] === tab);
+  const most = Math.max(0, ...(combos?.[tab] || []).map((c) => c.games));
+  return (
+    <div className="combos">
+      <div className="lp-ctl">
+        <span className="altsw" role="group" aria-label="Tipo de combo">
+          {COMBO_TABS.map(([k, label]) => <button key={k} className={tab === k ? 'on' : ''} aria-pressed={tab === k} onClick={() => { setTab(k); setMore(false); }}>{label}</button>)}
+        </span>
+        <span className="altsw" role="group" aria-label="Ordenar combos">
+          <button className={sort === 'wr' ? 'on' : ''} aria-pressed={sort === 'wr'} onClick={() => setSort('wr')}>Mejor winrate</button>
+          <button className={sort === 'n' ? 'on' : ''} aria-pressed={sort === 'n'} onClick={() => setSort('n')}>Más jugados</button>
+        </span>
+        <span className="note">{info[2]} · mínimo {min} partidas</span>
+      </div>
+      {bestC && (
+        <div className="combo-duel">
+          <div>
+            <h3 className="combo-h">Mejor winrate</h3>
+            <ul className="combo-list"><ComboRow c={bestC} ver={ver} best /></ul>
+          </div>
+          <div>
+            <h3 className="combo-h bad">Peor winrate</h3>
+            {worstC ? <ul className="combo-list"><ComboRow c={worstC} ver={ver} worst /></ul> : <p className="note combo-one">Aún no hay un segundo combo con {min} partidas para comparar.</p>}
+          </div>
+        </div>
+      )}
+      {list.length ? (
+        <>
+          <h3 className="combo-h" style={{ color: '#c8aa6e' }}>{sort === 'wr' ? 'Ranking por winrate' : 'Más jugados'}</h3>
+          <ol className="combo-list" aria-label={`Mejores combos de ${info[1]}`}>
+            {list.map((c, i) => <ComboRow key={c.champs.map((m) => `${m.r}${m.c}`).join('|')} c={c} ver={ver} best={i === 0} />)}
+          </ol>
+          {all.length > 5 && (
+            <button type="button" className="mini" style={{ marginTop: 10 }} aria-expanded={more} onClick={() => setMore((v) => !v)}>{more ? 'Ver menos' : `Ver más (${Math.min(all.length, 15) - 5} más)`}</button>
+          )}
+        </>
+      ) : tab === 'r5' && !combos?.r5Known ? (
+        <Empty title="Aún no hay partidas de Ranked 5s guardadas" hint="Se detectan solas cuando el equipo completo juega una partida de Ranked 5s y la web se actualiza." />
+      ) : (
+        <Empty title={`Todavía no hay combos de ${info[1]} con ${min} partidas`} hint={most ? `El combo más repetido lleva ${most} ${most === 1 ? 'partida' : 'partidas'}. Hacen falta ${min} con los mismos campeones.` : 'Aparecerán cuando se repita el mismo combo de campeones en varias partidas.'} />
+      )}
+    </div>
+  );
 }
