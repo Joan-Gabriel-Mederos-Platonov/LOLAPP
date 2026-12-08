@@ -16,16 +16,23 @@ const Seasons = part(() => import('./more'), 'Seasons');
 const Profile = part(() => import('./more'), 'Profile');
 const DuoMap = part(() => import('./more'), 'DuoMap');
 const Combos = part(() => import('./more'), 'Combos');
+const SeasonSummary = part(() => import('./insights'), 'SeasonSummary');
+const LpRace = part(() => import('./insights'), 'LpRace');
+const IdealTeam = part(() => import('./insights'), 'IdealTeam');
+const Trivia = part(() => import('./insights'), 'Trivia');
+const Tilt = part(() => import('./insights'), 'Tilt');
+const Monthly = part(() => import('./insights'), 'Monthly');
+const ChampSheet = part(() => import('./insights'), 'ChampSheet');
 const Story = part(() => import('./story'), 'Story');
 const MembersGrid = part(() => import('./story'), 'MembersGrid');
 const AdminPanel = part(() => import('./admin'), 'default');
 
-const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['roles', 'Roles'], ['duos', 'Duos'], ['combos', 'Combos'], ['premios', 'Premios'], ['objetivos', 'Objetivos'], ['retos', 'Retos'], ['evolucion', 'Evolución'], ['horarios', 'Horarios'], ['comparador', 'Comparar'], ['temporadas', 'Temporadas'], ['kbt', 'KBT'], ['integrantes', 'Integrantes']];
+const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['roles', 'Roles'], ['duos', 'Duos'], ['combos', 'Combos'], ['ideal', 'Equipo ideal'], ['premios', 'Premios'], ['objetivos', 'Objetivos'], ['retos', 'Retos'], ['trivia', 'Trivia'], ['evolucion', 'Evolución'], ['carrera', 'Carrera'], ['mes', 'Mes a mes'], ['tilt', 'Rachas'], ['horarios', 'Horarios'], ['comparador', 'Comparar'], ['resumen', 'Resumen'], ['temporadas', 'Temporadas'], ['kbt', 'KBT'], ['integrantes', 'Integrantes']];
 const WIDE_IDS = ['roles', 'objetivos']; // en pantallas muy anchas salen en la barra, no en «Más»
-const MORE_IDS = ['roles', 'horarios', 'temporadas', 'objetivos', 'retos', 'kbt', 'integrantes']; // en escritorio van dentro de «Más»
+const MORE_IDS = ['roles', 'ideal', 'trivia', 'carrera', 'mes', 'tilt', 'horarios', 'resumen', 'temporadas', 'objetivos', 'retos', 'kbt', 'integrantes']; // en escritorio van dentro de «Más»
 // Integrantes con vídeo de presentación: nombre (para buscar la cuenta) y archivo en /public
 const MEMBERS = [[/monchitoo/i, '/integrante-monchitoo.mp4'], [/jerediaz03/i, '/integrante-jerediaz03.mp4'], [/dimo89/i, '/integrante-dimo89.mp4']];
-const TV_IDS = ['top', 'semana', 'ranking', 'winrates', 'maestrias', 'campeones', 'roles', 'duos', 'combos', 'premios', 'objetivos', 'retos', 'evolucion', 'horarios', 'comparador', 'kbt', 'integrantes'];
+const TV_IDS = ['top', 'semana', 'ranking', 'winrates', 'maestrias', 'campeones', 'roles', 'duos', 'combos', 'ideal', 'premios', 'objetivos', 'retos', 'trivia', 'evolucion', 'carrera', 'mes', 'tilt', 'horarios', 'comparador', 'resumen', 'kbt', 'integrantes'];
 
 export default function Home() {
   const [data, setData] = useState(null);
@@ -34,6 +41,7 @@ export default function Home() {
   const [champById, setChampById] = useState({});
   const [now, setNow] = useState(Date.now());
   const [mode, setMode] = useState(420);
+  const [champSel, setChampSel] = useState(null); // campeón abierto en la ficha
   const [views, setViews] = useState({});
   const [active, setActive] = useState('');
   const [scrolled, setScrolled] = useState(false);
@@ -644,7 +652,7 @@ export default function Home() {
       </div>
 
       <h3 className="subsec">Campeones del equipo · {modeName}</h3>
-      <TeamChamps list={data.teamChamps?.[mode]} ver={ver} modeName={modeName} />
+      <TeamChamps list={data.teamChamps?.[mode]} ver={ver} modeName={modeName} onPick={setChampSel} />
 
       <h2 className="sec" id="roles">Roles favoritos</h2>
       <RolesGrid players={players} ver={ver} pick={pick} altSw={altSwitch} />
@@ -672,6 +680,9 @@ export default function Home() {
       <h2 className="sec" id="combos">Mejores combos de campeones</h2>
       <Defer h={420}><Combos combos={data.combos} ver={ver} /></Defer>
 
+      <h2 className="sec" id="ideal">Equipo ideal · Flex y Ranked 5s</h2>
+      <Defer h={420}><IdealTeam players={players} ins={data.insights} ver={ver} /></Defer>
+
       <h2 className="sec" id="premios">Premios del grupo</h2>
       <p className="cm-note">En los premios cuentan la cuenta principal y la secundaria de cada jugador juntas.</p>
       <Awards players={players} totalOf={totalOf} champById={champById} ver={ver} />
@@ -693,14 +704,29 @@ export default function Home() {
         </>
       )}
 
+      <h2 className="sec" id="trivia">Trivia de la semana</h2>
+      <Defer h={420}><Trivia players={players} ins={data.insights} /></Defer>
+
       <h2 className="sec" id="evolucion">Evolución de LP · {modeName}</h2>
       <LpChart players={players} mode={mode} />
+
+      <h2 className="sec" id="carrera">Carrera de LP · {modeName}</h2>
+      <Defer h={460}><LpRace players={players} mode={mode} /></Defer>
+
+      <h2 className="sec" id="mes">Mes a mes · {modeName}</h2>
+      <Defer h={320}><Monthly players={players} ins={data.insights} mode={mode} /></Defer>
+
+      <h2 className="sec" id="tilt">Rachas y tilt</h2>
+      <Defer h={380}><Tilt players={players} ins={data.insights} /></Defer>
 
       <h2 className="sec" id="horarios">¿Cuándo juega KBT?</h2>
       <Defer h={470}><Hours players={players} /></Defer>
 
       <h2 className="sec" id="comparador">Comparador 1 vs 1</h2>
       <Defer h={520}><Compare players={players} mode={mode} duos={data.duos} totalOf={totalMain} champById={champById} pick={acct} altSw={altSwitch} /></Defer>
+
+      <h2 className="sec" id="resumen">Resumen de la season</h2>
+      <Defer h={260}><SeasonSummary players={players} duos={data.duos} ver={ver} /></Defer>
 
       {data.seasons?.length > 0 && (
         <>
@@ -734,6 +760,7 @@ export default function Home() {
           ) : <Lazy h={260}><AdminPanel data={data} gid={gid} admin={admin} pw={pw} maint={!!comm.maintenance} membersOnly={comm.membersOnly !== false} challenges={comm.challenges} reloadTags={loadTags} reload={() => load(gid)} load={load} /></Lazy>}
         </div>
       )}
+      {champSel && <Lazy h={0}><ChampSheet name={champSel} board={data.insights?.champBoard} players={players} ver={ver} onClose={() => setChampSel(null)} /></Lazy>}
       {vidSrc && <VideoModal src={vidSrc} onClose={() => setVidSrc(null)} />}
       {memberOpen && <MemberModal me={mem} tags={tags} prof={mem ? profs[mem.id] : null} champs={champList} players={players} myFavs={comm.myFavs} startTab={memberTab} onClose={() => { setMemberOpen(false); setMemberTab(''); }} onChange={refreshAll} />}
       {profile && players.find((m) => m.id === profile) && (
