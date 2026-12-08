@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { TIERS, TIER_ES } from '@/lib/queues';
+import { TIERS, TIER_ES, MODE_KEY } from '@/lib/queues';
 import { APEX, nick, pct, entry, tierName, Avatar, Wr, kdaOf, iconUrl, hide } from './ui';
 import { Empty } from './empty';
 
@@ -352,7 +352,7 @@ export function Distance({ e, above, aboveName }) {
 
 /* ---------- Resumen de la semana ---------- */
 export function WeekRecap({ players, mode, pick, altSw }) {
-  const key = mode === 420 ? 'RANKED_SOLO_5x5' : 'RANKED_FLEX_SR';
+  const key = MODE_KEY[mode] || 'RANKED_FLEX_SR';
   const weekAgo = Math.floor(Date.now() / 1000) - 7 * 86400;
   const rows = players.map((m) => {
     const a = pick ? pick('semana', m) : m; // cuenta que se muestra para este jugador
