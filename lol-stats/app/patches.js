@@ -31,7 +31,7 @@ function mergeShort(secs) {
   return out;
 }
 
-const Line = ({ t }) => {
+export const Line = ({ t }) => {
   const i = t.indexOf('⇒');
   if (i < 0) return <li>{t}</li>;
   const left = t.slice(0, i).trim();
