@@ -307,10 +307,10 @@ const COMBO_TABS = [
   ['flex', 'Flex', 'Cinco miembros jugando juntos en Flex'],
   ['r5', 'Ranked 5s', 'Cinco miembros jugando juntos en Ranked 5s'],
 ];
-function ComboRow({ c, ver, best }) {
+function ComboRow({ c, ver, best, worst }) {
   const losses = c.games - c.wins;
   return (
-    <li className={`combo ${best ? 'best' : ''}`}>
+    <li className={`combo ${best ? 'best' : ''} ${worst ? 'worst' : ''}`}>
       <ul className="combo-ch" aria-label={c.champs.map((m) => `${ROLE[m.r] || 'Sin rol'}: ${m.c}`).join(', ')}>
         {c.champs.map((m, i) => (
           <li key={i}>
@@ -335,6 +335,10 @@ export function Combos({ combos, ver }) {
   const all = (combos?.[tab] || []).filter((c) => c.games >= min)
     .sort((a, b) => (sort === 'wr' ? b.wins / b.games - a.wins / a.games || b.games - a.games : b.games - a.games || b.wins / b.games - a.wins / a.games));
   const list = all.slice(0, more ? 15 : 5);
+  // Cara a cara: mejor y peor winrate (mismo mínimo de partidas); a igualdad gana el más jugado
+  const byWr = [...all].sort((a, b) => b.wins / b.games - a.wins / a.games || b.games - a.games);
+  const bestC = byWr[0];
+  const worstC = byWr.length > 1 ? [...byWr].sort((a, b) => a.wins / a.games - b.wins / b.games || b.games - a.games)[0] : null;
   const info = COMBO_TABS.find((t) => t[0] === tab);
   const most = Math.max(0, ...(combos?.[tab] || []).map((c) => c.games));
   return (
@@ -349,8 +353,21 @@ export function Combos({ combos, ver }) {
         </span>
         <span className="note">{info[2]} · mínimo {min} partidas</span>
       </div>
+      {bestC && (
+        <div className="combo-duel">
+          <div>
+            <h3 className="combo-h">Mejor winrate</h3>
+            <ul className="combo-list"><ComboRow c={bestC} ver={ver} best /></ul>
+          </div>
+          <div>
+            <h3 className="combo-h bad">Peor winrate</h3>
+            {worstC ? <ul className="combo-list"><ComboRow c={worstC} ver={ver} worst /></ul> : <p className="note combo-one">Aún no hay un segundo combo con {min} partidas para comparar.</p>}
+          </div>
+        </div>
+      )}
       {list.length ? (
         <>
+          <h3 className="combo-h" style={{ color: '#c8aa6e' }}>{sort === 'wr' ? 'Ranking por winrate' : 'Más jugados'}</h3>
           <ol className="combo-list" aria-label={`Mejores combos de ${info[1]}`}>
             {list.map((c, i) => <ComboRow key={c.champs.map((m) => `${m.r}${m.c}`).join('|')} c={c} ver={ver} best={i === 0} />)}
           </ol>
