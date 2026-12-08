@@ -403,7 +403,7 @@ export function WeekRecap({ players, mode, pick, altSw }) {
 }
 
 /* ---------- Campeones del equipo ---------- */
-export function TeamChamps({ list, ver, modeName }) {
+export function TeamChamps({ list, ver, modeName, onPick }) {
   const all = list || [];
   if (!all.length) return <Empty title={`Aún no hay campeones del equipo en ${modeName}`} hint="Cada campeón necesita al menos 3 partidas de un jugador para entrar en esta lista." />;
   let min = 15;
@@ -423,7 +423,7 @@ export function TeamChamps({ list, ver, modeName }) {
         <article className="card" key={title}>
           <h3 className="tc-h">{title}</h3>
           {rows.map((c) => (
-            <div className="champ" key={c.name}>
+            <div className={`champ ${onPick ? 'pickable' : ''}`} key={c.name} {...(onPick ? { role: 'button', tabIndex: 0, title: `Ficha de ${c.name}`, onClick: () => onPick(c.name), onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(c.name); } } } : {})}>
               <img src={iconUrl(ver, c.name)} alt="" loading="lazy" onError={hide} />
               <span className="n">{c.name}</span>
               <span className="dim">{c.games} part.</span>
