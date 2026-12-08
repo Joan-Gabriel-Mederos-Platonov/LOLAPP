@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { hide } from './ui';
 import { AppWindow } from './appshell';
 import { LINES, STEPS, loadData, buildRoll, stepOf } from './roulette-data';
+import { sfx } from './sound';
 
 /* Ruleta de partida · ventana superpuesta (se abre desde «Más → Ruleta»).
    Aquí solo se dibuja y se anima; lo que sale lo decide roulette-data.js. */
@@ -30,7 +31,8 @@ function Reel({ slot, state, onDone }) {
     let r2;
     const r1 = requestAnimationFrame(() => { r2 = requestAnimationFrame(() => setGo(true)); });
     const t = setTimeout(() => done.current?.(), reduceMotion() ? 60 : ms + 120);
-    return () => { cancelAnimationFrame(r1); cancelAnimationFrame(r2); clearTimeout(t); };
+    const ticks = reduceMotion() ? [] : sfx.tickTimes(ms).map((x) => setTimeout(() => sfx.tick(), x));
+    return () => { cancelAnimationFrame(r1); cancelAnimationFrame(r2); clearTimeout(t); ticks.forEach(clearTimeout); };
   }, [state, ms]);
   const box = { width: wide ? 168 : size, height: size };
   if (state === 'idle') return <div className="rl-win" style={box}><span className="rl-q" aria-hidden="true">?</span></div>;
@@ -79,24 +81,28 @@ export default function Roulette({ ver, onClose }) {
   const [cur, setCur] = useState(0);
   const [id, setId] = useState(0);
   const [msg, setMsg] = useState('');
+  const [sound, setSound] = useState(() => sfx.isOn());
   const total = roll?.slots.length || 0;
   const finished = phase === 'run' && cur >= total;
   const running = phase === 'loading' || (phase === 'run' && !finished);
 
   async function spin() {
     setMsg(''); setPhase('loading');
+    sfx.lever(); // se toca aquí, dentro del clic, para que el navegador permita el sonido
     try {
       const dd = await loadData(ver);
       setRoll(buildRoll(dd, ver, lineKey)); setCur(0); setId((x) => x + 1); setPhase('run');
     } catch { setPhase('error'); }
   }
+  useEffect(() => { if (finished) sfx.win(); }, [finished]);
+  function toggleSound() { const v = !sound; setSound(v); sfx.setOn(v); }
   async function copy() {
     try { await navigator.clipboard.writeText(`${roll.text}\n(KBT)`); setMsg('Copiado. Ya puedes pegarlo en Discord.'); } catch { setMsg('No se pudo copiar.'); }
     setTimeout(() => setMsg(''), 3500);
   }
 
   const idx = (g) => (roll ? roll.slots.map((s, i) => [s, i]).filter(([s]) => s.g === g) : []);
-  const slot = ([s, i]) => <Slot key={`${id}-${i}`} slot={s} state={cur > i ? 'done' : cur === i ? 'spin' : 'idle'} onDone={() => setCur((c) => (c === i ? c + 1 : c))} />;
+  const slot = ([s, i]) => <Slot key={`${id}-${i}`} slot={s} state={cur > i ? 'done' : cur === i ? 'spin' : 'idle'} onDone={() => setCur((c) => { if (c === i) { sfx.stop(i); return c + 1; } return c; })} />;
   const tree = (g) => { const t = idx(g).find(([s]) => s.tree); return t && cur > t[1] ? t[0].tree : null; };
   const step = finished ? 4 : roll ? stepOf(roll.slots[cur]?.g) : -1;
   const champDone = roll && cur > 0;
@@ -141,6 +147,7 @@ export default function Roulette({ ver, onClose }) {
             {[['', 'Línea al azar'], ...LINES].map(([k, l]) => <button key={k || 'any'} type="button" className={lineKey === k ? 'on' : ''} aria-pressed={lineKey === k} disabled={running} onClick={() => setLineKey(k)}>{l}</button>)}
           </div>
           <div className="rl-btns">
+            <button type="button" aria-pressed={sound} onClick={toggleSound}>{sound ? 'Sonido: sí' : 'Sonido: no'}</button>
             {phase === 'run' && !finished && <button type="button" onClick={() => setCur(total)}>Saltar animación</button>}
             {finished && <button type="button" onClick={copy}>Copiar build</button>}
             <button type="button" className={`on rl-go ${phase === 'idle' ? 'pulse' : ''}`} disabled={running} onClick={spin}>{phase === 'run' || phase === 'error' ? 'Girar otra vez' : 'Tirar de la palanca'}</button>
