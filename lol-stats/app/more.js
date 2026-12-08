@@ -310,7 +310,7 @@ const COMBO_TABS = [
 ];
 function ComboRow({ c, ver, lead, tone, note }) {
   const losses = c.games - c.wins;
-  const cls = ['combo', lead && 'lead', lead && tone === 'good' && 'best', lead && tone === 'bad' && 'worst'].filter(Boolean).join(' ');
+  const cls = ['combo', lead && tone && `t-${tone}`].filter(Boolean).join(' ');
   return (
     <li className={cls}>
       <ul className="combo-ch" aria-label={c.champs.map((m) => `${ROLE[m.r] || 'Sin rol'}: ${m.c}`).join(', ')}>
@@ -375,7 +375,7 @@ export function Combos({ combos, ver }) {
               <h3 className={`combo-h ${tone === 'bad' ? 'bad' : ''} ${tone === 'n' ? 'gold' : ''}`}>{title}</h3>
               <ol className="combo-list">
                 {pickLines(lineSet, tab, cmp).map(({ pos, g, relaxed, min: m }) => g
-                  ? <ComboRow key={pos} c={{ champs: [{ c: g.c, r: pos }], games: g.games, wins: g.wins }} ver={ver} note={relaxed ? `mín. ${m}` : ''} />
+                  ? <ComboRow key={pos} c={{ champs: [{ c: g.c, r: pos }], games: g.games, wins: g.wins }} ver={ver} lead tone={tone} note={relaxed ? `mín. ${m}` : ''} />
                   : <li key={pos} className="combo combo-none"><b>{ROLE[pos]}</b><span>Ningún campeón con {LINE_FALLBACK[tab] || min} partidas</span></li>)}
               </ol>
             </section>
