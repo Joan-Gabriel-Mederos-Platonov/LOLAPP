@@ -65,6 +65,83 @@ function buildLines(rows, size) {
   return out;
 }
 
+// ---------- Datos para las secciones nuevas (equipo ideal, ficha de campeón, rachas, meses) ----------
+const RANKED_Q = new Set([420, 440, R5_QUEUE]);
+const SESSION_GAP = 2.5 * 3600_000; // más de 2,5 h entre inicios de partida = otra sesión
+function buildInsights(rows, byPuuid) {
+  const mainOf = (u) => { const p = byPuuid[u]; return p ? (p.parent || p.id) : null; };
+  // 1) Por jugador (principal + secundaria): rendimiento por línea y campeón
+  const roles = {};
+  for (const r of rows) {
+    const m = mainOf(r.puuid);
+    if (m == null || !POS_ORDER.includes(r.position)) continue;
+    const ro = ((roles[m] ||= {})[r.position] ||= { g: 0, w: 0, c: {} });
+    ro.g++; if (r.win) ro.w++;
+    const c = (ro.c[r.champion] ||= [0, 0]); c[0]++; if (r.win) c[1]++;
+  }
+  const roleStats = {};
+  for (const [m, byRole] of Object.entries(roles)) {
+    roleStats[m] = {};
+    for (const [pos, ro] of Object.entries(byRole)) {
+      if (ro.g < 3) continue;
+      roleStats[m][pos] = { g: ro.g, w: ro.w, ch: Object.entries(ro.c).map(([c, [g, w]]) => [c, g, w]).sort((a, b) => b[1] - a[1]).slice(0, 5) };
+    }
+  }
+  // 2) Campeones del grupo: quién los juega y con qué compañero de equipo rinden mejor
+  const champs = {};
+  const teams = {};
+  for (const r of rows) {
+    const m = mainOf(r.puuid);
+    if (m == null) continue;
+    const c = (champs[r.champion] ||= { g: 0, w: 0, k: 0, d: 0, a: 0, pl: {}, pa: {} });
+    c.g++; if (r.win) c.w++; c.k += r.kills || 0; c.d += r.deaths || 0; c.a += r.assists || 0;
+    const p = (c.pl[m] ||= [0, 0, 0, 0, 0]);
+    p[0]++; if (r.win) p[1]++; p[2] += r.kills || 0; p[3] += r.deaths || 0; p[4] += r.assists || 0;
+    (teams[`${r.match_id}:${r.team_id}`] ||= []).push(r);
+  }
+  for (const team of Object.values(teams)) {
+    if (team.length < 2 || team.length > 2) continue; // parejas (dúo); los equipos de 5 ya salen en Combos
+    const [x, y] = team;
+    for (const [a, b] of [[x, y], [y, x]]) { const pa = ((champs[a.champion] ||= { g: 0, w: 0, k: 0, d: 0, a: 0, pl: {}, pa: {} }).pa[b.champion] ||= [0, 0]); pa[0]++; if (a.win) pa[1]++; }
+  }
+  const champBoard = Object.entries(champs).filter(([, c]) => c.g >= 5).sort((a, b) => b[1].g - a[1].g).slice(0, 60).map(([name, c]) => ({
+    c: name, g: c.g, w: c.w, k: c.k, d: c.d, a: c.a,
+    pl: Object.entries(c.pl).map(([m, v]) => [Number(m), ...v]).sort((a, b) => b[1] - a[1]).slice(0, 6),
+    pa: Object.entries(c.pa).filter(([, v]) => v[0] >= 2).map(([n, v]) => [n, v[0], v[1]]).sort((a, b) => b[1] - a[1]).slice(0, 3),
+  }));
+  // 3) Rachas y "tilt" por jugador (clasificatorias): qué pasa tras ganar o perder y según la partida de la noche
+  const byMain = {};
+  for (const r of rows) {
+    if (!RANKED_Q.has(r.queue_id)) continue;
+    const m = mainOf(r.puuid);
+    if (m != null) (byMain[m] ||= []).push([Number(r.game_start), !!r.win]);
+  }
+  const tilt = {};
+  const month = (t) => new Date(t).toISOString().slice(0, 7);
+  const nowM = new Date();
+  const mk = (back) => new Date(Date.UTC(nowM.getUTCFullYear(), nowM.getUTCMonth() - back, 1)).toISOString().slice(0, 7);
+  const months = [mk(0), mk(1), mk(2)];
+  const monthly = {};
+  for (const [m, list] of Object.entries(byMain)) {
+    list.sort((a, b) => a[0] - b[0]);
+    const T = { afterWin: [0, 0], afterLoss: [0, 0], ses: [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0]], maxLoss: 0, sessions: 0, longest: 0 };
+    let prev = null, idx = 0, loss = 0, len = 0;
+    for (const [t, w] of list) {
+      const same = prev && t - prev[0] <= SESSION_GAP;
+      if (!same) { idx = 0; T.sessions++; len = 0; }
+      if (same) { const a = prev[1] ? T.afterWin : T.afterLoss; a[0]++; if (w) a[1]++; }
+      const s5 = T.ses[Math.min(idx, 4)]; s5[0]++; if (w) s5[1]++;
+      idx++; len++; if (len > T.longest) T.longest = len;
+      loss = w ? 0 : loss + 1; if (loss > T.maxLoss) T.maxLoss = loss;
+      prev = [t, w];
+      const mo = month(t);
+      if (months.includes(mo)) { const q = ((monthly[m] ||= {})[mo] ||= [0, 0]); q[0]++; if (w) q[1]++; }
+    }
+    tilt[m] = T;
+  }
+  return { roleStats, champBoard, tilt, monthly, months };
+}
+
 async function compute(req) {
   const sb = db();
   // Solo miembros con sesión (o el administrador) pueden ver los datos
@@ -173,6 +250,9 @@ async function compute(req) {
     };
   } catch (e) { console.error('combos', e); }
 
+  let insights = { roleStats: {}, champBoard: [], tilt: {}, monthly: {}, months: [] };
+  try { insights = buildInsights(rows, byPuuid); } catch (e) { console.error('insights', e); }
+
   const extras = (p) => {
     const g = [...p._g].sort((x, y) => y.t - x.t); // más recientes primero
     const recent = g.slice(0, 10).map((x) => ({ w: x.w, c: x.c, k: x.k, d: x.d, a: x.a, q: x.q, t: x.t }));
@@ -249,7 +329,7 @@ async function compute(req) {
   } catch (e) { console.error('records/goals', e); }
   const unresolved = players.filter((p) => !p.puuid).map((p) => `${p.game_name}#${p.tag_line}`);
 
-  const body = { groups, group, records, goals, players: out2, duos, combos, seasons, teamChamps, pending: pending || 0, unresolved, seasonStart: seasonStartMs, lastRefresh };
+  const body = { groups, group, records, goals, players: out2, duos, combos, insights, seasons, teamChamps, pending: pending || 0, unresolved, seasonStart: seasonStartMs, lastRefresh };
   cache[gid || 0] = { sig, t: Date.now(), body };
   return NextResponse.json(body);
 }
