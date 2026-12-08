@@ -355,7 +355,7 @@ html.bg-paused .aurora::before,html.bg-paused .aurora::after,html.bg-paused .aur
 .rl-sparks i{position:absolute;left:-3px;top:-3px;width:6px;height:6px;background:var(--gold);opacity:0;animation:rlspark .9s ease-out forwards}
 @keyframes rlspark{0%{opacity:1;transform:rotate(var(--a)) translateX(0)}100%{opacity:0;transform:rotate(var(--a)) translateX(var(--d))}}
 @keyframes rlpop{0%{transform:scale(.88)}60%{transform:scale(1.07)}100%{transform:scale(1)}}
-@keyframes rlblur{0%{filter:blur(2.5px)}70%{filter:blur(1.5px)}100%{filter:blur(0)}}
+@keyframes rlblur{0%{filter:blur(2.5px)}18%{filter:blur(2px)}38%{filter:blur(.8px)}55%,100%{filter:blur(0)}}
 .rl-foot{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;margin-top:16px}
 .rl-foot .ix-chips{margin:0}
 .rl-foot .ix-chips button:disabled{opacity:.5;cursor:default}
@@ -463,4 +463,9 @@ html.bg-paused .aurora::before,html.bg-paused .aurora::after,html.bg-paused .aur
 /* Rendimiento: lo que queda fuera de la pantalla no se calcula ni se dibuja hasta que se acerca (la página es muy larga) */
 main>.wrap,main>.cards,main>.combos,main>.ix-box,main>.chartbox,main>.hours,main>.cmp,main>.week,main>.story{content-visibility:auto;contain-intrinsic-size:auto 600px;overflow-clip-margin:14px}
 .away .mark,.away .dot,.away .live i{animation-play-state:paused}
+
+.rl-crawl{border-color:var(--gold)!important;box-shadow:0 0 26px rgba(240,200,90,.6),inset 0 0 14px rgba(0,0,0,.8)!important}
+.rl-crawl .rl-payline{background:rgba(255,215,110,.95);animation:rlpay .32s ease-in-out infinite alternate}
+@keyframes rlpay{from{opacity:.3}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){.rl-crawl .rl-payline{animation:none}}
 `;
