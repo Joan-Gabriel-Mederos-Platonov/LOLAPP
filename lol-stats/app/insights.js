@@ -15,9 +15,10 @@ const monthLabel = (k) => { const [y, m] = k.split('-').map(Number); return `${M
 const hourLabel = (h) => `${String(h).padStart(2, '0')}:00–${String((h + 1) % 24).padStart(2, '0')}:00`;
 const bayes = (w, g) => (w + 2) / (g + 4); // winrate "suavizado": pocas partidas no inflan el resultado
 
-function hoursOf(p) {
+function hoursOf(p, which = 'all') {
   const h = Array(24).fill(0);
-  for (const a of [p, p.alt]) if (a?.hg) for (let i = 0; i < 168; i++) h[i % 24] += a.hg[i] || 0;
+  const accs = which === 'main' ? [p] : which === 'alt' ? [p.alt] : [p, p.alt];
+  for (const a of accs) if (a?.hg) for (let i = 0; i < 168; i++) h[i % 24] += a.hg[i] || 0;
   return h;
 }
 const argmax = (arr) => arr.reduce((b, v, i) => (v > arr[b] ? i : b), 0);
@@ -35,17 +36,19 @@ export function SeasonSummary({ players, duos, ver }) {
   const list = players.filter((p) => (p.all?.games || 0) > 0);
   const [sel, setSel] = useState(list[0]?.id);
   const [msg, setMsg] = useState('');
+  const [which, setWhich] = useState('all'); // all | main | alt
   const p = list.find((x) => x.id === sel) || list[0];
   if (!p) return <Empty title="Aún no hay resumen" hint="Aparece en cuanto haya partidas guardadas de la season." />;
-  const a = p.all;
+  const view = p.alt ? which : 'all';
+  const a = view === 'main' ? p : view === 'alt' ? p.alt : p.all;
   const star = a.champs?.[0];
-  const hours = hoursOf(p);
+  const hours = hoursOf(p, view);
   const fav = hours.some((x) => x > 0) ? argmax(hours) : null;
-  const names = [p.name, p.alt?.name].filter(Boolean);
+  const names = view === 'main' ? [p.name] : view === 'alt' ? [p.alt.name] : [p.name, p.alt?.name].filter(Boolean);
   const mine = (duos?.all || []).filter((d) => names.includes(d.a) || names.includes(d.b)).sort((x, y) => y.games - x.games)[0];
   const partner = mine ? (names.includes(mine.a) ? mine.b : mine.a) : null;
   const d = {
-    nick: nick(p.name), games: a.games, wins: a.wins, kda: kdaOf(a.k, a.d, a.a),
+    nick: nick(p.name) + (view === 'alt' ? ' (secundaria)' : ''), games: a.games, wins: a.wins, kda: kdaOf(a.k, a.d, a.a),
     champ: star?.name || null, champGames: star?.games || 0, bestStreak: a.bestStreak || 0,
     hour: fav != null ? hourLabel(fav) : null, duo: partner ? nick(partner) : null, duoGames: mine?.games || 0, duoWr: mine ? pct(mine.wins, mine.games) : 0,
   };
@@ -57,9 +60,14 @@ export function SeasonSummary({ players, duos, ver }) {
   return (
     <div className="ix-box">
       <PlayerChips players={list} sel={p.id} onPick={setSel} />
+      {p.alt && (
+        <div className="altsw ix-sw" role="group" aria-label="Cuenta">
+          {[['all', 'Juntas'], ['main', 'Principal'], ['alt', 'Secundaria']].map(([k, l]) => <button key={k} type="button" className={view === k ? 'on' : ''} aria-pressed={view === k} onClick={() => setWhich(k)}>{l}</button>)}
+        </div>
+      )}
       <div className="ix-sum">
         <div className="ix-sumhead">
-          <div><b className="ix-big">{nick(p.name)}</b><span className="dim">{a.games} partidas · {pct(a.wins, a.games)}% de victorias · KDA {d.kda}</span></div>
+          <div><b className="ix-big">{nick(p.name)}{view === 'alt' ? ' (secundaria)' : ''}</b><span className="dim">{a.games} partidas · {pct(a.wins, a.games)}% de victorias · KDA {d.kda}</span></div>
           <button type="button" className="mini" onClick={download}>Descargar imagen</button>
         </div>
         <div className="ix-tiles">
