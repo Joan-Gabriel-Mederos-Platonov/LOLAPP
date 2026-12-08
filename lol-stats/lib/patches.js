@@ -105,3 +105,29 @@ export async function getDetail(patch) {
   if (data.sections.length) mem.detail[patch.version] = { t: Date.now(), data };
   return data;
 }
+
+/* ---------- Historial de cambios de un campeón o un objeto en los últimos parches ---------- */
+const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+// Pura (sin red) para poder probarla: busca en las secciones de campeones u objetos las entradas con ese nombre
+export function matchChanges(details, kind, names) {
+  const want = names.map(norm).filter(Boolean);
+  const secRe = kind === 'item' ? /objet|item/ : /campeon|champion/;
+  const out = [];
+  for (const { patch, data } of details) {
+    for (const sec of data.sections) {
+      if (!secRe.test(norm(sec.title))) continue;
+      for (const e of sec.entries) {
+        if (want.includes(norm(e.name))) out.push({ version: patch.version, at: patch.at, url: patch.url, note: e.note, groups: e.groups });
+      }
+    }
+  }
+  return out;
+}
+
+export async function findChanges(kind, names, count = 8) {
+  const list = (await getList()).slice(0, count);
+  const res = await Promise.allSettled(list.map(async (patch) => ({ patch, data: await getDetail(patch) })));
+  const details = res.filter((r) => r.status === 'fulfilled').map((r) => r.value);
+  return { changes: matchChanges(details, kind, names), checked: details.length, total: list.length };
+}
