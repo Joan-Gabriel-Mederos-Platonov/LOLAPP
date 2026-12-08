@@ -81,7 +81,9 @@ export function SeasonSummary({ players, duos, ver }) {
 const WEEK = 7 * 86400;
 export function LpRace({ players, mode }) {
   const val = (q) => (q[2] ? lpTotal({ tier: q[2], rank: q[3], leaguePoints: q[4] }) : q[1]);
-  const series = useMemo(() => players.map((p) => ({ id: p.id, name: nick(p.name), pts: (p.lp?.[mode] || []).map((q) => [q[0], val(q)]).sort((x, y) => x[0] - y[0]) })).filter((s) => s.pts.length), [players, mode]);
+  const [which, setWhich] = useState('main'); // main | alt
+  const hasAlt = players.some((p) => p.alt);
+  const series = useMemo(() => players.filter((p) => which === 'main' || p.alt).map((p) => ({ id: p.id, name: nick(p.name), pts: ((which === 'alt' ? p.alt : p).lp?.[mode] || []).map((q) => [q[0], val(q)]).sort((x, y) => x[0] - y[0]) })).filter((s) => s.pts.length), [players, mode, which]);
   const frames = useMemo(() => {
     if (!series.length) return [];
     const t0 = Math.min(...series.map((s) => s.pts[0][0]));
@@ -99,7 +101,12 @@ export function LpRace({ players, mode }) {
     const id = setInterval(() => setI((x) => { if (x >= last) { setPlay(false); return x; } return x + 1; }), 1100);
     return () => clearInterval(id);
   }, [play, last]);
-  if (!series.length) return <Empty title="Aún no hay historial de LP en este modo" hint="La carrera se dibuja con el historial de LP que se guarda en cada actualización." />;
+  if (!series.length) return (
+    <div className="ix-box">
+      {hasAlt && <div className="altsw ix-sw" role="group" aria-label="Cuenta"><button type="button" className={which === 'main' ? 'on' : ''} onClick={() => setWhich('main')}>Principal</button><button type="button" className={which === 'alt' ? 'on' : ''} onClick={() => setWhich('alt')}>Secundaria</button></div>}
+      <Empty title="Aún no hay historial de LP en este modo" hint="La carrera se dibuja con el historial de LP que se guarda en cada actualización." wrap={false} />
+    </div>
+  );
   const t = frames[Math.min(i, last)];
   const at = (s) => { let v = null; for (const q of s.pts) { if (q[0] <= t) v = q[1]; else break; } return v; };
   const rows = series.map((s) => ({ ...s, v: at(s) }));
@@ -113,6 +120,12 @@ export function LpRace({ players, mode }) {
   const date = new Date(t * 1000).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
   return (
     <div className="ix-box">
+      {hasAlt && (
+        <div className="altsw ix-sw" role="group" aria-label="Cuenta">
+          <button type="button" className={which === 'main' ? 'on' : ''} aria-pressed={which === 'main'} onClick={() => setWhich('main')}>Principal</button>
+          <button type="button" className={which === 'alt' ? 'on' : ''} aria-pressed={which === 'alt'} onClick={() => setWhich('alt')}>Secundaria</button>
+        </div>
+      )}
       <div className="ix-race-ctl">
         <button type="button" className="mini" onClick={() => { if (i >= last) setI(0); setPlay(!play); }} aria-pressed={play}>{play ? 'Pausa' : i >= last ? 'Repetir' : 'Reproducir'}</button>
         <input type="range" min="0" max={last} value={Math.min(i, last)} onChange={(e) => { setPlay(false); setI(Number(e.target.value)); }} aria-label="Semana de la season" />
@@ -349,7 +362,7 @@ export function Monthly({ players, ins, mode }) {
           ); })}
         </tbody>
       </table>
-      <p className="dim ix-foot" style={{ padding: '8px 14px' }}>LP del modo seleccionado arriba. El winrate cuenta todas las partidas clasificatorias (Solo/Dúo, Flex y Ranked 5s) y el cambio solo se muestra con 5 partidas o más en cada mes.</p>
+      <p className="dim ix-foot" style={{ padding: '8px 14px' }}>LP de la cuenta principal en el modo seleccionado arriba. El winrate (con las partidas de principal y secundaria juntas) cuenta todas las partidas clasificatorias (Solo/Dúo, Flex y Ranked 5s) y el cambio solo se muestra con 5 partidas o más en cada mes.</p>
     </div>
   );
 }
