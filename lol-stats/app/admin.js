@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { nick } from './ui';
-import { MemberAdmin, MaintenanceSwitch } from './community';
+import { MemberAdmin, MaintenanceSwitch } from './community-panels';
 import { tabKeys } from './a11y';
 
 const ADM_TABS = [['estado', 'Estado'], ['jugadores', 'Jugadores'], ['grupos', 'Grupos y temporadas'], ['miembros', 'Miembros'], ['avisos', 'Avisos y copias'], ['salud', 'Salud']];
