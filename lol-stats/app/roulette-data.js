@@ -4,7 +4,10 @@
 
 export const BASE = 'https://ddragon.leagueoflegends.com/cdn';
 export const LINES = [['TOP', 'Top'], ['JUNGLE', 'Jungla'], ['MIDDLE', 'Mid'], ['BOTTOM', 'ADC'], ['UTILITY', 'Support']];
-export const MS = { champ: 2200, line: 1400, rune: 700, item: 800, boots: 900 }; // duración de cada giro
+// Ritmo de la tirada (en milisegundos). Para acelerarla o frenarla más, basta con cambiar estos números.
+// MS = lo que gira cada rodillo; GAP = la pausa de suspense después de que se para y antes de que empiece el siguiente.
+export const MS = { champ: 4200, line: 3000, key: 2300, rune: 1300, sec: 1500, item: 1600, boots: 2600 };
+export const GAP = { champ: 1300, line: 900, prim: 350, sec: 450, item: 400, boots: 800 };
 const SUPPORT_BASE = ['3865', '3866', '3867']; // objetos de misión de Support
 
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -76,13 +79,13 @@ export function buildRoll(dd, ver, lineKey) {
   };
   const bi = pick(boots);
   const slots = [
-    { g: 'champ', ms: MS.champ, size: 112, pool: pools.champ, target: { img: `${BASE}/${ver}/img/champion/${champ.id}.png`, label: champ.name } },
-    { g: 'line', ms: MS.line, size: 112, wide: true, pool: pools.line, target: { text: line[1], label: line[1] } },
-    { g: 'prim', ms: MS.rune, size: 56, pool: pools.rune, target: { img: runeImg(R.keystone), label: R.keystone.name }, tree: R.prim.name },
-    ...R.minors.map((r) => ({ g: 'prim', ms: MS.rune, size: 56, pool: pools.rune, target: { img: runeImg(r), label: r.name } })),
-    ...R.secRunes.map((r, i) => ({ g: 'sec', ms: MS.rune, size: 56, pool: pools.rune, target: { img: runeImg(r), label: r.name }, ...(i === 0 ? { tree: R.sec.name } : {}) })),
-    ...shuffle(final).slice(0, n).map((i) => ({ g: 'item', ms: MS.item, size: 56, pool: pools.item, target: { img: itemImg(i), label: i.name } })),
-    { g: 'boots', ms: MS.boots, size: 56, pool: pools.boots, target: { img: itemImg(bi), label: bi.name } },
+    { g: 'champ', ms: MS.champ, gap: GAP.champ, big: true, size: 112, pool: pools.champ, target: { img: `${BASE}/${ver}/img/champion/${champ.id}.png`, label: champ.name } },
+    { g: 'line', ms: MS.line, gap: GAP.line, big: true, size: 112, wide: true, pool: pools.line, target: { text: line[1], label: line[1] } },
+    { g: 'prim', ms: MS.key, gap: GAP.prim, size: 56, pool: pools.rune, target: { img: runeImg(R.keystone), label: R.keystone.name }, tree: R.prim.name },
+    ...R.minors.map((r) => ({ g: 'prim', ms: MS.rune, gap: GAP.prim, size: 56, pool: pools.rune, target: { img: runeImg(r), label: r.name } })),
+    ...R.secRunes.map((r, i) => ({ g: 'sec', ms: MS.sec, gap: GAP.sec, size: 56, pool: pools.rune, target: { img: runeImg(r), label: r.name }, ...(i === 0 ? { tree: R.sec.name } : {}) })),
+    ...shuffle(final).slice(0, n).map((i) => ({ g: 'item', ms: MS.item, gap: GAP.item, size: 56, pool: pools.item, target: { img: itemImg(i), label: i.name } })),
+    { g: 'boots', ms: MS.boots, gap: GAP.boots, big: true, size: 56, pool: pools.boots, target: { img: itemImg(bi), label: bi.name } },
   ];
   const names = (g) => slots.filter((s) => s.g === g).map((s) => s.target.label);
   const text = [
