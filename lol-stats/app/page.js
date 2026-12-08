@@ -23,13 +23,14 @@ const Trivia = part(() => import('./insights'), 'Trivia');
 const Tilt = part(() => import('./insights'), 'Tilt');
 const Monthly = part(() => import('./insights'), 'Monthly');
 const ChampSheet = part(() => import('./insights'), 'ChampSheet');
+const Roulette = part(() => import('./roulette'), 'default');
 const Story = part(() => import('./story'), 'Story');
 const MembersGrid = part(() => import('./story'), 'MembersGrid');
 const AdminPanel = part(() => import('./admin'), 'default');
 
-const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['roles', 'Roles'], ['duos', 'Duos'], ['combos', 'Combos'], ['ideal', 'Equipo ideal'], ['premios', 'Premios'], ['objetivos', 'Objetivos'], ['retos', 'Retos'], ['trivia', 'Trivia'], ['evolucion', 'Evolución'], ['carrera', 'Carrera'], ['mes', 'Mes a mes'], ['tilt', 'Rachas'], ['horarios', 'Horarios'], ['comparador', 'Comparar'], ['resumen', 'Resumen'], ['temporadas', 'Temporadas'], ['kbt', 'KBT'], ['integrantes', 'Integrantes']];
+const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['roles', 'Roles'], ['duos', 'Duos'], ['combos', 'Combos'], ['ideal', 'Equipo ideal'], ['premios', 'Premios'], ['objetivos', 'Objetivos'], ['retos', 'Retos'], ['trivia', 'Trivia'], ['evolucion', 'Evolución'], ['carrera', 'Carrera'], ['mes', 'Mes a mes'], ['tilt', 'Rachas'], ['horarios', 'Horarios'], ['comparador', 'Comparar'], ['ruleta', 'Ruleta'], ['resumen', 'Resumen'], ['temporadas', 'Temporadas'], ['kbt', 'KBT'], ['integrantes', 'Integrantes']];
 const WIDE_IDS = ['roles', 'objetivos']; // en pantallas muy anchas salen en la barra, no en «Más»
-const MORE_IDS = ['roles', 'ideal', 'trivia', 'carrera', 'mes', 'tilt', 'horarios', 'resumen', 'temporadas', 'objetivos', 'retos', 'kbt', 'integrantes']; // en escritorio van dentro de «Más»
+const MORE_IDS = ['roles', 'ideal', 'trivia', 'carrera', 'mes', 'tilt', 'horarios', 'ruleta', 'resumen', 'temporadas', 'objetivos', 'retos', 'kbt', 'integrantes']; // en escritorio van dentro de «Más»
 // Integrantes con vídeo de presentación: nombre (para buscar la cuenta) y archivo en /public
 const MEMBERS = [[/monchitoo/i, '/integrante-monchitoo.mp4'], [/jerediaz03/i, '/integrante-jerediaz03.mp4'], [/dimo89/i, '/integrante-dimo89.mp4']];
 const TV_IDS = ['top', 'semana', 'ranking', 'winrates', 'maestrias', 'campeones', 'roles', 'duos', 'combos', 'ideal', 'premios', 'objetivos', 'retos', 'trivia', 'evolucion', 'carrera', 'mes', 'tilt', 'horarios', 'comparador', 'resumen', 'kbt', 'integrantes'];
@@ -725,6 +726,9 @@ export default function Home() {
 
       <h2 className="sec" id="comparador">Comparador 1 vs 1</h2>
       <Defer h={520}><Compare players={players} mode={mode} duos={data.duos} totalOf={totalMain} champById={champById} pick={acct} altSw={altSwitch} /></Defer>
+
+      <h2 className="sec" id="ruleta">Ruleta de partida</h2>
+      <Defer h={300}><Roulette ver={ver} /></Defer>
 
       <h2 className="sec" id="resumen">Resumen de la season</h2>
       <Defer h={260}><SeasonSummary players={players} duos={data.duos} ver={ver} /></Defer>
