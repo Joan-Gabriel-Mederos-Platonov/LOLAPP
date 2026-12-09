@@ -122,7 +122,7 @@ export function MemberModal({ me, tags, prof, champs, players, myFavs, ver, star
                   <div className="avbtns">
                     <b>Foto de perfil</b>
                     <small className="dim">Se ve en el podio, las tablas y todas las burbujas. Si no eliges ninguna, se usa tu campeón más jugado.</small>
-                    <div className="row">
+                    <div className="avctl">
                       <label className="avup">{avBusy ? 'Procesando…' : 'Subir imagen'}<input type="file" accept="image/*" onChange={onFile} hidden disabled={avBusy} /></label>
                       <select aria-label="Usar el icono de un campeón" value={avatar.startsWith('c:') ? avatar.slice(2) : ''} onChange={(e) => pickAvatar(e.target.value ? `c:${e.target.value}` : '')}>
                         <option value="">Elegir campeón…</option>
