@@ -93,6 +93,17 @@ export default function Home() {
   const [vidOk, setVidOk] = useState(true); // si el archivo no existe, la tarjeta se oculta sola
   useEffect(() => {
     try { setStandalone(window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true); } catch {}
+    try { // PWA: manifest, color de barra y service worker (sin tocar layout.js)
+      const add = (tag, attrs) => { const k = tag + (attrs.rel || attrs.name); if (document.head.querySelector(`[data-pwa="${k}"]`)) return; const el = document.createElement(tag); Object.entries(attrs).forEach(([a, v]) => el.setAttribute(a, v)); el.setAttribute('data-pwa', k); document.head.appendChild(el); };
+      add('link', { rel: 'manifest', href: '/manifest.webmanifest' });
+      add('link', { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' });
+      add('meta', { name: 'theme-color', content: '#010a13' });
+      add('meta', { name: 'apple-mobile-web-app-capable', content: 'yes' });
+      add('meta', { name: 'mobile-web-app-capable', content: 'yes' });
+      add('meta', { name: 'apple-mobile-web-app-title', content: 'KBT' });
+      add('meta', { name: 'apple-mobile-web-app-status-bar-style', content: 'black-translucent' });
+      if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('/sw.js').catch(() => {});
+    } catch {}
     const onPrompt = (e) => { e.preventDefault(); setInstallEv(e); };
     const onDone = () => { setInstallEv(null); setStandalone(true); };
     window.addEventListener('beforeinstallprompt', onPrompt);
