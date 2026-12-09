@@ -633,4 +633,11 @@ input:focus,select:focus{border-color:var(--neon-c);box-shadow:0 0 0 3px rgba(25
 .avctl>button:last-child:nth-child(odd){grid-column:1/-1}
 .avup{cursor:pointer;border:1px solid var(--gold);color:var(--gold-hi);font:inherit;font-size:.95rem;background:rgba(200,170,110,.08);transition:background .15s}
 .avup:hover{background:rgba(200,170,110,.18)}
+
+.avzoom{padding:0;border:0;background:none;border-radius:50%;cursor:zoom-in;flex:none;line-height:0;transition:transform .2s,box-shadow .2s}
+.avzoom:hover{transform:scale(1.05);box-shadow:0 0 0 3px rgba(200,170,110,.35),0 0 18px rgba(200,170,110,.3)}
+.avzoom:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
+.avlight{position:fixed;inset:0;z-index:400;display:grid;place-items:center;background:rgba(1,6,12,.9);cursor:zoom-out;animation:kbtIn .2s var(--ease) both}
+.avlight img{width:min(80vmin,540px);height:min(80vmin,540px);object-fit:cover;border:2px solid var(--gold);border-radius:var(--r);box-shadow:0 0 0 6px rgba(200,170,110,.12),0 30px 80px rgba(0,0,0,.7);background:var(--navy2)}
+.avlight .mclose{position:fixed;right:18px;top:18px}
 `;
