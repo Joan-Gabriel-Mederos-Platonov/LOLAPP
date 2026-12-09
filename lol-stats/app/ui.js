@@ -31,6 +31,7 @@ export function Emblem({ e, size = 54 }) {
 let AVS = {};
 export const setAvatars = (profs) => { AVS = profs || {}; };
 export const avatarOf = (pid) => (pid != null && AVS[pid]?.a) || '';
+export const avatarBig = (pid) => { const o = pid != null ? AVS[pid] : null; return o?.v && o.a?.startsWith('u:') ? `/api/avatar?id=${pid}&v=${o.v}` : ''; };
 export function avatarSrc(a, ver) {
   if (!a) return '';
   if (a.startsWith('c:')) return iconUrl(ver, a.slice(2));
