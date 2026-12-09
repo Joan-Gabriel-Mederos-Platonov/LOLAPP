@@ -200,14 +200,14 @@ async function compute(req) {
   for (const r of rows) {
     const p = byPuuid[r.puuid];
     if (!p) continue;
+    { const m = (p.modes[r.queue_id] ||= { games: 0, wins: 0 }); m.games++; if (r.win) m.wins++; } // «Winrate por modo»: todas las colas
+    if (!RANKED_Q.has(r.queue_id)) continue; // todo lo demás: solo Solo/Dúo, Flex y Ranked 5s
     p.games++; if (r.win) p.wins++;
     { const tc = ((teamC[r.queue_id] ||= {})[r.champion] ||= { games: 0, wins: 0, k: 0, d: 0, a: 0 }); tc.games++; if (r.win) tc.wins++; tc.k += r.kills || 0; tc.d += r.deaths || 0; tc.a += r.assists || 0; }
     p._g.push({ t: Number(r.game_start), w: !!r.win, c: r.champion, k: r.kills || 0, d: r.deaths || 0, a: r.assists || 0, q: r.queue_id });
     if (r.position) p.roles[r.position] = (p.roles[r.position] || 0) + 1;
     const hk = hourSlot(Number(r.game_start)); p.hg[hk]++; if (r.win) p.hw[hk]++;
     p.k += r.kills || 0; p.d += r.deaths || 0; p.a += r.assists || 0;
-    const m = (p.modes[r.queue_id] ||= { games: 0, wins: 0 });
-    m.games++; if (r.win) m.wins++;
     const c = (p.champs[r.champion] ||= { games: 0, wins: 0, k: 0, d: 0, a: 0 });
     c.k += r.kills || 0; c.d += r.deaths || 0; c.a += r.assists || 0;
     const cq = ((p.champsQ[r.queue_id] ||= {})[r.champion] ||= { games: 0, wins: 0, k: 0, d: 0, a: 0 });
@@ -217,7 +217,7 @@ async function compute(req) {
 
   // Duos: partidas donde dos miembros del grupo estaban en el mismo equipo
   const teams = {};
-  for (const r of rows) if (byPuuid[r.puuid]) (teams[`${r.match_id}:${r.team_id}`] ||= []).push(r);
+  for (const r of rows) if (byPuuid[r.puuid] && RANKED_Q.has(r.queue_id)) (teams[`${r.match_id}:${r.team_id}`] ||= []).push(r);
   const duoMap = {}; // 'all' y por cola
   const add = (key, a, b, win) => {
     const [x, y] = a < b ? [a, b] : [b, a];
@@ -251,7 +251,7 @@ async function compute(req) {
   } catch (e) { console.error('combos', e); }
 
   let insights = { roleStats: {}, champBoard: [], tilt: {}, monthly: {}, months: [] };
-  try { insights = buildInsights(rows, byPuuid); } catch (e) { console.error('insights', e); }
+  try { insights = buildInsights(rows.filter((r) => RANKED_Q.has(r.queue_id)), byPuuid); } catch (e) { console.error('insights', e); }
 
   const extras = (p) => {
     const g = [...p._g].sort((x, y) => y.t - x.t); // más recientes primero
