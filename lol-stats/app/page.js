@@ -79,6 +79,7 @@ export default function Home() {
   const [themeReady, setThemeReady] = useState(false);
   const [tv, setTv] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [appsMenu, setAppsMenu] = useState(false);
   const [installEv, setInstallEv] = useState(null);
   const [standalone, setStandalone] = useState(false);
   const [installHint, setInstallHint] = useState(false);
@@ -266,10 +267,16 @@ export default function Home() {
 
   useEffect(() => {
     if (!moreOpen) return;
-    const close = (e) => { if (e.type === 'keydown' ? e.key === 'Escape' : !e.target.closest?.('.more')) setMoreOpen(false); };
+    const close = (e) => { if (e.type === 'keydown' ? e.key === 'Escape' : !e.target.closest?.('.more.mm')) setMoreOpen(false); };
     document.addEventListener('click', close); document.addEventListener('keydown', close);
     return () => { document.removeEventListener('click', close); document.removeEventListener('keydown', close); };
   }, [moreOpen]);
+  useEffect(() => {
+    if (!appsMenu) return undefined;
+    const close = (e) => { if (e.type === 'keydown' ? e.key === 'Escape' : !e.target.closest?.('.more.am')) setAppsMenu(false); };
+    document.addEventListener('mousedown', close); document.addEventListener('keydown', close);
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', close); };
+  }, [appsMenu]);
 
   useEffect(() => {
     if (!memberOpen) return;
@@ -506,13 +513,11 @@ export default function Home() {
           {APPS.map((a) => <a key={a.id} href={`#${a.id}`} className="extra" onClick={(e) => { e.preventDefault(); setAppOpen(a.id); }}>{a.label}</a>)}
           <a href="#admin" className="extra" onClick={(e) => { e.preventDefault(); openAdmin(); }}>Gestionar</a>
         </div>
-        <div className="more">
-          <button className={`morebtn ${MORE_IDS.includes(active) ? 'cur' : ''}`} onClick={() => setMoreOpen(!moreOpen)} aria-expanded={moreOpen} aria-haspopup="true">Más <i>▾</i></button>
+        <div className="more mm">
+          <button className={`morebtn ${MORE_IDS.includes(active) ? 'cur' : ''}`} onClick={() => { setAppsMenu(false); setMoreOpen(!moreOpen); }} aria-expanded={moreOpen} aria-haspopup="true">Más <i>▾</i></button>
           {moreOpen && (
             <div className="moremenu" role="menu">
               {SECTIONS.filter(([id]) => MORE_IDS.includes(id) && (id !== 'temporadas' || data.seasons?.length) && (id !== 'integrantes' || members.length) && (id !== 'retos' || comm.challenges?.ok) && (id !== 'objetivos' || data.goals?.items?.length)).map(([id, label]) => <a key={id} href={`#${id}`} role="menuitem" aria-current={active === id ? 'location' : undefined} className={`${active === id ? 'cur' : ''} ${WIDE_IDS.includes(id) ? 'wide' : ''}`} onClick={() => setMoreOpen(false)}>{label}</a>)}
-              <span className="appsep" role="presentation">Apps</span>
-              {APPS.map((a) => <button key={a.id} type="button" role="menuitem" className="appbtn" onClick={() => { setMoreOpen(false); setAppOpen(a.id); }}>{a.label}</button>)}
               <button type="button" role="menuitem" className="instbtn admbtn" onClick={openAdmin}>{showAdmin ? '⚙ Cerrar gestión' : '⚙ Gestionar grupos'}</button>
               {!standalone && (
                 <>
@@ -520,6 +525,14 @@ export default function Home() {
                   {installHint && !installEv && <small className="insthint">En Chrome/Edge: menú ⋮ → «Instalar KBT Stats». En iPhone: Compartir → «Añadir a pantalla de inicio».</small>}
                 </>
               )}
+            </div>
+          )}
+        </div>
+        <div className="more am">
+          <button className={`morebtn ${appOpen ? 'cur' : ''}`} onClick={() => { setMoreOpen(false); setAppsMenu(!appsMenu); }} aria-expanded={appsMenu} aria-haspopup="true">Apps <i>▾</i></button>
+          {appsMenu && (
+            <div className="moremenu" role="menu">
+              {APPS.map((a) => <button key={a.id} type="button" role="menuitem" className="appbtn" onClick={() => { setAppsMenu(false); setAppOpen(a.id); }}>{a.label}</button>)}
             </div>
           )}
         </div>
