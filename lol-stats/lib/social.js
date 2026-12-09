@@ -3,7 +3,7 @@
 
 export const SOLO = 'RANKED_SOLO_5x5';
 export const DAY = 86400000;
-export const MEMBERS = ['rusito', 'zacker322', 'jerediaz03', 'halegonsale', 'nikpau16', 'monchitoo', 'mcfly', 'zellow001', 'xunraa', 'dimo89', 'alerroes98', 'leooon97'];
+export const MEMBERS = ['rusito', 'zacker322', 'jerediaz03', 'halegonsale', 'nikpau16', 'monchitoo', 'mcfly', 'zellow001', 'xunraa', 'dimo89', 'alerroes98', 'leooon97', 'irisex'];
 const ALIAS = { alerroes89: 'alerroes98' };
 export const core = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/#.*$/, '').replace(/\s+/g, '').replace(/^kbt/, '');
 export const asMember = (s) => { const c = core(s); return ALIAS[c] || c; };
