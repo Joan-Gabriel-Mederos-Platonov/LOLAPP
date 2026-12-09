@@ -24,6 +24,7 @@ export function MemberModal({ me, tags, prof, champs, players, myFavs, ver, star
   const [avatar, setAvatar] = useState('');
   const [avDirty, setAvDirty] = useState(false);
   const [avBusy, setAvBusy] = useState(false);
+  const [photo, setPhoto] = useState('');
   const [role, setRole] = useState('');
   const [goal, setGoal] = useState('');
   const [acc, setAcc] = useState('main');
@@ -36,7 +37,7 @@ export function MemberModal({ me, tags, prof, champs, players, myFavs, ver, star
     const m = tags[me.id];
     setText(m?.t || ''); setColor(m?.c || '#c8aa6e');
     setFavSel(myFavs || []);
-    setBio(prof?.b || ''); setAvatar(prof?.a || ''); setAvDirty(false); setChamp(prof?.c || ''); setRole(prof?.r || ''); setGoal(prof?.g ? String(prof.g) : ''); setAcc(prof?.d === 'alt' ? 'alt' : 'main');
+    setBio(prof?.b || ''); setAvatar(prof?.a || ''); setPhoto(''); setAvDirty(false); setChamp(prof?.c || ''); setRole(prof?.r || ''); setGoal(prof?.g ? String(prof.g) : ''); setAcc(prof?.d === 'alt' ? 'alt' : 'main');
   }, [me?.id]);
 
   async function call(body, okMsg) {
@@ -61,20 +62,25 @@ export function MemberModal({ me, tags, prof, champs, players, myFavs, ver, star
     try {
       if (!f.type.startsWith('image/')) throw new Error('Elige un archivo de imagen.');
       const bmp = await window.createImageBitmap(f);
-      const S = 128, cv = document.createElement('canvas'); cv.width = cv.height = S;
-      const side = Math.min(bmp.width, bmp.height), sx = (bmp.width - side) / 2, sy = (bmp.height - side) / 2;
-      const g = cv.getContext('2d'); g.drawImage(bmp, sx, sy, side, side, 0, 0, S, S);
-      let out = '';
-      for (const [type, q] of [['image/webp', 0.78], ['image/webp', 0.6], ['image/webp', 0.45], ['image/jpeg', 0.6], ['image/jpeg', 0.45]]) {
-        const d = cv.toDataURL(type, q);
-        if (d.startsWith(`data:${type}`) && d.length <= 8800) { out = d; break; }
-      }
-      if (!out) throw new Error('La imagen es demasiado compleja; prueba con otra.');
+      // Dos copias: una pequeña (128 px) para las burbujas y otra grande (hasta 640 px) para verla ampliada
+      const make = (S, steps, max) => {
+        const cv = document.createElement('canvas'); cv.width = cv.height = S;
+        const g = cv.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+        const side = Math.min(bmp.width, bmp.height);
+        g.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, S, S);
+        for (const [type, q] of steps) { const d = cv.toDataURL(type, q); if (d.startsWith(`data:${type}`) && d.length <= max) return d; }
+        return '';
+      };
+      const out = make(128, [['image/webp', 0.85], ['image/webp', 0.7], ['image/webp', 0.5], ['image/jpeg', 0.7], ['image/jpeg', 0.5]], 8800);
+      let big = '';
+      for (const S of [640, 512, 384, 256]) { big = make(S, [['image/webp', 0.86], ['image/webp', 0.75], ['image/webp', 0.62], ['image/webp', 0.5], ['image/jpeg', 0.7], ['image/jpeg', 0.55]], 88000); if (big) break; }
+      if (!out || !big) throw new Error('La imagen es demasiado compleja; prueba con otra.');
+      setPhoto(big);
       pickAvatar(`u:${out}`);
     } catch (x) { setErr(x.message || 'No se pudo usar esa imagen.'); }
     setAvBusy(false);
   };
-  const saveProfile = async () => { if (await call({ action: 'set_profile', bio, champ, role, goal_lp: goal ? Number(goal) : null, default_acc: acc, ...(avDirty ? { avatar } : {}) }, 'Perfil guardado.')) { setAvDirty(false); await onChange(); } };
+  const saveProfile = async () => { if (await call({ action: 'set_profile', bio, champ, role, goal_lp: goal ? Number(goal) : null, default_acc: acc, ...(avDirty ? { avatar, ...(photo && avatar.startsWith('u:') ? { photo } : {}) } : {}) }, 'Perfil guardado.')) { setAvDirty(false); await onChange(); } };
   const saveTag = async () => { if (await call({ action: 'set_tag', text, color }, 'Etiqueta guardada.')) await onChange(); };
   const clearTag = async () => { if (await call({ action: 'clear_tag' }, 'Etiqueta quitada.')) { setText(''); await onChange(); } };
   const changePw = async (e) => {
