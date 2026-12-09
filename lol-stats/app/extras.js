@@ -75,7 +75,7 @@ export function Awards({ players: mains, totalOf, champById, ver }) {
         <h3>{d.title}</h3>
         <p className="dim sub">{d.sub}</p>
         <div className="win">
-          <Avatar champ={topChamp(w.p)?.name} ver={ver} size={44} color="var(--gold)" />
+          <Avatar champ={topChamp(w.p)?.name} pid={w.p.id} ver={ver} size={44} color="var(--gold)" />
           <div><b>{nick(w.p.name)}</b><span>{d.show(w.p, w.v)}</span></div>
         </div>
         {s && <p className="dim run">2º {nick(s.p.name)} · {d.show(s.p, s.v)}</p>}
@@ -263,7 +263,7 @@ export function RolesGrid({ players, ver, pick, altSw }) {
         const fav = Object.entries(r).sort((a, b) => b[1] - a[1])[0];
         return (
           <article className="card rolecard" key={m.id}>
-            <h3><Avatar champ={topChamp(p)?.name} ver={ver} size={30} color="var(--gold)" /> {nick(m.name)} {fav && <span className="badge">{ROLE[fav[0]] || fav[0]}</span>}{altSw && altSw('roles', m)}</h3>
+            <h3><Avatar champ={topChamp(p)?.name} pid={m.id} ver={ver} size={30} color="var(--gold)" /> {nick(m.name)} {fav && <span className="badge">{ROLE[fav[0]] || fav[0]}</span>}{altSw && altSw('roles', m)}</h3>
             {tot === 0 ? <p className="dim">Sin datos todavía</p> : ROLE_KEYS.map((k) => (
               <div className="rbar" key={k}><span>{ROLE[k]}</span><i><b style={{ width: `${pct(r[k] || 0, tot)}%` }} /></i><em>{pct(r[k] || 0, tot)}%</em></div>
             ))}
