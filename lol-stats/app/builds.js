@@ -31,7 +31,169 @@ function Spell({ id, d, ver }) {
   return img ? <img className="bd-item" src={`${DD}/${ver}/img/spell/${img}`} alt={name} title={name} loading="lazy" onError={hide} /> : <span className="bd-txt">{name}</span>;
 }
 
-export default function Builds({ players = [], ver: pageVer, me, onClose }) {
+export default function Builds({ players = [], ver, me, champById, onClose }) {
+  const [tab, setTab] = useState('rec');
+  return (
+    <AppWindow title="Builds y runas" subtitle="Qué comprar y qué runas llevar según tu campeón y los rivales, aprendido de vuestras partidas clasificatorias." onClose={onClose}>
+      <div className="ix-chips bd-tabs" role="tablist" aria-label="Vista">
+        <button type="button" role="tab" aria-selected={tab === 'rec'} className={tab === 'rec' ? 'on' : ''} onClick={() => setTab('rec')}>Recomendador</button>
+        <button type="button" role="tab" aria-selected={tab === 'group'} className={tab === 'group' ? 'on' : ''} onClick={() => setTab('group')}>Lo que usa el grupo</button>
+      </div>
+      {tab === 'rec' ? <Recommender ver={ver} champById={champById} /> : <GroupBuilds players={players} ver={ver} me={me} />}
+    </AppWindow>
+  );
+}
+
+/* ---------- Recomendador: campeón + rol + rivales -> runas, hechizos, botas y objetos ---------- */
+const ROLES = [['', 'Cualquiera'], ['TOP', 'Top'], ['JUNGLE', 'Jungla'], ['MIDDLE', 'Mid'], ['BOTTOM', 'ADC'], ['UTILITY', 'Support']];
+const CONF = { baja: 'Confianza baja: pocas partidas', media: 'Confianza media', alta: 'Confianza alta' };
+
+function ChampInput({ value, onChange, names, label, placeholder, ver }) {
+  const ok = names.includes(value);
+  return (
+    <label className={`bd-cin ${ok ? 'ok' : ''}`}>
+      {ok ? <img src={iconUrl(ver, value)} alt="" onError={hide} /> : <span className="bd-cin-empty" aria-hidden="true" />}
+      <input list="bd-champ-list" value={value} placeholder={placeholder} aria-label={label} onChange={(e) => onChange(e.target.value)} />
+      {value && <button type="button" className="bd-cin-x" aria-label={`Quitar ${label}`} onClick={() => onChange('')}>×</button>}
+    </label>
+  );
+}
+
+function Recommender({ ver: pageVer, champById }) {
+  const names = useMemo(() => Object.values(champById || {}).sort((a, b) => a.localeCompare(b)), [champById]);
+  const [champ, setChamp] = useState('');
+  const [role, setRole] = useState('');
+  const [foes, setFoes] = useState(['', '', '', '', '']);
+  const [res, setRes] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const fix = (v) => names.find((n) => n.toLowerCase() === v.trim().toLowerCase()) || v;
+  const valid = names.includes(champ);
+  const vs = foes.filter((f) => names.includes(f)).join(',');
+
+  useEffect(() => {
+    if (!valid) { setRes(null); return undefined; }
+    const ctl = new AbortController();
+    const t = setTimeout(() => {
+      setBusy(true);
+      const saved = sessionStorage.getItem('adminpw');
+      fetch(`/api/recommend?${new URLSearchParams({ champ, role, vs })}`, { signal: ctl.signal, headers: saved ? { 'x-admin-password': saved } : {} })
+        .then((r) => r.json())
+        .then((d) => { setRes(d); setBusy(false); })
+        .catch((e) => { if (e.name !== 'AbortError') { setRes({ ok: false, error: 'No se pudo conectar. Prueba otra vez.' }); setBusy(false); } });
+    }, 250);
+    return () => { clearTimeout(t); ctl.abort(); };
+  }, [champ, role, vs, valid]);
+
+  const r = res?.rec;
+  const dict = res?.dict;
+  const ver = res?.ver || pageVer;
+  return (
+    <div className="bd bd-recm">
+      <datalist id="bd-champ-list">{names.map((n) => <option key={n} value={n} />)}</datalist>
+      <div className="bd-form">
+        <div>
+          <span className="bd-lbl">Tu campeón</span>
+          <ChampInput value={champ} onChange={(v) => setChamp(fix(v))} names={names} label="tu campeón" placeholder="Escribe un campeón…" ver={pageVer} />
+          <div className="ix-chips" role="group" aria-label="Rol">
+            {ROLES.map(([k, l]) => <button key={k || 'any'} type="button" className={role === k ? 'on' : ''} aria-pressed={role === k} onClick={() => setRole(k)}>{l}</button>)}
+          </div>
+        </div>
+        <div>
+          <span className="bd-lbl">Rivales <small>(los que sepas)</small></span>
+          <div className="bd-foes">
+            {foes.map((f, i) => <ChampInput key={i} value={f} names={names} ver={pageVer} label={`rival ${i + 1}`} placeholder={`Rival ${i + 1}`} onChange={(v) => setFoes((a) => a.map((x, j) => (j === i ? fix(v) : x)))} />)}
+          </div>
+        </div>
+      </div>
+
+      {!names.length ? (
+        <p className="pt-msg">Cargando la lista de campeones…</p>
+      ) : !valid ? (
+        <p className="pt-msg">Elige tu campeón (y, si quieres, tu rol y los rivales) para ver qué runas llevar y qué comprar.</p>
+      ) : !res ? (
+        <div className="defer" style={{ minHeight: 260 }} role="status" aria-label="Cargando" />
+      ) : res.ok === false ? (
+        <p className="pt-msg">{res.error}</p>
+      ) : r && dict && (
+        <div className={`bd-detail ${busy ? 'bd-busy' : ''}`} aria-live="polite">
+          <header className="bd-head">
+            <img src={iconUrl(pageVer, r.champ)} alt="" onError={hide} />
+            <div>
+              <h4>{r.champ}{r.role ? ` · ${ROLES.find(([k]) => k === r.role)?.[1]}` : ''}</h4>
+              <p>{r.games} {r.games === 1 ? 'partida' : 'partidas'} con este campeón · <span className={`bd-conf ${r.confidence}`}>{CONF[r.confidence]}</span></p>
+            </div>
+          </header>
+
+          {r.enemies.list.length > 0 && (
+            <section className="bd-card">
+              <h5>Sus rivales <small>tipo de daño del equipo enemigo</small></h5>
+              <div className="bd-dmg" role="img" aria-label={`${r.enemies.ad}% físico, ${r.enemies.ap}% mágico`}>
+                <span className="ad" style={{ width: `${r.enemies.ad}%` }}>{r.enemies.ad}% físico</span>
+                <span className="ap" style={{ width: `${r.enemies.ap}%` }}>{r.enemies.ap}% mágico</span>
+              </div>
+            </section>
+          )}
+          {r.tips.length > 0 && <ul className="bd-tips">{r.tips.map((t) => <li key={t}>{t}</li>)}</ul>}
+
+          <section className="bd-card">
+            <h5>Objetos <small>núcleo en orden de compra habitual</small></h5>
+            {r.core.length ? (
+              <div className="bd-row rec"><span className="bd-icons">{r.core.map((id, i) => <span key={id} className="bd-step">{i > 0 && <i aria-hidden="true">›</i>}<Item id={id} d={dict} ver={ver} /></span>)}</span><span className="bd-name">{r.core.map((id) => dict.i[id]).join(' · ')}</span></div>
+            ) : <p className="pt-msg">Aún no hay objetos terminados guardados para este campeón ni parecidos.</p>}
+            {r.later.length > 0 && <div className="bd-row"><span className="bd-icons">{r.later.map((id) => <Item key={id} id={id} d={dict} ver={ver} />)}</span><span className="bd-name">Después</span></div>}
+          </section>
+
+          {(r.situational.length > 0 || r.vs.length > 0) && (
+            <section className="bd-card">
+              <h5>Según los rivales</h5>
+              {r.situational.map((x) => (
+                <div key={x.id} className="bd-row"><span className="bd-icons"><Item id={x.id} d={dict} ver={ver} /><span className="bd-name">{dict.i[x.id]}</span></span><span className="bd-why">{x.why}</span></div>
+              ))}
+              {r.vs.map((x) => (
+                <div key={`vs${x.id}`} className="bd-row"><span className="bd-icons"><Item id={x.id} d={dict} ver={ver} /><span className="bd-name">{dict.i[x.id]}</span></span><span className="bd-why">Ganó {x.w} de {x.g} contra estos rivales</span></div>
+              ))}
+            </section>
+          )}
+
+          <div className="bd-two">
+            <section className="bd-card">
+              <h5>Botas</h5>
+              {r.boots ? <div className="bd-row"><span className="bd-icons"><Item id={r.boots} d={dict} ver={ver} /><span className="bd-name">{dict.i[r.boots]}</span></span></div> : <p className="pt-msg">Sin datos de botas.</p>}
+              {r.bootsWhy && <p className="bd-shards">{r.bootsWhy}</p>}
+            </section>
+            <section className="bd-card">
+              <h5>Hechizos</h5>
+              {r.spells.length ? <div className="bd-row"><span className="bd-icons">{r.spells.map((id) => <Spell key={id} id={id} d={dict} ver={ver} />)}</span></div> : <p className="pt-msg">Sin datos de hechizos.</p>}
+            </section>
+          </div>
+
+          <section className="bd-card">
+            <h5>Runas</h5>
+            {[r.runes, r.runes2].filter(Boolean).map((pg, i) => (
+              <div key={i} className={`bd-row bd-page ${i === 0 ? 'rec' : ''}`}>
+                <span className="bd-icons">
+                  <Rune id={pg.keys[0]} d={dict} big />
+                  {pg.keys.slice(1).map((id) => <Rune key={id} id={id} d={dict} />)}
+                  <i className="bd-sep" aria-hidden="true" />
+                  {pg.subs.map((id) => <Rune key={id} id={id} d={dict} />)}
+                </span>
+                <span className="bd-pname">{dict.r[pg.keys[0]]?.[0]} · {dict.r[pg.sub]?.[0]}</span>
+                {i === 0 ? <Rec on /> : <span className="bd-why">Alternativa</span>}
+                <span className="bd-stat"><b>{pg.wr}%</b><small>{pg.n} {pg.n === 1 ? 'partida' : 'partidas'}</small></span>
+              </div>
+            ))}
+            {!r.runes && <p className="pt-msg">Sin datos de runas todavía.</p>}
+            {r.shards.length > 0 && <p className="bd-shards">Fragmentos: {r.shards.map((id, i) => <span key={i}>{dict.f[id] || id}</span>)}</p>}
+          </section>
+          <p className="bd-foot">Aprende de las builds de los 10 jugadores (miembros, compañeros y rivales) de vuestras partidas de Solo/Dúo, Flex y Ranked 5s. Pesan más las del mismo rol, las de los 2 últimos parches y las que tuvieron rivales parecidos. Con pocas partidas se completa con campeones parecidos y con reglas según los rivales.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---------- Lo que usa el grupo (la vista original) ---------- */
+function GroupBuilds({ players = [], ver: pageVer, me }) {
   const [q, setQ] = useState(0);
   const [p, setP] = useState(0);
   const [who, setWho] = useState(0);
@@ -64,7 +226,6 @@ export default function Builds({ players = [], ver: pageVer, me, onClose }) {
   const shown = res?.champ;
 
   return (
-    <AppWindow title="Builds y runas" subtitle="Lo que mejor le funciona al grupo con cada campeón, según vuestras partidas clasificatorias." onClose={onClose}>
       <div className="bd">
         <div className="bd-filters">
           <div className="ix-chips" role="group" aria-label="Modo">
@@ -192,6 +353,5 @@ export default function Builds({ players = [], ver: pageVer, me, onClose }) {
           </>
         )}
       </div>
-    </AppWindow>
   );
 }

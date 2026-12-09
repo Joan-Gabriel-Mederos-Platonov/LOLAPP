@@ -5,7 +5,7 @@ import { isCron, isAdmin } from '@/lib/auth';
 import { ALLOWED_QUEUES } from '@/lib/queues';
 import { canSeeData, getSession } from '@/lib/session';
 import { adminGuard, BLOCKED_MSG } from '@/lib/guard';
-import { packBuild } from '@/lib/builds';
+import { packBuild, allBuildRows } from '@/lib/builds';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -224,6 +224,8 @@ async function runInner(req, ctx) {
           if (e2 && /build/i.test(e2.message)) ({ error: e2 } = await sb.from('participants').upsert(rows.map(({ build, ...r }) => r), { onConflict: 'match_id,puuid' }));
           if (e2) throw new Error(`Guardando jugadores de ${match_id}: ${e2.message}`);
         }
+        // Builds de los 10 jugadores (para el Recomendador). Viene en la misma partida: no gasta peticiones extra a Riot.
+        if (info.queueId === 420 || info.queueId === 440 || isR5) await saveAllBuilds(sb, match_id, info, trackedSet);
       }
     }
     else if (m?.info) {
@@ -238,6 +240,8 @@ async function runInner(req, ctx) {
   //    solo con la cola vacía y con el tiempo sobrante. Unas pocas por pasada, de la más nueva a la más antigua.
   let backfilled = 0;
   if (privileged && processed === (queue || []).length && timeLeft() > 6000) backfilled = await backfillBuilds(sb, trackedSet, r5ids, floor * 1000, timeLeft);
+  // 6) Después, las builds de los 10 jugadores de las partidas antiguas (mismo ritmo lento, solo con tiempo sobrante)
+  if (privileged && processed === (queue || []).length && timeLeft() > 6000) backfilled += await backfillAllBuilds(sb, trackedSet, r5ids, floor * 1000, timeLeft);
 
   const { count: pending } = await sb.from('match_queue').select('*', { count: 'exact', head: true });
   if (!pending) await sb.from('meta').upsert({ key: 'last_refresh', value: String(Date.now()) });
@@ -267,6 +271,46 @@ async function backfillBuilds(sb, trackedSet, r5ids, sinceMs, timeLeft) {
     }
     return n;
   } catch (e) { console.error('backfillBuilds', e?.message || e); return 0; }
+}
+
+// Guarda las builds de los 10 jugadores. Si aún no se ejecutó builds-todos.sql, no hace nada (y no rompe la actualización).
+async function saveAllBuilds(sb, match_id, info, trackedSet) {
+  try {
+    const rows = allBuildRows(match_id, info, trackedSet);
+    if (!rows.length) return true;
+    const { error } = await sb.from('match_builds').upsert(rows, { onConflict: 'match_id,slot' });
+    if (error) { console.error('match_builds', error.message); return false; }
+    return true;
+  } catch (e) { console.error('match_builds', e?.message || e); return false; }
+}
+
+// Repasa las partidas clasificatorias guardadas, de la más nueva a la más antigua, y añade las builds de los 10 jugadores.
+// Un marcador en «meta» (allbuilds_cursor) recuerda por dónde iba; al terminar se apunta allbuilds_backfill=done.
+async function backfillAllBuilds(sb, trackedSet, r5ids, sinceMs, timeLeft) {
+  try {
+    const { data: st } = await sb.from('meta').select('key,value').in('key', ['builds_backfill', 'allbuilds_backfill', 'allbuilds_cursor']);
+    const m = Object.fromEntries((st || []).map((r) => [r.key, r.value]));
+    if (m.builds_backfill !== 'done' || m.allbuilds_backfill === 'done') return 0;
+    const { error: noTable } = await sb.from('match_builds').select('match_id', { head: true, count: 'exact' }).limit(1);
+    if (noTable) return 0; // falta builds-todos.sql
+    let cursor = Number(m.allbuilds_cursor) || Date.now();
+    const { data: todo } = await sb.from('matches').select('match_id,game_start').in('queue_id', [420, 440, ...r5ids]).gte('game_start', sinceMs).lt('game_start', cursor).order('game_start', { ascending: false }).limit(40);
+    if (!todo?.length) { await sb.from('meta').upsert({ key: 'allbuilds_backfill', value: 'done' }); return 0; }
+    const { data: have } = await sb.from('match_builds').select('match_id').in('match_id', todo.map((r) => r.match_id)).eq('slot', 0);
+    const done = new Set((have || []).map((r) => r.match_id));
+    let n = 0;
+    for (const r of todo) {
+      if (timeLeft() < 4000) break;
+      if (!done.has(r.match_id)) {
+        const mt = await getMatch(r.match_id);
+        if (mt?.info && mt.info.gameDuration >= 300) { if (!(await saveAllBuilds(sb, r.match_id, mt.info, trackedSet))) break; }
+        n++;
+      }
+      cursor = r.game_start;
+    }
+    await sb.from('meta').upsert({ key: 'allbuilds_cursor', value: String(cursor) });
+    return n;
+  } catch (e) { console.error('backfillAllBuilds', e?.message || e); return 0; }
 }
 
 async function diagnose(sb, name, desde) {
