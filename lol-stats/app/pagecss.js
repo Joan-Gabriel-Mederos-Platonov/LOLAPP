@@ -490,7 +490,7 @@ body{font-feature-settings:"tnum" 1,"lnum" 1}
 /* Barra superior */
 .nav{box-shadow:0 1px 0 rgba(200,170,110,.18),0 10px 30px rgba(0,0,0,.35)}
 .nav a,.nav button{transition:color .18s,background .18s,border-color .18s,transform .12s}
-.nav .seg{border-radius:var(--r);overflow:hidden}
+.nav .seg{border-radius:var(--r);flex:none}
 .tools .ico-btn{border-radius:var(--r);min-width:38px;height:36px;padding:0 10px;display:inline-flex;align-items:center;justify-content:center}
 button:active:not(:disabled){transform:translateY(1px)}
 .nav .cta{border-radius:var(--r);background:linear-gradient(180deg,rgba(200,170,110,.16),rgba(200,170,110,.04));box-shadow:0 0 0 1px rgba(200,170,110,.15) inset}
