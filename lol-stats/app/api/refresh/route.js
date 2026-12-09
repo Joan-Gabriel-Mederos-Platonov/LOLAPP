@@ -5,6 +5,7 @@ import { isCron, isAdmin } from '@/lib/auth';
 import { ALLOWED_QUEUES } from '@/lib/queues';
 import { canSeeData, getSession } from '@/lib/session';
 import { adminGuard, BLOCKED_MSG } from '@/lib/guard';
+import { packBuild } from '@/lib/builds';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -212,11 +213,15 @@ async function runInner(req, ctx) {
             match_id, puuid: x.puuid, team_id: x.teamId, win: x.win, champion: x.championName,
             queue_id: info.queueId, game_start: info.gameStartTimestamp,
             kills: x.kills, deaths: x.deaths, assists: x.assists, position: x.teamPosition || x.individualPosition || null,
+            // Objetos, runas y hechizos (solo en las colas clasificatorias, que son las que usa «Builds y runas»)
+            ...(info.queueId === 420 || info.queueId === 440 || isR5 ? { build: packBuild(x, info) } : {}),
           }));
         if (rows.length) {
           let { error: e2 } = await sb.from('participants').upsert(rows, { onConflict: 'match_id,puuid' });
           // Si aún no se ejecutó mejoras-3.sql (columna position), se guarda sin rol
-          if (e2 && /position/i.test(e2.message)) ({ error: e2 } = await sb.from('participants').upsert(rows.map(({ position, ...r }) => r), { onConflict: 'match_id,puuid' }));
+          if (e2 && /position/i.test(e2.message)) ({ error: e2 } = await sb.from('participants').upsert(rows.map(({ position, build, ...r }) => r), { onConflict: 'match_id,puuid' }));
+          // Si aún no se ejecutó builds.sql (columna build), se guarda sin build
+          if (e2 && /build/i.test(e2.message)) ({ error: e2 } = await sb.from('participants').upsert(rows.map(({ build, ...r }) => r), { onConflict: 'match_id,puuid' }));
           if (e2) throw new Error(`Guardando jugadores de ${match_id}: ${e2.message}`);
         }
       }
@@ -229,10 +234,39 @@ async function runInner(req, ctx) {
     processed++;
   }
 
+  // 5) Builds de partidas antiguas (guardadas antes de existir la columna «build»): solo cron/administrador,
+  //    solo con la cola vacía y con el tiempo sobrante. Unas pocas por pasada, de la más nueva a la más antigua.
+  let backfilled = 0;
+  if (privileged && processed === (queue || []).length && timeLeft() > 6000) backfilled = await backfillBuilds(sb, trackedSet, r5ids, floor * 1000, timeLeft);
+
   const { count: pending } = await sb.from('match_queue').select('*', { count: 'exact', head: true });
   if (!pending) await sb.from('meta').upsert({ key: 'last_refresh', value: String(Date.now()) });
   await sb.from('meta').delete().eq('key', 'refresh_error'); // ejecución sin fallos: se borra el último error
-  return NextResponse.json({ processed, pending: pending || 0, log });
+  return NextResponse.json({ processed, pending: pending || 0, backfilled, log });
+}
+
+async function backfillBuilds(sb, trackedSet, r5ids, sinceMs, timeLeft) {
+  try {
+    const { data: done } = await sb.from('meta').select('value').eq('key', 'builds_backfill').maybeSingle();
+    if (done?.value === 'done') return 0;
+    const { data: todo, error } = await sb.from('participants').select('match_id').in('queue_id', [420, 440, ...r5ids]).gte('game_start', sinceMs).is('build', null).order('game_start', { ascending: false }).limit(60);
+    if (error) return 0; // aún no existe la columna (falta builds.sql)
+    const ids = [...new Set((todo || []).map((r) => r.match_id))];
+    if (!ids.length) { await sb.from('meta').upsert({ key: 'builds_backfill', value: 'done' }); return 0; }
+    let n = 0;
+    for (const id of ids) {
+      if (timeLeft() < 4000) break;
+      const m = await getMatch(id);
+      const parts = (m?.info?.participants || []).filter((x) => trackedSet.has(x.puuid));
+      // Si Riot ya no tiene la partida se marca con '' para no volver a pedirla
+      if (!parts.length) await sb.from('participants').update({ build: '' }).eq('match_id', id).is('build', null);
+      for (const x of parts) await sb.from('participants').update({ build: packBuild(x, m.info) || '' }).eq('match_id', id).eq('puuid', x.puuid);
+      // Jugadores guardados que no aparecen en la respuesta (no debería pasar): se marcan para no repetir
+      if (parts.length) await sb.from('participants').update({ build: '' }).eq('match_id', id).is('build', null);
+      n++;
+    }
+    return n;
+  } catch (e) { console.error('backfillBuilds', e?.message || e); return 0; }
 }
 
 async function diagnose(sb, name, desde) {

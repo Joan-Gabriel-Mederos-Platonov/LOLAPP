@@ -41,7 +41,8 @@ const APPS = [{ id: 'ruleta', label: 'Ruleta', View: part(() => import('./roulet
   { id: 'logros', label: 'Álbum de logros', View: part(() => import('./achievements'), 'default') },
   { id: 'buscador', label: 'Buscador', View: part(() => import('./codex'), 'default') },
   { id: 'calendario', label: 'Calendario', View: part(() => import('./calendar'), 'default') },
-  { id: 'quejuego', label: '¿Qué juego hoy?', View: part(() => import('./pick'), 'default') }];
+  { id: 'quejuego', label: '¿Qué juego hoy?', View: part(() => import('./pick'), 'default') },
+  { id: 'builds', label: 'Builds y runas', View: part(() => import('./builds'), 'default') }];
 const Story = part(() => import('./story'), 'Story');
 const MembersGrid = part(() => import('./story'), 'MembersGrid');
 const AdminPanel = part(() => import('./admin'), 'default');
