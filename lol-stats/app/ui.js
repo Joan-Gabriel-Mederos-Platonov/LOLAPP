@@ -27,10 +27,22 @@ export function Emblem({ e, size = 54 }) {
   );
 }
 
-export function Avatar({ champ, ver, size = 40, color }) {
+// Foto de perfil elegida por cada miembro: «c:Campeón» (icono de un campeón) o «u:data:image/...» (imagen subida).
+let AVS = {};
+export const setAvatars = (profs) => { AVS = profs || {}; };
+export const avatarOf = (pid) => (pid != null && AVS[pid]?.a) || '';
+export function avatarSrc(a, ver) {
+  if (!a) return '';
+  if (a.startsWith('c:')) return iconUrl(ver, a.slice(2));
+  if (a.startsWith('u:')) return a.slice(2);
+  return '';
+}
+export function Avatar({ champ, ver, size = 40, color, pid }) {
+  const custom = avatarSrc(avatarOf(pid), ver);
+  const src = custom || (champ ? iconUrl(ver, champ) : '');
   return (
     <span className="av" style={{ width: size, height: size, '--ring': color }}>
-      {champ && <img src={iconUrl(ver, champ)} alt="" loading="lazy" onError={hide} />}
+      {src && <img key={src.length + src.slice(-12)} src={src} alt="" loading="lazy" onError={hide} />}
     </span>
   );
 }
@@ -76,4 +88,3 @@ export function heatStyle(w, g) {
   const a = Math.min(0.42, 0.06 + (Math.abs(v - 50) / 50) * 0.5);
   return { background: v >= 50 ? `rgba(10,200,185,${a})` : `rgba(232,64,87,${a})` };
 }
-
