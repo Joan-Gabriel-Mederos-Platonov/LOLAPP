@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>KBT Builds</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><b>KBT</b> Builds</div>
+    <span id="status" class="pill off">Buscando el LoL…</span>
+    <button id="hide" class="ghost" title="Ocultar (Ctrl+Alt+Espacio)" aria-label="Ocultar">—</button>
+  </header>
+  <div id="update" class="update" hidden></div>
+
+  <main id="login" hidden>
+    <h1>Inicia sesión</h1>
+    <p class="muted">Usa tu usuario y contraseña de miembro de la web KBT Stats.</p>
+    <form id="loginForm">
+      <label>Usuario <input id="user" autocomplete="username" required /></label>
+      <label>Contraseña <input id="pass" type="password" autocomplete="current-password" required /></label>
+      <button type="submit" class="gold">Entrar</button>
+      <p id="loginMsg" class="err" role="alert"></p>
+    </form>
+  </main>
+
+  <main id="app" hidden>
+    <section id="view" aria-live="polite"></section>
+    <footer class="foot">
+      <label class="chk"><input type="checkbox" id="auto" /> Aplicar runas, hechizos y objetos automáticamente al fijar campeón</label>
+      <div class="foot-row">
+        <span id="who" class="muted"></span>
+        <button id="logout" class="link">Cerrar sesión</button>
+      </div>
+      <p class="muted small">Ctrl+Alt+Espacio muestra u oculta esta ventana. Para que se vea encima del juego, pon el LoL en «Sin bordes».</p>
+    </footer>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

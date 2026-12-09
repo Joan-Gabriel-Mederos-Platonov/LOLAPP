@@ -136,7 +136,8 @@ export async function POST(req) {
         throw new Fail('Usuario o contraseña incorrectos. Si es tu primera vez, usa «Primera vez o restablecer».', 401);
       }
       if (row.fails) await save(sb, p.id, { fails: 0 });
-      return withCookie(json({ ok: true, me: { id: p.id, name: p.game_name } }), p.id, row.pw_hash);
+      // La app de escritorio (app: true) no usa cookies: recibe el token para mandarlo en la cabecera x-kbt-token
+      return withCookie(json({ ok: true, me: { id: p.id, name: p.game_name }, ...(body.app ? { token: makeToken(p.id, row.pw_hash) } : {}) }), p.id, row.pw_hash);
     }
 
     // Primera vez / restablecer: usuario + código de un solo uso (lo genera el administrador) + contraseña nueva
