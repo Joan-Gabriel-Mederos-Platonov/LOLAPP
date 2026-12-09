@@ -1,7 +1,7 @@
 'use client';
 import { Fragment, useEffect, useState } from 'react';
 import { eloValue, MODE_KEY, R5_QUEUE, queueName } from '@/lib/queues';
-import { TIER_COLOR, nick, pct, entry, tierName, Emblem, Avatar, avatarOf, avatarSrc, Wr, kdaOf, short, iconUrl, hide, heatStyle } from './ui';
+import { TIER_COLOR, nick, pct, entry, tierName, Emblem, Avatar, avatarOf, avatarSrc, avatarBig, Wr, kdaOf, short, iconUrl, hide, heatStyle } from './ui';
 import { LpChart, partnersOf } from './extras';
 import { Empty } from './empty';
 import { useDialog } from './a11y';
@@ -260,7 +260,7 @@ export function Profile({ main, mode, ver, champById, duos, stat, onClose, extra
       </div>
       {zoom && (
         <div className="avlight" role="dialog" aria-modal="true" aria-label={`Foto de perfil de ${nick(main.name)}`} onClick={(e) => { e.stopPropagation(); setZoom(false); }}>
-          <img src={avatarSrc(avatarOf(main.id), ver) || iconUrl(ver, topChamp(p)?.name || '')} alt={`Foto de perfil de ${nick(main.name)}`} onError={hide} />
+          {(() => { const a = avatarOf(main.id), cn = a.startsWith('c:') ? a.slice(2) : topChamp(p)?.name; const big = avatarBig(main.id) || (a.startsWith('u:') ? avatarSrc(a, ver) : ''); const src = big || (cn ? `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${cn}_0.jpg` : ''); return src && <img src={src} style={big ? undefined : { objectPosition: '50% 20%' }} alt={`Foto de perfil de ${nick(main.name)}`} onError={hide} />; })()}
           <button type="button" className="mclose" onClick={() => setZoom(false)} aria-label="Cerrar foto">✕</button>
         </div>
       )}
