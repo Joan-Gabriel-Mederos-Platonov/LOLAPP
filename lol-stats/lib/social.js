@@ -3,7 +3,7 @@
 
 export const SOLO = 'RANKED_SOLO_5x5';
 export const DAY = 86400000;
-export const MEMBERS = ['rusito', 'zacker322', 'jerediaz03', 'halegonsale', 'nikpau16', 'monchitoo', 'mcfly', 'zellow001', 'xunraa', 'dimo89', 'alerroes98', 'leooon97'];
+export const MEMBERS = ['rusito', 'zacker322', 'jerediaz03', 'halegonsale', 'nikpau16', 'monchitoo', 'mcfly', 'zellow001', 'xunraa', 'dimo89', 'alerroes98'];
 const ALIAS = { alerroes89: 'alerroes98' };
 export const core = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/#.*$/, '').replace(/\s+/g, '').replace(/^kbt/, '');
 export const asMember = (s) => { const c = core(s); return ALIAS[c] || c; };
@@ -212,6 +212,7 @@ export async function communityData(sb, s, rows, allPlayers, mains) {
     if (r.bio) o.b = r.bio;
     if (r.fav_champ) o.c = r.fav_champ;
     if (r.avatar) o.a = r.avatar;
+    if (r.avatar_v && r.avatar) o.v = r.avatar_v;
     if (r.fav_role) o.r = r.fav_role;
     if (r.goal_lp) o.g = r.goal_lp;
     if (r.default_acc === 'alt') o.d = 'alt';
