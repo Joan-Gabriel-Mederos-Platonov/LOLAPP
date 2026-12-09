@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { queueName, eloValue, R5_QUEUE, QUEUE_ORDER } from '@/lib/queues';
-import { TIER_COLOR, APEX, nick, pct, entry, tierName, iconUrl, hide, Emblem, Avatar, setAvatars, avatarOf, avatarSrc, ago, kdaOf, short, Wr, heatStyle } from './ui';
+import { TIER_COLOR, APEX, nick, pct, entry, tierName, iconUrl, hide, Emblem, Avatar, setAvatars, avatarOf, avatarSrc, avatarBig, ago, kdaOf, short, Wr, heatStyle } from './ui';
 import { LfgBar, ProfileLine, GoalBar, PTag, MaintenanceScreen } from './community';
 import { COMMUNITY_CSS } from './community-css';
 import { Distance, lpTotal, WeekRecap, TeamChamps, FormDots, LiveBadge, LiveBanner, Awards, LpChart, RolesGrid, Partners } from './extras';
@@ -573,7 +573,7 @@ export default function Home() {
             const c = (champsOf(p)[0] || p.champs[0])?.name;
             return (
               <article key={main.id} className={`pod ${place === 1 ? 'first' : ''}`} style={{ '--d': `${place === 1 ? 0.25 : place === 2 ? 0 : 0.12}s` }}>
-                {(() => { const a = avatarOf(main.id); const up = a.startsWith('u:'); const cc = a.startsWith('c:') ? a.slice(2) : c; return (up || cc) && <img className={`art ${up ? 'artup' : ''}`} src={up ? avatarSrc(a, ver) : `https://ddragon.leagueoflegends.com/cdn/img/champion/loading/${cc}_0.jpg`} alt="" onError={hide} />; })()}
+                {(() => { const a = avatarOf(main.id); const up = a.startsWith('u:'); const cc = a.startsWith('c:') ? a.slice(2) : c; return (up || cc) && <img className={`art ${up ? 'artup' : ''}`} src={up ? (avatarBig(main.id) || avatarSrc(a, ver)) : `https://ddragon.leagueoflegends.com/cdn/img/champion/loading/${cc}_0.jpg`} alt="" onError={hide} />; })()}
                 <span className="place">{place}</span>
                 {main.alt && <span className="altsw-pod">{altSwitch('podio', main)}</span>}
                 <span className="emb"><Emblem e={e} size={place === 1 ? 70 : 58} /></span>
