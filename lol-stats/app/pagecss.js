@@ -6,10 +6,10 @@ export const PAGE_CSS = `
 .c-who .wsub{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .who .wsub .altsw{margin-left:0}
 /* Roles y Objetivos suben a la barra cuando caben */
-@media (min-width:1480px){.nav .links a.wide{display:inline-block}.nav .links a{padding:8px 6px}.moremenu a.wide{display:none}}
+@media (min-width:1700px){.nav .links a.wide{display:inline-block}.nav .links a{padding:8px 6px}.moremenu a.wide{display:none}}
 /* La barra superior sigue el mismo ancho que el contenido */
 @media (min-width:1400px){.nav{padding-inline:max(24px,calc((100vw - 1480px)/2 + 28px))}}
-@media (min-width:1700px){.nav{padding-inline:max(24px,calc((100vw - 1600px)/2 + 28px))}}
+@media (min-width:1700px){.nav{padding-inline:max(24px,calc((100vw - 1780px)/2 + 28px))}}
 /* Clasificación con más aire cuando hay sitio */
 @media (min-width:1400px){
   .rank th,.rank td{padding:13px 12px}
@@ -293,7 +293,7 @@ html.bg-paused .aurora::before,html.bg-paused .aurora::after,html.bg-paused .aur
 @media(min-width:861px){
 .nav{padding-top:17px;padding-bottom:17px}
 .nav .brand{font-size:1.85rem}
-.nav .links a{font-size:.96rem;padding:10px 8px}
+.nav .links a{font-size:.94rem;padding:10px 7px}
 .nav .seg button{font-size:.98rem;padding:11px 14px}
 .nav .cta{padding:10px 16px;font-size:.98rem}
 }
