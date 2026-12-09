@@ -620,13 +620,17 @@ input:focus,select:focus{border-color:var(--neon-c);box-shadow:0 0 0 3px rgba(25
 /* Foto de perfil de miembros */
 .av img{object-fit:cover;width:100%;height:100%}
 .pod .art.artup,.banner img.artup{object-fit:cover;filter:blur(3px) saturate(1.1);transform:scale(1.12)}
-.avpick{display:flex;gap:14px;align-items:center;padding:12px;border:1px solid var(--goldline);border-radius:var(--r);background:rgba(1,10,19,.4)}
-.avbig{flex:none;display:grid;place-items:center;width:84px;height:84px;border-radius:50%;overflow:hidden;border:2px solid var(--gold);background:var(--navy2)}
+.avpick{display:flex;flex-direction:column;align-items:center;gap:12px;padding:18px 16px;border:1px solid var(--goldline);border-radius:var(--r);background:linear-gradient(180deg,rgba(14,30,52,.6),rgba(1,10,19,.4));text-align:center}
+.avbig{display:grid;place-items:center;width:96px;height:96px;border-radius:50%;overflow:hidden;border:2px solid var(--gold);background:var(--navy2);box-shadow:0 0 0 4px rgba(200,170,110,.12),0 0 22px rgba(200,170,110,.18)}
 .avbig img{width:100%;height:100%;object-fit:cover}
-.avbig i{font-style:normal;font-family:var(--head);font-size:2rem;color:var(--gold)}
-.avbtns{display:grid;gap:6px;min-width:0;flex:1}
-.avbtns .row{gap:8px}
-.avup{display:inline-flex;align-items:center;cursor:pointer;padding:8px 14px;border:1px solid var(--gold);border-radius:var(--r);color:var(--gold-hi);font-weight:600}
-.avup:hover{background:rgba(200,170,110,.12)}
-@media(max-width:560px){.avpick{flex-direction:column;align-items:flex-start}}
+.avbig i{font-style:normal;font-family:var(--head);font-size:2.2rem;color:var(--gold)}
+.avbtns{display:flex;flex-direction:column;align-items:center;gap:8px;width:100%;min-width:0}
+.avbtns b{font-family:var(--head);font-weight:400;font-size:1.1rem;color:var(--gold-hi)}
+.avbtns small{max-width:34ch;line-height:1.4}
+.avctl{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%;margin-top:4px}
+.avctl>*{height:42px;min-height:42px;margin:0;padding:0 12px;width:100%;display:flex;align-items:center;justify-content:center;text-align:center;font-size:.95rem;border-radius:var(--r)}
+.avctl select{text-align-last:center;padding:0 8px}
+.avctl>button:last-child:nth-child(odd){grid-column:1/-1}
+.avup{cursor:pointer;border:1px solid var(--gold);color:var(--gold-hi);font:inherit;font-size:.95rem;background:rgba(200,170,110,.08);transition:background .15s}
+.avup:hover{background:rgba(200,170,110,.18)}
 `;
