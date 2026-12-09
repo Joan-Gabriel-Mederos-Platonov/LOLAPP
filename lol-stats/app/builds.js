@@ -89,6 +89,11 @@ function Recommender({ ver: pageVer, champById }) {
   const ver = res?.ver || pageVer;
   return (
     <div className="bd bd-recm">
+      <a className="bd-dl" href="/api/app" rel="noopener">
+        <b>App KBT Builds para Windows</b>
+        <span>Detecta tu selección de campeón, aplica runas, hechizos y objetos con un clic, y en partida se abre con Ctrl+Alt+Espacio.</span>
+        <em>Descargar</em>
+      </a>
       <datalist id="bd-champ-list">{names.map((n) => <option key={n} value={n} />)}</datalist>
       <div className="bd-form">
         <div>
