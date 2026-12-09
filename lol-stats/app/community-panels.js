@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { nick, Avatar } from './ui';
+import { nick, Avatar, avatarSrc } from './ui';
 import { Empty } from './empty';
 import { useDialog } from './a11y';
 import { PTag, SWATCHES, ROLE, CATS, memberApi, GOAL_OPTIONS, rankLabel } from './community';
@@ -8,7 +8,7 @@ import { PTag, SWATCHES, ROLE, CATS, memberApi, GOAL_OPTIONS, rankLabel } from '
 /* Paneles del área de miembros (perfil, votos, retos, predicciones, favoritos, objetivos, salón de la fama y herramientas de admin).
    Se descargan solo cuando hacen falta; lo pequeño que se ve desde el principio (etiquetas, aviso de mantenimiento, «Busco dúo») está en community.js. */
 
-export function MemberModal({ me, tags, prof, champs, players, myFavs, startTab, onClose, onChange }) {
+export function MemberModal({ me, tags, prof, champs, players, myFavs, ver, startTab, onClose, onChange }) {
   const [view, setView] = useState('login'); // login | first
   const [tab, setTab] = useState(startTab || 'perfil'); // perfil | etiqueta | favoritos | cuenta
   const [user, setUser] = useState('');
@@ -21,6 +21,9 @@ export function MemberModal({ me, tags, prof, champs, players, myFavs, startTab,
   const [color, setColor] = useState('#c8aa6e');
   const [bio, setBio] = useState('');
   const [champ, setChamp] = useState('');
+  const [avatar, setAvatar] = useState('');
+  const [avDirty, setAvDirty] = useState(false);
+  const [avBusy, setAvBusy] = useState(false);
   const [role, setRole] = useState('');
   const [goal, setGoal] = useState('');
   const [acc, setAcc] = useState('main');
@@ -33,7 +36,7 @@ export function MemberModal({ me, tags, prof, champs, players, myFavs, startTab,
     const m = tags[me.id];
     setText(m?.t || ''); setColor(m?.c || '#c8aa6e');
     setFavSel(myFavs || []);
-    setBio(prof?.b || ''); setChamp(prof?.c || ''); setRole(prof?.r || ''); setGoal(prof?.g ? String(prof.g) : ''); setAcc(prof?.d === 'alt' ? 'alt' : 'main');
+    setBio(prof?.b || ''); setAvatar(prof?.a || ''); setAvDirty(false); setChamp(prof?.c || ''); setRole(prof?.r || ''); setGoal(prof?.g ? String(prof.g) : ''); setAcc(prof?.d === 'alt' ? 'alt' : 'main');
   }, [me?.id]);
 
   async function call(body, okMsg) {
@@ -49,7 +52,29 @@ export function MemberModal({ me, tags, prof, champs, players, myFavs, startTab,
     const d = view === 'login' ? await call({ action: 'login', username: user, password: pass }) : await call({ action: 'claim', username: user, code, password: pass });
     if (d) { setPass(''); setCode(''); await onChange(true); }
   };
-  const saveProfile = async () => { if (await call({ action: 'set_profile', bio, champ, role, goal_lp: goal ? Number(goal) : null, default_acc: acc }, 'Perfil guardado.')) await onChange(); };
+  const pickAvatar = (a) => { setAvatar(a); setAvDirty(true); };
+  // Reduce la foto a 128 px cuadrados y la comprime hasta que ocupe muy poco (cabe en la base de datos gratuita).
+  const onFile = async (e) => {
+    const f = e.target.files?.[0]; e.target.value = '';
+    if (!f) return;
+    setErr(''); setAvBusy(true);
+    try {
+      if (!f.type.startsWith('image/')) throw new Error('Elige un archivo de imagen.');
+      const bmp = await window.createImageBitmap(f);
+      const S = 128, cv = document.createElement('canvas'); cv.width = cv.height = S;
+      const side = Math.min(bmp.width, bmp.height), sx = (bmp.width - side) / 2, sy = (bmp.height - side) / 2;
+      const g = cv.getContext('2d'); g.drawImage(bmp, sx, sy, side, side, 0, 0, S, S);
+      let out = '';
+      for (const [type, q] of [['image/webp', 0.78], ['image/webp', 0.6], ['image/webp', 0.45], ['image/jpeg', 0.6], ['image/jpeg', 0.45]]) {
+        const d = cv.toDataURL(type, q);
+        if (d.startsWith(`data:${type}`) && d.length <= 8800) { out = d; break; }
+      }
+      if (!out) throw new Error('La imagen es demasiado compleja; prueba con otra.');
+      pickAvatar(`u:${out}`);
+    } catch (x) { setErr(x.message || 'No se pudo usar esa imagen.'); }
+    setAvBusy(false);
+  };
+  const saveProfile = async () => { if (await call({ action: 'set_profile', bio, champ, role, goal_lp: goal ? Number(goal) : null, default_acc: acc, ...(avDirty ? { avatar } : {}) }, 'Perfil guardado.')) { setAvDirty(false); await onChange(); } };
   const saveTag = async () => { if (await call({ action: 'set_tag', text, color }, 'Etiqueta guardada.')) await onChange(); };
   const clearTag = async () => { if (await call({ action: 'clear_tag' }, 'Etiqueta quitada.')) { setText(''); await onChange(); } };
   const changePw = async (e) => {
@@ -92,6 +117,22 @@ export function MemberModal({ me, tags, prof, champs, players, myFavs, startTab,
             </div>
             {tab === 'perfil' && (
               <div className="mf">
+                <div className="avpick">
+                  <span className="av avbig">{(() => { const s = avatarSrc(avatar, ver); return s ? <img src={s} alt="Tu foto de perfil" /> : <i>{nick(me.name).slice(0, 1)}</i>; })()}</span>
+                  <div className="avbtns">
+                    <b>Foto de perfil</b>
+                    <small className="dim">Se ve en el podio, las tablas y todas las burbujas. Si no eliges ninguna, se usa tu campeón más jugado.</small>
+                    <div className="row">
+                      <label className="avup">{avBusy ? 'Procesando…' : 'Subir imagen'}<input type="file" accept="image/*" onChange={onFile} hidden disabled={avBusy} /></label>
+                      <select aria-label="Usar el icono de un campeón" value={avatar.startsWith('c:') ? avatar.slice(2) : ''} onChange={(e) => pickAvatar(e.target.value ? `c:${e.target.value}` : '')}>
+                        <option value="">Elegir campeón…</option>
+                        {(champs || []).map((c) => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                      {avatar && <button type="button" onClick={() => pickAvatar('')}>Quitar</button>}
+                    </div>
+                    {avDirty && <small className="dim">Pulsa «Guardar perfil» para aplicar el cambio.</small>}
+                  </div>
+                </div>
                 <label>Tu frase ({Array.from(bio).length}/60)
                   <input type="text" value={bio} onChange={(e) => setBio(Array.from(e.target.value).slice(0, 60).join(''))} placeholder="Ej. Main Ahri, siempre con ganas de dúo" />
                 </label>
@@ -461,7 +502,7 @@ export function ChallengesPanel({ ch, players, me, curOf, ver, now, preds, onCha
                 return (
                   <li key={id}>
                     <Row {...(me ? { type: 'button', onClick: () => run({ action: 'challenge_pick', id: c.id, pick_id: id, stake }), disabled: busy, 'aria-pressed': isMine } : {})} className={`cm-cand ${isMine ? 'mine' : ''} ${me ? 'can' : ''}`}>
-                      <Avatar champ={byId[id].champs?.[0]?.name} ver={ver} size={28} />
+                      <Avatar champ={byId[id].champs?.[0]?.name} pid={id} ver={ver} size={28} />
                       <span className="cm-cn"><b>{nick(byId[id].name)}</b><small>{cur == null ? 'Sin clasificar' : `faltan ${Math.max(0, c.target - cur)} LP`}</small></span>
                       <span className="cm-v" title="Votos y puntos apostados">{n}{pool ? ` · ${pool}` : ''}{isMine ? ` ✓${c.myStake ? ` ${c.myStake}` : ''}` : ''}</span>
                     </Row>
@@ -584,7 +625,7 @@ export function FavStrip({ favs, players, stats, curOf, ver, tagOf, onEdit }) {
           const lp = stats?.lp7?.[p.id], w = stats?.wins7?.[p.id], cur = curOf(p);
           return (
             <article key={p.id} className="cm-fav">
-              <Avatar champ={p.champs?.[0]?.name} ver={ver} size={40} />
+              <Avatar champ={p.champs?.[0]?.name} pid={p.id} ver={ver} size={40} />
               <div className="cm-fi">
                 <strong>{nick(p.name)}{tagOf?.(p)}</strong>
                 <small>{cur == null ? 'Sin clasificar' : rankLabel(cur)}</small>
@@ -647,7 +688,7 @@ export function HallOfFame({ hof, extra, players, ver }) {
                 <small>{r.title}</small>
                 <strong>{r.value}</strong>
                 {r.detail && <small>{r.detail}</small>}
-                <span className="cm-rw"><Avatar champ={p.champs?.[0]?.name} ver={ver} size={22} />{nick(p.name)}</span>
+                <span className="cm-rw"><Avatar champ={p.champs?.[0]?.name} pid={p.id} ver={ver} size={22} />{nick(p.name)}</span>
                 <small className="dim">{r.at ? fmtDate(r.at) : r.note}</small>
               </div>
             </article>
