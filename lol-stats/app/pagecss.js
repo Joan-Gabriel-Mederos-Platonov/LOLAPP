@@ -640,4 +640,7 @@ input:focus,select:focus{border-color:var(--neon-c);box-shadow:0 0 0 3px rgba(25
 .avlight{position:fixed;inset:0;z-index:400;display:grid;place-items:center;background:rgba(1,6,12,.9);cursor:zoom-out;animation:kbtIn .2s var(--ease) both}
 .avlight img{width:min(80vmin,540px);height:min(80vmin,540px);object-fit:cover;border:2px solid var(--gold);border-radius:var(--r);box-shadow:0 0 0 6px rgba(200,170,110,.12),0 30px 80px rgba(0,0,0,.7);background:var(--navy2)}
 .avlight .mclose{position:fixed;right:18px;top:18px}
+
+/* Barra: «Más» pegado al selector de modos (a la derecha de los enlaces) */
+@media (min-width:861px){.nav .more{margin-left:auto;margin-right:0}.nav .links{padding-right:8px}}
 `;
