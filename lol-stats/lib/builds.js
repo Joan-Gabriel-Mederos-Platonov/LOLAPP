@@ -18,6 +18,25 @@ export function packBuild(x, info) {
   } catch { return null; }
 }
 
+// Filas de la tabla match_builds: los 10 jugadores de una partida (miembros, compañeros y rivales).
+// Sin nombres ni puuid de desconocidos: solo campeón, rol, resultado, campeones rivales y build.
+export function allBuildRows(match_id, info, trackedSet) {
+  const ps = info?.participants || [];
+  const champsOf = (team) => ps.filter((y) => y.teamId === team).map((y) => y.championName).join('.');
+  const out = [];
+  ps.forEach((x, slot) => {
+    if (x.gameEndedInEarlySurrender) return; // rendición temprana: la build está a medias
+    const build = packBuild(x, info);
+    if (!build) return;
+    out.push({
+      match_id, slot, team_id: x.teamId, champion: x.championName, position: x.teamPosition || x.individualPosition || null,
+      win: !!x.win, queue_id: info.queueId, game_start: info.gameStartTimestamp, kbt: trackedSet.has(x.puuid),
+      foes: champsOf(x.teamId === 100 ? 200 : 100), build,
+    });
+  });
+  return out;
+}
+
 const nums = (s) => (s ? s.split('.').map(Number).filter((n) => n > 0) : []);
 export function unpackBuild(s) {
   if (!s) return null;
@@ -29,6 +48,8 @@ export function unpackBuild(s) {
 
 // ---------- Datos fijos de Riot (Data Dragon, en español), con caché de 6 h en memoria ----------
 const DD = 'https://ddragon.leagueoflegends.com';
+// Objetos con Heridas graves (por si la descripción de Riot cambia de texto)
+const GW_IDS = new Set([3165, 3033, 3123, 3916, 3075, 3076, 6609, 3011]);
 export async function loadStatic() {
   const c = (globalThis.__KBT_DD ||= {});
   if (c.data && Date.now() - c.t < 6 * 3600_000) return c.data;
@@ -37,14 +58,20 @@ export async function loadStatic() {
     const opt = { cache: 'no-store', signal: AbortSignal.timeout(6000) };
     const [ver] = await fetch(`${DD}/api/versions.json`, opt).then((r) => r.json());
     const get = (f) => fetch(`${DD}/cdn/${ver}/data/es_ES/${f}`, opt).then((r) => r.json());
-    const [it, ru, su] = await Promise.all([get('item.json'), get('runesReforged.json'), get('summoner.json')]);
+    const [it, ru, su, ch] = await Promise.all([get('item.json'), get('runesReforged.json'), get('summoner.json'), get('champion.json')]);
     const items = {};
     for (const [id, d] of Object.entries(it.data || {})) {
       const boots = (d.tags || []).includes('Boots') && (d.from || []).length > 0;
       const support = (d.from || []).includes('3867'); // objetos de apoyo ya mejorados
       const done = !(d.into || []).length && (d.gold?.total || 0) >= 2000 && !(d.tags || []).includes('Consumable');
-      items[id] = { n: d.name, k: boots ? 'b' : support || done ? 'c' : 'o' };
+      // t = etiquetas de Riot (Armor, SpellBlock, SpellDamage…), gw = aplica Heridas graves, sr = se compra en la Grieta
+      const gw = /heridas graves/i.test(d.description || '') || GW_IDS.has(Number(id));
+      const sr = d.maps?.['11'] !== false && d.gold?.purchasable !== false && !d.requiredChampion && !d.requiredAlly;
+      items[id] = { n: d.name, k: boots ? 'b' : support || done ? 'c' : 'o', t: d.tags || [], ...(gw ? { gw: 1 } : {}), ...(sr ? {} : { x: 1 }) };
     }
+    // Campeones: etiquetas (Tank, Mage…) y su reparto de daño físico/mágico, por nombre interno en minúsculas
+    const champs = {};
+    for (const d of Object.values(ch.data || {})) champs[d.id.toLowerCase()] = { id: d.id, n: d.name, tags: d.tags || [], a: d.info?.attack || 0, m: d.info?.magic || 0, d: d.info?.defense || 0 };
     const runes = {};
     for (const st of ru || []) {
       runes[st.id] = { n: st.name, i: st.icon };
@@ -52,7 +79,7 @@ export async function loadStatic() {
     }
     const spells = {};
     for (const d of Object.values(su.data || {})) spells[d.key] = { n: d.name, i: d.image?.full };
-    c.data = { ver, items, runes, spells };
+    c.data = { ver, items, runes, spells, champs };
     c.t = Date.now();
     return c.data;
   } catch (e) {

@@ -1,0 +1,64 @@
+import { NextResponse } from 'next/server';
+import { db } from '@/lib/supabase';
+import { canSeeData } from '@/lib/session';
+import { loadStatic } from '@/lib/builds';
+import { recommend, recDict, similarChamps, ROLES } from '@/lib/recommend';
+
+export const dynamic = 'force-dynamic';
+export const maxDuration = 20;
+
+// Recomendador: /api/recommend?champ=Ahri&role=MIDDLE&vs=Zed,LeeSin,Jinx,Thresh,Ornn
+// Devuelve runas (también en formato del cliente del LoL), hechizos, botas, objetos núcleo y situacionales, y consejos.
+// Solo usa Solo/Dúo, Flex y Ranked 5s (es lo único que guarda match_builds).
+const COLS = 'champion,position,win,foes,build,game_start';
+const MAX_OWN = 3000, MAX_SIMILAR = 1500;
+const ALIASES = { fiddlesticks: ['Fiddlesticks', 'FiddleSticks'] }; // Riot escribe este nombre de dos formas
+
+async function rowsFor(sb, names, limit, since) {
+  const all = names.flatMap((n) => ALIASES[n.toLowerCase()] || [n]);
+  // Hasta 1000 filas por consulta: se piden por páginas, de la más reciente a la más antigua
+  const out = [];
+  for (let from = 0; from < limit; from += 1000) {
+    const { data, error } = await sb.from('match_builds').select(COLS).in('champion', all).gte('game_start', since).order('game_start', { ascending: false }).range(from, Math.min(from + 999, limit - 1));
+    if (error) throw error;
+    out.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  return out;
+}
+
+// Caché en memoria por campeón (10 min): la app de escritorio preguntará en cada selección de campeón
+async function loadChamp(sb, champ, dd) {
+  const c = (globalThis.__KBT_REC ||= new Map());
+  const hit = c.get(champ);
+  if (hit && Date.now() - hit.t < 600_000) return hit.rows;
+  const since = new Date(process.env.SEASON_START || '2026-01-08').getTime();
+  let rows = await rowsFor(sb, [champ], MAX_OWN, since);
+  if (rows.length < 15) rows = rows.concat(await rowsFor(sb, similarChamps(champ, dd), MAX_SIMILAR, since));
+  if (c.size > 60) c.delete(c.keys().next().value);
+  c.set(champ, { t: Date.now(), rows });
+  return rows;
+}
+
+export async function GET(req) {
+  const sb = db();
+  const gate = await canSeeData(req, sb);
+  if (!gate.ok) return NextResponse.json({ error: 'Inicia sesión como miembro para usar el recomendador.', locked: true }, { status: 401 });
+  try {
+    const url = new URL(req.url);
+    const dd = await loadStatic();
+    if (!dd?.champs) return NextResponse.json({ ok: false, error: 'No se pudo cargar la lista de campeones de Riot. Prueba en un momento.' }, { status: 503 });
+    const want = String(url.searchParams.get('champ') || '').toLowerCase().replace(/[^a-z]/g, '');
+    const champ = dd.champs[want]?.id;
+    if (!champ) return NextResponse.json({ ok: false, error: 'Elige un campeón.' }, { status: 400 });
+    const role = ROLES.includes(url.searchParams.get('role')) ? url.searchParams.get('role') : '';
+    const enemies = String(url.searchParams.get('vs') || '').split(',').map((s) => s.toLowerCase().replace(/[^a-z]/g, '')).filter((s) => dd.champs[s]).slice(0, 5).map((s) => dd.champs[s].id);
+    const rows = await loadChamp(sb, champ, dd);
+    const rec = recommend({ champ, role, enemies, rows, dd });
+    return NextResponse.json({ ok: true, rec, dict: recDict(rec, dd), ver: dd.ver });
+  } catch (e) {
+    console.error('recommend', e);
+    const noTable = /match_builds/i.test(String(e?.message || e?.details || ''));
+    return NextResponse.json({ ok: false, setup: noTable, error: noTable ? 'Falta ejecutar builds-todos.sql en Supabase.' : 'No se pudo calcular la recomendación ahora mismo.' }, { status: noTable ? 200 : 500 });
+  }
+}

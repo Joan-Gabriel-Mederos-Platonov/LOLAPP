@@ -712,4 +712,33 @@ input:focus,select:focus{border-color:var(--neon-c);box-shadow:0 0 0 3px rgba(25
 .bd-players small{color:var(--muted)}
 .bd-foot{margin:6px 0 0;font-size:.76rem;color:var(--muted)}
 @media(max-width:700px){.bd-two{grid-template-columns:1fr}.bd-row{gap:6px;padding:6px 4px}.bd-icons{gap:3px}.bd-rec{font-size:0;padding:2px 5px}.bd-rec::before{content:'★';font-size:.8rem}.bd-stat{min-width:56px}.bd-pname{display:none}.bd-item{width:30px;height:30px}.bd-key{width:32px;height:32px}.bd-rune{width:22px;height:22px}}
+.bd-tabs{margin-bottom:14px}
+/* Recomendador */
+.bd-form{display:grid;grid-template-columns:minmax(220px,1fr) 2fr;gap:12px 22px;margin-bottom:14px}
+.bd-lbl{display:block;margin-bottom:6px;font-size:.78rem;letter-spacing:.08em;text-transform:uppercase;color:var(--gold)}
+.bd-lbl small{text-transform:none;letter-spacing:0;color:var(--muted)}
+.bd-form .ix-chips{margin-top:8px;flex-wrap:wrap}
+.bd-form>div,.bd-cin{min-width:0}
+.bd-foes{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
+.bd-cin{position:relative;display:flex;align-items:center;gap:6px;padding:3px 6px;background:var(--navy);border:1px solid var(--goldline)}
+.bd-cin.ok{border-color:rgba(200,170,110,.6)}
+.bd-cin:focus-within{border-color:var(--gold)}
+.bd-cin img,.bd-cin-empty{width:28px;height:28px;flex:none;border:1px solid rgba(200,170,110,.3)}
+.bd-cin-empty{background:rgba(200,170,110,.05)}
+.bd-cin input{flex:1;min-width:0;background:transparent;border:0;color:var(--text);font-size:.86rem;padding:4px 0}
+.bd-cin input:focus{outline:none}
+.bd-cin-x{background:none;border:0;color:var(--muted);font-size:1.1rem;cursor:pointer;padding:0 2px}
+.bd-cin-x:hover{color:var(--gold-hi)}
+.bd-conf{color:var(--gold-hi)}
+.bd-conf.baja{color:#19f0e0}
+.bd-dmg{display:flex;height:22px;font-size:.74rem;line-height:22px;overflow:hidden;border:1px solid rgba(200,170,110,.25)}
+.bd-dmg span{white-space:nowrap;padding:0 8px;overflow:hidden;min-width:0}
+.bd-dmg .ad{background:rgba(200,110,60,.35);color:#f3d2bd}
+.bd-dmg .ap{background:rgba(80,120,230,.35);color:#cdd9ff;text-align:right}
+.bd-tips{margin:0 0 12px;padding:8px 12px 8px 28px;border-left:2px solid var(--gold);background:rgba(200,170,110,.06);font-size:.88rem}
+.bd-tips li+li{margin-top:4px}
+.bd-step{display:inline-flex;align-items:center;gap:5px}
+.bd-step i{color:var(--gold);font-style:normal}
+.bd-why{font-size:.78rem;color:var(--muted);text-align:right}
+@media(max-width:700px){.bd-form{grid-template-columns:1fr}.bd-foes{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.bd-why{font-size:.72rem}}
 `;
