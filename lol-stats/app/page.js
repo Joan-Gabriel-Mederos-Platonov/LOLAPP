@@ -422,8 +422,8 @@ export default function Home() {
       <>
         <div className="duo-top">
           <span className="pair">
-            <Avatar champ={champOf(first.a)} pid={first.a} ver={ver} size={84} color={colorOf(first.a)} />
-            <Avatar champ={champOf(first.b)} pid={first.b} ver={ver} size={84} color={colorOf(first.b)} />
+            <Avatar champ={champOf(first.a)} pid={byName[first.a]?.id} ver={ver} size={84} color={colorOf(first.a)} />
+            <Avatar champ={champOf(first.b)} pid={byName[first.b]?.id} ver={ver} size={84} color={colorOf(first.b)} />
           </span>
           <div>
             <h3>{nick(first.a)} + {nick(first.b)}</h3>
@@ -437,8 +437,8 @@ export default function Home() {
               <div className="duo" key={d.a + d.b}>
                 <span className="pos">{i + 2}</span>
                 <span className="pair">
-                  <Avatar champ={champOf(d.a)} pid={d.a} ver={ver} size={38} color={colorOf(d.a)} />
-                  <Avatar champ={champOf(d.b)} pid={d.b} ver={ver} size={38} color={colorOf(d.b)} />
+                  <Avatar champ={champOf(d.a)} pid={byName[d.a]?.id} ver={ver} size={38} color={colorOf(d.a)} />
+                  <Avatar champ={champOf(d.b)} pid={byName[d.b]?.id} ver={ver} size={38} color={colorOf(d.b)} />
                 </span>
                 <span className="who">{nick(d.a)} <span className="dim">+</span> {nick(d.b)}</span>
                 <span className="dim">{d.games} partidas · {d.wins}V {d.games - d.wins}D</span>
@@ -672,7 +672,7 @@ export default function Home() {
         {players.map((main) => { const p = acct('campeones', main); return (
           <article className="card" key={main.id}>
             <div className="banner">
-              {(() => { const a = avatarOf(main.id); const up = a.startsWith('u:'); const cc = a.startsWith('c:') ? a.slice(2) : champsOf(p)[0]?.name; return (up || cc) && <img className={up ? 'artup' : ''} src={up ? avatarSrc(a, ver) : `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${cc}_0.jpg`} alt="" loading="lazy" onError={hide} />; })()}
+              {champsOf(p)[0] && <img src={`https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${champsOf(p)[0].name}_0.jpg`} alt="" loading="lazy" onError={hide} />}
               <h3 title={p.name}>{nick(p.name)}{tagOf(main)}{acc(p, main)}</h3>
               <span className="altsw-ban">{altSwitch('campeones', main)}</span>
             </div>
