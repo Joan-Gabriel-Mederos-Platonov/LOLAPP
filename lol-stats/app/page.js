@@ -357,7 +357,7 @@ export default function Home() {
     }
     return p.modes[q];
   };
-  const totalMain = (p) => QUEUE_ORDER.reduce((a, q) => { const m = stat(p, q); if (m) { a.games += m.games; a.wins += m.wins; } return a; }, { games: 0, wins: 0 });
+  const totalMain = (p) => [420, 440, R5_QUEUE].reduce((a, q) => { const m = stat(p, q); if (m) { a.games += m.games; a.wins += m.wins; } return a; }, { games: 0, wins: 0 });
   const totalOf = (p) => { const t = totalMain(p); if (p.alt) { const u = totalMain(p.alt); t.games += u.games; t.wins += u.wins; } return t; }; // principal + secundaria juntas
   const viewOf = (sec, main) => views[`${sec}:${main.id}`] ?? (profs[main.id]?.d === 'alt' ? 'alt' : 'main');
   // Ranked 5s: cuenta que se muestra por jugador. La elegida; si no hay elección, la principal (o la secundaria si solo ella tiene rango o partidas)
@@ -481,7 +481,7 @@ export default function Home() {
   async function doShare() { setMsg('Generando imagen…'); const r = await import('./share').then((m) => m.shareImage(podium.length === 3 ? [top[0], top[1], top[2]] : top, modeName, ranking, modeEntry)).catch(() => null); setMsg(r === 'downloaded' ? 'Imagen del podio descargada.' : r === 'shared' ? '' : 'No se pudo crear la imagen.'); }
 
   const founder = players.find((p) => /nikpau16/i.test(p.name));
-  const totalRanked = players.reduce((a, p) => a + (stat(p, 420)?.games || 0) + (stat(p, 440)?.games || 0), 0);
+  const totalRanked = players.reduce((a, p) => a + (stat(p, 420)?.games || 0) + (stat(p, 440)?.games || 0) + (stat(p, R5_QUEUE)?.games || 0), 0);
   const bestSolo = [...players].filter((p) => solo(p)).sort((a, b) => eloValue(solo(b)) - eloValue(solo(a)))[0];
 
   return (
