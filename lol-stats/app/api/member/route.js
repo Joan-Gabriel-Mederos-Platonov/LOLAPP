@@ -173,6 +173,16 @@ export async function POST(req) {
           const okImg = /^u:data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(a) && a.length <= 9000;
           if (a && !okChamp && !okImg) throw new Fail('Esa foto no es válida o pesa demasiado.');
           f.avatar = a || null;
+          const photo = String(body.photo || '');
+          if (okImg && photo) { // versión grande para verla ampliada y como fondo del podio
+            if (!/^data:image\/(webp|jpeg);base64,[A-Za-z0-9+/=]+$/.test(photo) || photo.length > 90000) throw new Fail('La foto grande no es válida o pesa demasiado.');
+            const { error: pe } = await sb.from('member_photos').upsert({ player_id: s.pid, data: photo, updated_at: new Date().toISOString() }, { onConflict: 'player_id' });
+            if (pe) throw new Fail('No se pudo guardar la foto. ¿Has ejecutado el SQL de la foto de perfil?', 500);
+            f.avatar_v = Date.now();
+          } else if (!okImg) { // al quitar la foto o elegir un campeón se borra la versión grande
+            await sb.from('member_photos').delete().eq('player_id', s.pid);
+            f.avatar_v = null;
+          }
         }
         if ('role' in body) {
           if (body.role && !ROLES.includes(body.role)) throw new Fail('Rol no válido.');
