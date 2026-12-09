@@ -179,7 +179,7 @@ export function Profile({ main, mode, ver, champById, duos, stat, onClose, extra
       <div className="mbox" ref={dlg} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
         <button type="button" className="mclose" onClick={onClose} aria-label="Cerrar">✕</button>
         <header className="mhead">
-          <Avatar champ={topChamp(p)?.name} ver={ver} size={72} color={solo ? TIER_COLOR[solo.tier] : 'var(--gold)'} />
+          <Avatar champ={topChamp(p)?.name} pid={main.id} ver={ver} size={72} color={solo ? TIER_COLOR[solo.tier] : 'var(--gold)'} />
           <div>
             <h3>{nick(p.name)}</h3>
             <p className="dim">{p.name}</p>
