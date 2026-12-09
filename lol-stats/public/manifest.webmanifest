@@ -1,0 +1,24 @@
+{
+  "name": "KBT Stats",
+  "short_name": "KBT",
+  "description": "Estadísticas de League of Legends del grupo KBT",
+  "id": "/",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#010a13",
+  "theme_color": "#010a13",
+  "lang": "es",
+  "categories": ["games", "sports"],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Ranking", "url": "/#ranking", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Duos", "url": "/#duos", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Evolución", "url": "/#evolucion", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
+  ]
+}
