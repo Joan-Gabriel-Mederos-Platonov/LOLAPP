@@ -642,5 +642,5 @@ input:focus,select:focus{border-color:var(--neon-c);box-shadow:0 0 0 3px rgba(25
 .avlight .mclose{position:fixed;right:18px;top:18px}
 
 /* Barra: «Más» pegado al selector de modos (a la derecha de los enlaces) */
-@media (min-width:861px){.nav .more{margin-left:auto;margin-right:0}.nav .links{padding-right:8px}}
+@media (min-width:861px){.nav .more.mm{margin-left:auto;margin-right:0}.nav .more.am{margin:0 6px 0 0}.nav .links{padding-right:8px}}
 `;
