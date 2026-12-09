@@ -643,4 +643,22 @@ input:focus,select:focus{border-color:var(--neon-c);box-shadow:0 0 0 3px rgba(25
 
 /* Barra: «Más» pegado al selector de modos (a la derecha de los enlaces) */
 @media (min-width:861px){.nav .more.mm{margin-left:auto;margin-right:0}.nav .more.am{margin:0 6px 0 0}.nav .links{padding-right:8px}}
+/* Portadas fijas de los vídeos (se cargan en vez del propio vídeo) */
+.kvid img.kposter{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.mbr-th img.kposter{z-index:1}
+
+/* Marco de liga en las burbujas de los miembros (como los bordes de perfil del juego). Sin animaciones: solo sombras fijas. */
+.av.fr{box-shadow:0 0 0 1px var(--navy),0 0 0 2px color-mix(in srgb,var(--fr) 45%,transparent)}
+.av.fr-iron,.av.fr-bronze,.av.fr-silver{box-shadow:0 0 0 1px var(--navy)}
+.av.fr-diamond{box-shadow:0 0 0 1px var(--navy),0 0 0 2px color-mix(in srgb,var(--fr) 60%,transparent),0 0 8px color-mix(in srgb,var(--fr) 35%,transparent)}
+.av.fr-master,.av.fr-grandmaster{box-shadow:0 0 0 1px var(--navy),0 0 0 2px var(--fr),0 0 12px color-mix(in srgb,var(--fr) 50%,transparent)}
+.av.fr-challenger{box-shadow:0 0 0 1px var(--navy),0 0 0 2px var(--fr),0 0 0 3px rgba(25,240,224,.35),0 0 16px color-mix(in srgb,var(--fr) 55%,transparent)}
+
+/* App «¿Qué juego hoy?» */
+.qp .ix-hint{margin:12px 0 6px}
+.qp-row{grid-template-columns:62px 1fr}
+.qp-best{margin:14px 0 0;padding:8px 12px;border-left:2px solid var(--gold);background:rgba(200,170,110,.06);font-size:.9rem}
+.qp-best b,.qp-luck b{color:var(--gold-hi)}
+.qp-luck{font-size:.92rem}
+@media(max-width:700px){.qp-row{grid-template-columns:50px 1fr}.qp-row .dr-champ{grid-column:auto}}
 `;

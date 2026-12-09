@@ -150,7 +150,7 @@ async function compute(req) {
   const gid = Number(new URL(req.url).searchParams.get('group')) || null;
 
   // Caché corta en memoria: se reutiliza mientras no haya datos nuevos (cambia la última actualización
-  // o la cola de partidas) y como mucho 60 s. El administrador siempre ve los datos recién calculados.
+  // o la cola de partidas) y como mucho 10 min. El administrador siempre ve los datos recién calculados.
   const [{ data: lr }, { count: pending }] = await Promise.all([
     sb.from('meta').select('value').eq('key', 'last_refresh').maybeSingle(),
     sb.from('match_queue').select('*', { count: 'exact', head: true }),
@@ -159,7 +159,7 @@ async function compute(req) {
   const sig = `${lastRefresh}|${pending || 0}`;
   const cache = (globalThis.__KBT_STATS ||= {});
   const hit = cache[gid || 0];
-  if (hit && hit.sig === sig && Date.now() - hit.t < 60000 && !isAdmin(req)) return NextResponse.json(hit.body);
+  if (hit && hit.sig === sig && Date.now() - hit.t < 600000 && !isAdmin(req)) return NextResponse.json(hit.body);
 
   const { data: groups } = await sb.from('groups').select('id,name').order('id');
   if (!groups?.length) return NextResponse.json({ groups: [], group: null });

@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { queueName, eloValue, R5_QUEUE, QUEUE_ORDER } from '@/lib/queues';
-import { TIER_COLOR, APEX, nick, pct, entry, tierName, iconUrl, hide, Emblem, Avatar, setAvatars, avatarOf, avatarSrc, avatarBig, ago, kdaOf, short, Wr, heatStyle } from './ui';
+import { TIER_COLOR, APEX, nick, pct, entry, tierName, iconUrl, hide, Emblem, Avatar, setAvatars, setTiers, avatarOf, avatarSrc, avatarBig, ago, kdaOf, short, Wr, heatStyle } from './ui';
 import { LfgBar, ProfileLine, GoalBar, PTag, MaintenanceScreen } from './community';
 import { COMMUNITY_CSS } from './community-css';
 import { Distance, lpTotal, WeekRecap, TeamChamps, FormDots, LiveBadge, LiveBanner, Awards, LpChart, RolesGrid, Partners } from './extras';
@@ -40,7 +40,8 @@ const APPS = [{ id: 'ruleta', label: 'Ruleta', View: part(() => import('./roulet
   { id: 'draft', label: 'Draft del grupo', View: part(() => import('./draft'), 'default') },
   { id: 'logros', label: 'Álbum de logros', View: part(() => import('./achievements'), 'default') },
   { id: 'buscador', label: 'Buscador', View: part(() => import('./codex'), 'default') },
-  { id: 'calendario', label: 'Calendario', View: part(() => import('./calendar'), 'default') }];
+  { id: 'calendario', label: 'Calendario', View: part(() => import('./calendar'), 'default') },
+  { id: 'quejuego', label: '¿Qué juego hoy?', View: part(() => import('./pick'), 'default') }];
 const Story = part(() => import('./story'), 'Story');
 const MembersGrid = part(() => import('./story'), 'MembersGrid');
 const AdminPanel = part(() => import('./admin'), 'default');
@@ -90,6 +91,7 @@ export default function Home() {
   const mem = comm.me || null; // miembro con sesión iniciada
   const profs = comm.profiles || {};
   setAvatars(profs); // las burbujas de todas las secciones leen de aquí
+  setTiers(data?.players); // y el marco de liga de cada burbuja
   const [memberOpen, setMemberOpen] = useState(false);
   const [memberTab, setMemberTab] = useState('');
   const [vidOk, setVidOk] = useState(true); // si el archivo no existe, la tarjeta se oculta sola
@@ -146,8 +148,19 @@ export default function Home() {
   useEffect(() => {
     load(null);
     loadTags();
-    fetch('https://ddragon.leagueoflegends.com/api/versions.json').then((r) => r.json()).then((v) => { setVer(v[0]); return fetch(`https://ddragon.leagueoflegends.com/cdn/${v[0]}/data/en_US/champion.json`); })
-      .then((r) => r.json()).then((j) => setChampById(Object.fromEntries(Object.values(j.data).map((c) => [Number(c.key), c.id])))).catch(() => {});
+    // Lista de campeones de Riot: se guarda en el navegador y solo se vuelve a descargar cuando sale un parche nuevo
+    let cached = null;
+    try { cached = JSON.parse(localStorage.getItem('kbt-champs') || 'null'); } catch {}
+    if (cached?.v && cached.map) { setVer(cached.v); setChampById(cached.map); }
+    fetch('https://ddragon.leagueoflegends.com/api/versions.json').then((r) => r.json()).then((v) => {
+      setVer(v[0]);
+      if (cached?.v === v[0] && cached.map) return null;
+      return fetch(`https://ddragon.leagueoflegends.com/cdn/${v[0]}/data/en_US/champion.json`).then((r) => r.json()).then((j) => {
+        const map = Object.fromEntries(Object.values(j.data).map((c) => [Number(c.key), c.id]));
+        setChampById(map);
+        try { localStorage.setItem('kbt-champs', JSON.stringify({ v: v[0], map })); } catch {}
+      });
+    }).catch(() => {});
     // Con la pestaña oculta no se hace nada; al volver, se pone el reloj al día y se recarga lo que esté antiguo
     let lastSync = Date.now();
     const tick = setInterval(() => { if (!document.hidden) setNow(Date.now()); }, 60000);
@@ -812,7 +825,7 @@ export default function Home() {
           ) : <Lazy h={260}><AdminPanel data={data} gid={gid} admin={admin} pw={pw} maint={!!comm.maintenance} membersOnly={comm.membersOnly !== false} challenges={comm.challenges} reloadTags={loadTags} reload={() => load(gid)} load={load} /></Lazy>}
         </div>
       )}
-      {APPS.map((a) => appOpen === a.id && <Lazy key={a.id} h={0}><a.View ver={ver} players={players} ins={data.insights} duos={data.duos} champById={champById} onClose={() => setAppOpen(null)} /></Lazy>)}
+      {APPS.map((a) => appOpen === a.id && <Lazy key={a.id} h={0}><a.View ver={ver} players={players} ins={data.insights} duos={data.duos} champById={champById} me={mem?.id} onClose={() => setAppOpen(null)} /></Lazy>)}
       {champSel && <Lazy h={0}><ChampSheet name={champSel} board={data.insights?.champBoard} players={players} ver={ver} onClose={() => setChampSel(null)} /></Lazy>}
       {vidSrc && <VideoModal src={vidSrc} onClose={() => setVidSrc(null)} />}
       {memberOpen && <Lazy h={0}><MemberModal me={mem} ver={ver} tags={tags} prof={mem ? profs[mem.id] : null} champs={champList} players={players} myFavs={comm.myFavs} startTab={memberTab} onClose={() => { setMemberOpen(false); setMemberTab(''); }} onChange={refreshAll} /></Lazy>}

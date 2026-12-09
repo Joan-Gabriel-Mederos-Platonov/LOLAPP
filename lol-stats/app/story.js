@@ -20,9 +20,13 @@ function useVideoGuard(giveUp) {
   };
 }
 
+// Portada fija del vídeo (misma ruta con .jpg). Si no existe, se usa el propio vídeo como miniatura.
+const posterOf = (src) => src.replace(/\.mp4$/i, '.jpg');
+
 function MemberCard({ p, src, onPlay, tag, prof, cur, ver }) {
   const [ready, setReady] = useState(false);
   const [bad, setBad] = useState(false);
+  const [noPoster, setNoPoster] = useState(false);
   const guard = useVideoGuard(() => setBad(true)); // sin vídeo subido: se muestra la tarjeta sin botón de play
   const e = entry(p, 'RANKED_SOLO_5x5');
   const c = p.champs[0]?.name;
@@ -30,7 +34,8 @@ function MemberCard({ p, src, onPlay, tag, prof, cur, ver }) {
     <>
       <span className="mbr-th">
         {c && <img src={`https://ddragon.leagueoflegends.com/cdn/img/champion/loading/${c}_0.jpg`} alt="" loading="lazy" onError={hide} />}
-        {!bad && <video src={`${src}#t=0.5`} preload="metadata" muted playsInline className={ready ? 'ok' : ''} onLoadedData={() => setReady(true)} onError={guard} />}
+        {!bad && !noPoster && <img className="kposter" src={posterOf(src)} alt="" loading="lazy" onError={() => setNoPoster(true)} />}
+        {!bad && noPoster && <video src={`${src}#t=0.5`} preload="metadata" muted playsInline className={ready ? 'ok' : ''} onLoadedData={() => setReady(true)} onError={guard} />}
         {!bad && <i className="kvid-play" aria-hidden="true" />}
       </span>
       <span className="mbr-tx">
@@ -58,6 +63,7 @@ export function MembersGrid({ members, onPlay, tagOf, profs, curOf, ver }) {
 
 export function Story({ players, ver, founder, totalRanked, bestSolo, vidOk, setVidOk, setVidSrc }) {
   const guard = useVideoGuard(() => setVidOk(false));
+  const [noPoster, setNoPoster] = useState(false);
   return (
       <section className="story">
         <div className={`story-hero ${vidOk ? 'kh' : ''}`}>
@@ -66,7 +72,9 @@ export function Story({ players, ver, founder, totalRanked, bestSolo, vidOk, set
           <p className="lead">KBT es un equipo fundado por <b>Nikpau16</b> con la unión de dos antiguos equipos que jugaban a League of Legends de manera amateur en Las Palmas de Gran Canaria.</p>
           {vidOk && (
             <button type="button" className="kvid" onClick={() => setVidSrc('/kbt-historia.mp4')} aria-label="Ver el vídeo de cómo nació KBT">
-              <video src="/kbt-historia.mp4#t=0.5" preload="metadata" muted playsInline onError={guard} />
+              {noPoster
+                ? <video src="/kbt-historia.mp4#t=0.5" preload="metadata" muted playsInline onError={guard} />
+                : <img className="kposter" src="/kbt-historia.jpg" alt="" loading="lazy" onError={() => setNoPoster(true)} />}
               <i className="kvid-play" aria-hidden="true" />
               <b className="kvid-len">0:15</b>
               <span className="kvid-tx"><strong>Así nació KBT</strong><small>Con Nikpau16</small></span>

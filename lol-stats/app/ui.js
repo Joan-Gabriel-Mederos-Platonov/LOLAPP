@@ -38,11 +38,26 @@ export function avatarSrc(a, ver) {
   if (a.startsWith('u:')) return a.slice(2);
   return '';
 }
+// Liga de cada miembro (Solo/Dúo; si no tiene, Flex) para dibujar el marco de su burbuja, como los bordes de perfil del juego
+let TIERS = {};
+const QT_ORDER = ['RANKED_SOLO_5x5', 'RANKED_FLEX_SR', 'RANKED_PREMADE_5x5'];
+export const setTiers = (players) => {
+  const t = {};
+  for (const p of players || []) {
+    for (const acc of [p, p.alt]) {
+      if (!acc) continue;
+      const e = QT_ORDER.map((q) => (acc.ranks || []).find((r) => r.queueType === q)).find(Boolean);
+      if (e?.tier && !t[p.id]) t[p.id] = e.tier;
+    }
+  }
+  TIERS = t;
+};
 export function Avatar({ champ, ver, size = 40, color, pid }) {
   const custom = avatarSrc(avatarOf(pid), ver);
   const src = custom || (champ ? iconUrl(ver, champ) : '');
+  const tier = pid != null ? TIERS[pid] : null;
   return (
-    <span className="av" style={{ width: size, height: size, '--ring': color }}>
+    <span className={tier ? `av fr fr-${tier.toLowerCase()}` : 'av'} style={{ width: size, height: size, '--ring': color || (tier ? TIER_COLOR[tier] : undefined), '--fr': tier ? TIER_COLOR[tier] : undefined }} title={tier ? TIER_ES[tier] : undefined}>
       {src && <img key={src.length + src.slice(-12)} src={src} alt="" loading="lazy" onError={hide} />}
     </span>
   );
