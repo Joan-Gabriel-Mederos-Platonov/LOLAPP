@@ -167,6 +167,13 @@ export async function POST(req) {
           if (c && !/^[A-Za-z0-9'. &-]{1,30}$/.test(c)) throw new Fail('Campeón no válido.');
           f.fav_champ = c || null;
         }
+        if ('avatar' in body) {
+          const a = String(body.avatar || '');
+          const okChamp = /^c:[A-Za-z0-9'. &-]{1,30}$/.test(a);
+          const okImg = /^u:data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(a) && a.length <= 9000;
+          if (a && !okChamp && !okImg) throw new Fail('Esa foto no es válida o pesa demasiado.');
+          f.avatar = a || null;
+        }
         if ('role' in body) {
           if (body.role && !ROLES.includes(body.role)) throw new Fail('Rol no válido.');
           f.fav_role = body.role || null;
