@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { queueName, eloValue, R5_QUEUE, QUEUE_ORDER } from '@/lib/queues';
-import { TIER_COLOR, APEX, nick, pct, entry, tierName, iconUrl, hide, Emblem, Avatar, ago, kdaOf, short, Wr, heatStyle } from './ui';
+import { TIER_COLOR, APEX, nick, pct, entry, tierName, iconUrl, hide, Emblem, Avatar, setAvatars, avatarOf, avatarSrc, ago, kdaOf, short, Wr, heatStyle } from './ui';
 import { LfgBar, ProfileLine, GoalBar, PTag, MaintenanceScreen } from './community';
 import { COMMUNITY_CSS } from './community-css';
 import { Distance, lpTotal, WeekRecap, TeamChamps, FormDots, LiveBadge, LiveBanner, Awards, LpChart, RolesGrid, Partners } from './extras';
@@ -88,6 +88,7 @@ export default function Home() {
   const tags = comm.tags || {};
   const mem = comm.me || null; // miembro con sesión iniciada
   const profs = comm.profiles || {};
+  setAvatars(profs); // las burbujas de todas las secciones leen de aquí
   const [memberOpen, setMemberOpen] = useState(false);
   const [memberTab, setMemberTab] = useState('');
   const [vidOk, setVidOk] = useState(true); // si el archivo no existe, la tarjeta se oculta sola
@@ -421,8 +422,8 @@ export default function Home() {
       <>
         <div className="duo-top">
           <span className="pair">
-            <Avatar champ={champOf(first.a)} ver={ver} size={84} color={colorOf(first.a)} />
-            <Avatar champ={champOf(first.b)} ver={ver} size={84} color={colorOf(first.b)} />
+            <Avatar champ={champOf(first.a)} pid={first.a} ver={ver} size={84} color={colorOf(first.a)} />
+            <Avatar champ={champOf(first.b)} pid={first.b} ver={ver} size={84} color={colorOf(first.b)} />
           </span>
           <div>
             <h3>{nick(first.a)} + {nick(first.b)}</h3>
@@ -436,8 +437,8 @@ export default function Home() {
               <div className="duo" key={d.a + d.b}>
                 <span className="pos">{i + 2}</span>
                 <span className="pair">
-                  <Avatar champ={champOf(d.a)} ver={ver} size={38} color={colorOf(d.a)} />
-                  <Avatar champ={champOf(d.b)} ver={ver} size={38} color={colorOf(d.b)} />
+                  <Avatar champ={champOf(d.a)} pid={d.a} ver={ver} size={38} color={colorOf(d.a)} />
+                  <Avatar champ={champOf(d.b)} pid={d.b} ver={ver} size={38} color={colorOf(d.b)} />
                 </span>
                 <span className="who">{nick(d.a)} <span className="dim">+</span> {nick(d.b)}</span>
                 <span className="dim">{d.games} partidas · {d.wins}V {d.games - d.wins}D</span>
@@ -572,7 +573,7 @@ export default function Home() {
             const c = (champsOf(p)[0] || p.champs[0])?.name;
             return (
               <article key={main.id} className={`pod ${place === 1 ? 'first' : ''}`} style={{ '--d': `${place === 1 ? 0.25 : place === 2 ? 0 : 0.12}s` }}>
-                {c && <img className="art" src={`https://ddragon.leagueoflegends.com/cdn/img/champion/loading/${c}_0.jpg`} alt="" onError={hide} />}
+                {(() => { const a = avatarOf(main.id); const up = a.startsWith('u:'); const cc = a.startsWith('c:') ? a.slice(2) : c; return (up || cc) && <img className={`art ${up ? 'artup' : ''}`} src={up ? avatarSrc(a, ver) : `https://ddragon.leagueoflegends.com/cdn/img/champion/loading/${cc}_0.jpg`} alt="" onError={hide} />; })()}
                 <span className="place">{place}</span>
                 {main.alt && <span className="altsw-pod">{altSwitch('podio', main)}</span>}
                 <span className="emb"><Emblem e={e} size={place === 1 ? 70 : 58} /></span>
@@ -608,7 +609,7 @@ export default function Home() {
             return (
               <tr key={main.id}>
                 <td className="pos">{sort ? i + 1 : eloPos + 1}</td>
-                <td className="c-who"><span className="who"><Avatar champ={p.champs[0]?.name} ver={ver} size={36} color={lead && TIER_COLOR[lead.tier]} /><span className="wbox"><span className="wline"><button className="plink" title={mem ? `Ver ficha de ${nick(main.name)}` : 'Entra como miembro para ver la ficha'} onClick={() => openProfile(main.id)}>{nick(p.name)}</button>{tagOf(main)}</span>{main.alt && <span className="wsub">{altSwitch('ranking', main, mode === R5_QUEUE ? p !== main : undefined)}{acc(p, main)}</span>}</span></span>{liveOf(main) && <div className="rank-live"><LiveBadge info={liveOf(main)} champById={champById} /></div>}</td>
+                <td className="c-who"><span className="who"><Avatar champ={p.champs[0]?.name} pid={main.id} ver={ver} size={36} color={lead && TIER_COLOR[lead.tier]} /><span className="wbox"><span className="wline"><button className="plink" title={mem ? `Ver ficha de ${nick(main.name)}` : 'Entra como miembro para ver la ficha'} onClick={() => openProfile(main.id)}>{nick(p.name)}</button>{tagOf(main)}</span>{main.alt && <span className="wsub">{altSwitch('ranking', main, mode === R5_QUEUE ? p !== main : undefined)}{acc(p, main)}</span>}</span></span>{liveOf(main) && <div className="rank-live"><LiveBadge info={liveOf(main)} champById={champById} /></div>}</td>
                 {[s, f, ...(hasR5 ? [r] : [])].map((e, k) => (
                   <td key={k} className={['c-solo', 'c-flex', 'c-r5'][k]} data-l={['Solo/Dúo', 'Flex', 'Ranked 5s'][k]}>
                     {e ? <span className="eloc"><Emblem e={e} size={34} /><span className="t">{tierName(e)}<small>{e.leaguePoints} LP · {e.wins}V {e.losses}D</small></span></span> : <span className="dim">Sin clasificar</span>}
@@ -671,7 +672,7 @@ export default function Home() {
         {players.map((main) => { const p = acct('campeones', main); return (
           <article className="card" key={main.id}>
             <div className="banner">
-              {champsOf(p)[0] && <img src={`https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${champsOf(p)[0].name}_0.jpg`} alt="" loading="lazy" onError={hide} />}
+              {(() => { const a = avatarOf(main.id); const up = a.startsWith('u:'); const cc = a.startsWith('c:') ? a.slice(2) : champsOf(p)[0]?.name; return (up || cc) && <img className={up ? 'artup' : ''} src={up ? avatarSrc(a, ver) : `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${cc}_0.jpg`} alt="" loading="lazy" onError={hide} />; })()}
               <h3 title={p.name}>{nick(p.name)}{tagOf(main)}{acc(p, main)}</h3>
               <span className="altsw-ban">{altSwitch('campeones', main)}</span>
             </div>
@@ -801,7 +802,7 @@ export default function Home() {
       {APPS.map((a) => appOpen === a.id && <Lazy key={a.id} h={0}><a.View ver={ver} players={players} ins={data.insights} duos={data.duos} champById={champById} onClose={() => setAppOpen(null)} /></Lazy>)}
       {champSel && <Lazy h={0}><ChampSheet name={champSel} board={data.insights?.champBoard} players={players} ver={ver} onClose={() => setChampSel(null)} /></Lazy>}
       {vidSrc && <VideoModal src={vidSrc} onClose={() => setVidSrc(null)} />}
-      {memberOpen && <Lazy h={0}><MemberModal me={mem} tags={tags} prof={mem ? profs[mem.id] : null} champs={champList} players={players} myFavs={comm.myFavs} startTab={memberTab} onClose={() => { setMemberOpen(false); setMemberTab(''); }} onChange={refreshAll} /></Lazy>}
+      {memberOpen && <Lazy h={0}><MemberModal me={mem} ver={ver} tags={tags} prof={mem ? profs[mem.id] : null} champs={champList} players={players} myFavs={comm.myFavs} startTab={memberTab} onClose={() => { setMemberOpen(false); setMemberTab(''); }} onChange={refreshAll} /></Lazy>}
       {profile && players.find((m) => m.id === profile) && (
         <Lazy h={0}><Profile main={players.find((m) => m.id === profile)} mode={mode} ver={ver} champById={champById} duos={data.duos} stat={stat} onClose={() => setProfile(null)} memberOf={memberOf} defAlt={profs[profile]?.d === 'alt'}
           extra={<><ProfileLine prof={profs[profile]} ver={ver} /><GoalBar goal={profs[profile]?.g} cur={curOf(players.find((m) => m.id === profile))} /></>} /></Lazy>
