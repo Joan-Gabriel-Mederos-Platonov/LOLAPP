@@ -616,4 +616,17 @@ input:focus,select:focus{border-color:var(--neon-c);box-shadow:0 0 0 3px rgba(25
   .pod:hover,.card:hover{transform:none}
   .app-win,.kvmodal{animation-duration:.16s}
 }
+
+/* Foto de perfil de miembros */
+.av img{object-fit:cover;width:100%;height:100%}
+.pod .art.artup,.banner img.artup{object-fit:cover;filter:blur(3px) saturate(1.1);transform:scale(1.12)}
+.avpick{display:flex;gap:14px;align-items:center;padding:12px;border:1px solid var(--goldline);border-radius:var(--r);background:rgba(1,10,19,.4)}
+.avbig{flex:none;display:grid;place-items:center;width:84px;height:84px;border-radius:50%;overflow:hidden;border:2px solid var(--gold);background:var(--navy2)}
+.avbig img{width:100%;height:100%;object-fit:cover}
+.avbig i{font-style:normal;font-family:var(--head);font-size:2rem;color:var(--gold)}
+.avbtns{display:grid;gap:6px;min-width:0;flex:1}
+.avbtns .row{gap:8px}
+.avup{display:inline-flex;align-items:center;cursor:pointer;padding:8px 14px;border:1px solid var(--gold);border-radius:var(--r);color:var(--gold-hi);font-weight:600}
+.avup:hover{background:rgba(200,170,110,.12)}
+@media(max-width:560px){.avpick{flex-direction:column;align-items:flex-start}}
 `;
