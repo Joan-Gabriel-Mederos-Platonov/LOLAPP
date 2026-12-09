@@ -1,7 +1,7 @@
 'use client';
 import { Fragment, useEffect, useState } from 'react';
 import { eloValue, MODE_KEY, R5_QUEUE, queueName } from '@/lib/queues';
-import { TIER_COLOR, nick, pct, entry, tierName, Emblem, Avatar, Wr, kdaOf, short, iconUrl, hide, heatStyle } from './ui';
+import { TIER_COLOR, nick, pct, entry, tierName, Emblem, Avatar, avatarOf, avatarSrc, Wr, kdaOf, short, iconUrl, hide, heatStyle } from './ui';
 import { LpChart, partnersOf } from './extras';
 import { Empty } from './empty';
 import { useDialog } from './a11y';
@@ -145,6 +145,13 @@ export function Seasons({ seasons }) {
 export function Profile({ main, mode, ver, champById, duos, stat, onClose, extra, defAlt, memberOf }) {
   const [v, setV] = useState(defAlt && main.alt ? 'alt' : 'main');
   const [note, setNote] = useState('');
+  const [zoom, setZoom] = useState(false);
+  useEffect(() => { // Escape cierra primero la foto ampliada, sin cerrar la ficha
+    if (!zoom) return undefined;
+    const k = (e) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); e.preventDefault(); setZoom(false); } };
+    window.addEventListener('keydown', k, true);
+    return () => window.removeEventListener('keydown', k, true);
+  }, [zoom]);
   const dlg = useDialog();
   useEffect(() => {
     const k = (e) => e.key === 'Escape' && onClose();
@@ -179,7 +186,9 @@ export function Profile({ main, mode, ver, champById, duos, stat, onClose, extra
       <div className="mbox" ref={dlg} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
         <button type="button" className="mclose" onClick={onClose} aria-label="Cerrar">✕</button>
         <header className="mhead">
-          <Avatar champ={topChamp(p)?.name} pid={main.id} ver={ver} size={72} color={solo ? TIER_COLOR[solo.tier] : 'var(--gold)'} />
+          <button type="button" className="avzoom" onClick={() => setZoom(true)} aria-label="Ver la foto de perfil en grande" title="Ver en grande">
+            <Avatar champ={topChamp(p)?.name} pid={main.id} ver={ver} size={72} color={solo ? TIER_COLOR[solo.tier] : 'var(--gold)'} />
+          </button>
           <div>
             <h3>{nick(p.name)}</h3>
             <p className="dim">{p.name}</p>
@@ -249,6 +258,12 @@ export function Profile({ main, mode, ver, champById, duos, stat, onClose, extra
         <h4>Evolución de LP · {queueName(mode)}</h4>
         <LpChart players={[p]} mode={mode} compact />
       </div>
+      {zoom && (
+        <div className="avlight" role="dialog" aria-modal="true" aria-label={`Foto de perfil de ${nick(main.name)}`} onClick={(e) => { e.stopPropagation(); setZoom(false); }}>
+          <img src={avatarSrc(avatarOf(main.id), ver) || iconUrl(ver, topChamp(p)?.name || '')} alt={`Foto de perfil de ${nick(main.name)}`} onError={hide} />
+          <button type="button" className="mclose" onClick={() => setZoom(false)} aria-label="Cerrar foto">✕</button>
+        </div>
+      )}
     </div>
   );
 }
