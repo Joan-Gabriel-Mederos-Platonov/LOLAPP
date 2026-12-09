@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 import { db } from '@/lib/supabase';
+import { savePhoto, deletePhoto } from '@/lib/photos';
 import { isAdmin } from '@/lib/auth';
 import { adminGuard, BLOCKED_MSG } from '@/lib/guard';
 import { COOKIE, SESSION_DAYS, mac, same, makeToken, cookieOpts, getSession, getFlags } from '@/lib/session';
@@ -64,6 +65,29 @@ const lockMsg = (row) => `Demasiados intentos. Espera ${Math.ceil((row.locked_un
 
 const ROLES = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
 
+// Datos de perfil para el sondeo de cada 2 minutos, SIN las fotos (pesan). Las fotos subidas se mandan como
+// enlace a /api/avatar con su versión, así el navegador las guarda una vez y no las vuelve a descargar.
+const PUBLIC_COLS = 'player_id,tag_text,tag_color,bio,fav_champ,fav_role,goal_lp,default_acc,lfg_until,lfg_note,favs,avatar_v,updated_at';
+async function authRows(sb) {
+  const [base, champs, ups] = await Promise.all([
+    sb.from('member_auth').select(PUBLIC_COLS),
+    sb.from('member_auth').select('player_id,avatar').like('avatar', 'c:%'),
+    sb.from('member_auth').select('player_id').like('avatar', 'u:%'),
+  ]);
+  if (base.error || champs.error || ups.error) return sb.from('member_auth').select('*'); // columnas antiguas: como antes
+  const champ = Object.fromEntries((champs.data || []).map((r) => [r.player_id, r.avatar]));
+  const up = new Set((ups.data || []).map((r) => r.player_id));
+  const data = (base.data || []).map((r) => {
+    let avatar = champ[r.player_id] || null;
+    if (up.has(r.player_id)) {
+      const v = r.avatar_v || Date.parse(r.updated_at) || 1;
+      avatar = `u:/api/avatar?id=${r.player_id}&s=1&v=${v}`;
+    }
+    return { ...r, avatar };
+  });
+  return { data, error: null };
+}
+
 export async function GET(req) {
   try {
     const sb = db();
@@ -72,7 +96,7 @@ export async function GET(req) {
     const { maintenance, membersOnly } = await getFlags(sb);
     const adm = isAdmin(req);
     if (maintenance && !adm) return json({ maintenance: true });
-    const { data, error } = await sb.from('member_auth').select('*');
+    const { data, error } = await authRows(sb);
     if (error) {
       // Sin la tabla creada, la web sigue funcionando sin etiquetas
       if (/member_auth/i.test(error.message)) return json({ tags: {}, me: null, setup: false, maintenance });
@@ -167,7 +191,8 @@ export async function POST(req) {
           if (c && !/^[A-Za-z0-9'. &-]{1,30}$/.test(c)) throw new Fail('Campeón no válido.');
           f.fav_champ = c || null;
         }
-        if ('avatar' in body) {
+        // La foto subida llega a la web como enlace (/api/avatar): si vuelve igual, no se toca
+        if ('avatar' in body && !String(body.avatar || '').startsWith('u:/api/avatar')) {
           const a = String(body.avatar || '');
           const okChamp = /^c:[A-Za-z0-9'. &-]{1,30}$/.test(a);
           const okImg = /^u:data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(a) && a.length <= 9000;
@@ -176,11 +201,11 @@ export async function POST(req) {
           const photo = String(body.photo || '');
           if (okImg && photo) { // versión grande para verla ampliada y como fondo del podio
             if (!/^data:image\/(webp|jpeg);base64,[A-Za-z0-9+/=]+$/.test(photo) || photo.length > 90000) throw new Fail('La foto grande no es válida o pesa demasiado.');
-            const { error: pe } = await sb.from('member_photos').upsert({ player_id: s.pid, data: photo, updated_at: new Date().toISOString() }, { onConflict: 'player_id' });
-            if (pe) throw new Fail('No se pudo guardar la foto. ¿Has ejecutado el SQL de la foto de perfil?', 500);
+            const sp = await savePhoto(sb, s.pid, photo);
+            if (!sp.ok) throw new Fail('No se pudo guardar la foto. ¿Has ejecutado el SQL de la foto de perfil?', 500);
             f.avatar_v = Date.now();
           } else if (!okImg) { // al quitar la foto o elegir un campeón se borra la versión grande
-            await sb.from('member_photos').delete().eq('player_id', s.pid);
+            await deletePhoto(sb, s.pid);
             f.avatar_v = null;
           }
         }
