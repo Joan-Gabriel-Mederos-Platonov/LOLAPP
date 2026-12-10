@@ -206,8 +206,9 @@ fn show_window(app: &AppHandle) {
 
 fn toggle_window(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
+        // Solo cuenta si se ve: así, aunque hagas clic en la partida, el siguiente Ctrl+X la vuelve a ocultar
         let visible = w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false);
-        if visible && w.is_focused().unwrap_or(false) {
+        if visible {
             let _ = w.hide();
         } else {
             show_window(app);
