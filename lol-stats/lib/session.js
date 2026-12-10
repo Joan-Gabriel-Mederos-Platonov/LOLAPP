@@ -32,7 +32,8 @@ export const readToken = (tok) => {
 export const cookieOpts = (maxAge) => ({ httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge });
 
 export async function getSession(req, sb) {
-  const p = readToken(req.cookies.get(COOKIE)?.value);
+  // La web usa la cookie; la app de escritorio manda el mismo token en la cabecera x-kbt-token
+  const p = readToken(req.cookies.get(COOKIE)?.value || req.headers.get('x-kbt-token'));
   if (!p) return null;
   const { data: row } = await sb.from('member_auth').select('player_id, pw_hash').eq('player_id', p.pid).maybeSingle();
   if (!row?.pw_hash || String(row.pw_hash).slice(0, 12) !== p.h) return null;
