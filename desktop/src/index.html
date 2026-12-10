@@ -8,34 +8,37 @@
 </head>
 <body>
   <header class="top">
-    <div class="brand"><b>KBT</b> Builds</div>
+    <div class="brand"><span class="brand-k">KBT</span><span class="brand-b">Builds</span></div>
     <span id="rank" class="rankbar" hidden></span>
+    <span class="grow"></span>
     <span id="status" class="pill off">Buscando el LoL…</span>
     <button id="hide" class="ghost" title="Ocultar (Ctrl+X)" aria-label="Ocultar">—</button>
   </header>
   <div id="update" class="update" hidden></div>
 
   <main id="login" hidden>
-    <h1>Inicia sesión</h1>
-    <p class="muted">Usa tu usuario y contraseña de miembro de la web KBT Stats.</p>
-    <form id="loginForm">
-      <label>Usuario <input id="user" autocomplete="username" required /></label>
-      <label>Contraseña <input id="pass" type="password" autocomplete="current-password" required /></label>
-      <button type="submit" class="gold">Entrar</button>
-      <p id="loginMsg" class="err" role="alert"></p>
-    </form>
+    <div class="login-card">
+      <div class="crest">KBT</div>
+      <h1>Inicia sesión</h1>
+      <p class="muted">Usa tu usuario y contraseña de miembro de la web KBT Stats.</p>
+      <form id="loginForm">
+        <label>Usuario <input id="user" autocomplete="username" required /></label>
+        <label>Contraseña <input id="pass" type="password" autocomplete="current-password" required /></label>
+        <button type="submit" class="gold big">Entrar</button>
+        <p id="loginMsg" class="err" role="alert"></p>
+      </form>
+    </div>
   </main>
 
   <main id="app" hidden>
     <section id="view" aria-live="polite"></section>
     <footer class="foot">
-      <label class="chk"><input type="checkbox" id="auto" /> Aplicar runas, hechizos y objetos automáticamente al fijar campeón</label>
-      <div class="foot-row">
-        <span id="who" class="muted"></span>
-        <button id="logout" class="link">Cerrar sesión</button>
-      </div>
-      <p id="learn" class="muted small"></p>
-      <p class="muted small">Ctrl+X muestra u oculta esta ventana. Para que se vea encima del juego, pon el LoL en «Sin bordes».</p>
+      <label class="chk"><input type="checkbox" id="auto" /> Aplicar runas, hechizos y objetos al fijar campeón</label>
+      <span id="learn" class="muted"></span>
+      <span class="grow"></span>
+      <span class="muted">Ctrl+X oculta o muestra</span>
+      <span id="who" class="muted"></span>
+      <button id="logout" class="link">Cerrar sesión</button>
     </footer>
   </main>
   <script src="app.js"></script>
