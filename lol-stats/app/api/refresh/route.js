@@ -225,7 +225,8 @@ async function runInner(req, ctx) {
           if (e2) throw new Error(`Guardando jugadores de ${match_id}: ${e2.message}`);
         }
         // Builds de los 10 jugadores (para el Recomendador). Viene en la misma partida: no gasta peticiones extra a Riot.
-        if (info.queueId === 420 || info.queueId === 440 || isR5) await saveAllBuilds(sb, match_id, info, trackedSet);
+        // También ARAM (450): la app aprende qué se compra en el Abismo de los Lamentos
+        if (info.queueId === 420 || info.queueId === 440 || isR5 || info.queueId === 450) await saveAllBuilds(sb, match_id, info, trackedSet);
       }
     }
     else if (m?.info) {
@@ -241,7 +242,9 @@ async function runInner(req, ctx) {
   let backfilled = 0;
   if (privileged && processed === (queue || []).length && timeLeft() > 6000) backfilled = await backfillBuilds(sb, trackedSet, r5ids, floor * 1000, timeLeft);
   // 6) Después, las builds de los 10 jugadores de las partidas antiguas (mismo ritmo lento, solo con tiempo sobrante)
-  if (privileged && processed === (queue || []).length && timeLeft() > 6000) backfilled += await backfillAllBuilds(sb, trackedSet, r5ids, floor * 1000, timeLeft);
+  if (privileged && processed === (queue || []).length && timeLeft() > 6000) backfilled += await backfillAllBuilds(sb, trackedSet, [420, 440, ...r5ids], floor * 1000, timeLeft, 'allbuilds');
+  // 7) Y al terminar, las partidas antiguas de ARAM (para el modo ARAM de la app)
+  if (privileged && processed === (queue || []).length && timeLeft() > 6000) backfilled += await backfillAllBuilds(sb, trackedSet, [450], floor * 1000, timeLeft, 'arambuilds');
 
   const { count: pending } = await sb.from('match_queue').select('*', { count: 'exact', head: true });
   if (!pending) await sb.from('meta').upsert({ key: 'last_refresh', value: String(Date.now()) });
@@ -288,16 +291,18 @@ async function saveAllBuilds(sb, match_id, info, trackedSet) {
 
 // Repasa las partidas clasificatorias guardadas, de la más nueva a la más antigua, y añade las builds de los 10 jugadores.
 // Un marcador en «meta» (allbuilds_cursor) recuerda por dónde iba; al terminar se apunta allbuilds_backfill=done.
-async function backfillAllBuilds(sb, trackedSet, r5ids, sinceMs, timeLeft) {
+// key: 'allbuilds' (clasificatorias) o 'arambuilds' (ARAM, empieza cuando acaba la otra)
+async function backfillAllBuilds(sb, trackedSet, queues, sinceMs, timeLeft, key) {
   try {
-    const { data: st } = await sb.from('meta').select('key,value').in('key', ['builds_backfill', 'allbuilds_backfill', 'allbuilds_cursor']);
+    const { data: st } = await sb.from('meta').select('key,value').in('key', ['builds_backfill', 'allbuilds_backfill', `${key}_backfill`, `${key}_cursor`]);
     const m = Object.fromEntries((st || []).map((r) => [r.key, r.value]));
-    if (m.builds_backfill !== 'done' || m.allbuilds_backfill === 'done') return 0;
+    if (m.builds_backfill !== 'done' || m[`${key}_backfill`] === 'done') return 0;
+    if (key !== 'allbuilds' && m.allbuilds_backfill !== 'done') return 0;
     const { error: noTable } = await sb.from('match_builds').select('match_id', { head: true, count: 'exact' }).limit(1);
     if (noTable) return 0; // falta builds-todos.sql
-    let cursor = Number(m.allbuilds_cursor) || Date.now();
-    const { data: todo } = await sb.from('matches').select('match_id,game_start').in('queue_id', [420, 440, ...r5ids]).gte('game_start', sinceMs).lt('game_start', cursor).order('game_start', { ascending: false }).limit(40);
-    if (!todo?.length) { await sb.from('meta').upsert({ key: 'allbuilds_backfill', value: 'done' }); return 0; }
+    let cursor = Number(m[`${key}_cursor`]) || Date.now();
+    const { data: todo } = await sb.from('matches').select('match_id,game_start').in('queue_id', queues).gte('game_start', sinceMs).lt('game_start', cursor).order('game_start', { ascending: false }).limit(40);
+    if (!todo?.length) { await sb.from('meta').upsert({ key: `${key}_backfill`, value: 'done' }); return 0; }
     const { data: have } = await sb.from('match_builds').select('match_id').in('match_id', todo.map((r) => r.match_id)).eq('slot', 0);
     const done = new Set((have || []).map((r) => r.match_id));
     let n = 0;
@@ -310,7 +315,7 @@ async function backfillAllBuilds(sb, trackedSet, r5ids, sinceMs, timeLeft) {
       }
       cursor = r.game_start;
     }
-    await sb.from('meta').upsert({ key: 'allbuilds_cursor', value: String(cursor) });
+    await sb.from('meta').upsert({ key: `${key}_cursor`, value: String(cursor) });
     return n;
   } catch (e) { console.error('backfillAllBuilds', e?.message || e); return 0; }
 }

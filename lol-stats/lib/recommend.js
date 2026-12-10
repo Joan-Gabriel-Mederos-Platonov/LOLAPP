@@ -67,7 +67,10 @@ export function similarChamps(champ, dd, n = 8) {
 }
 
 // rows: [{ champion, position, win, foes, build, game_start }] de match_builds
-export function recommend({ champ, role, enemies = [], rows = [], dd }) {
+// mode: '' = Grieta del Invocador; 'aram' = Abismo de los Lamentos (solo objetos y hechizos que existen allí)
+export function recommend({ champ, role, enemies = [], rows = [], dd, mode = '' }) {
+  const aram = mode === 'aram';
+  if (aram) role = '';
   const prof = enemyProfile(enemies, dd);
   const foeSet = new Set(prof.known.map(low));
   const self = low(champ);
@@ -84,10 +87,11 @@ export function recommend({ champ, role, enemies = [], rows = [], dd }) {
     const sameRole = !role || !r.position || r.position === role;
     const overlap = (r.foes || '').split('.').filter((f) => foeSet.has(low(f))).length;
     let w = mine ? 1 : 0.3;
+    if (aram && r.queue_id !== 450) w *= 0.35; // en ARAM, las partidas de la Grieta solo rellenan si faltan datos
     w *= !role ? 1 : r.position === role ? 1 : r.position ? 0.3 : 0.7;
     w *= fresh.has(b.v) ? 1 : 0.6;
     w *= 1 + 0.5 * overlap;
-    if (mine) { own++; if (sameRole) ownRole++; }
+    if (mine && (!aram || r.queue_id === 450)) { own++; if (sameRole) ownRole++; }
     data.push({ b, win: !!r.win, w, overlap });
   }
   const W = data.reduce((a, r) => a + r.w, 0) || 1;
@@ -105,7 +109,9 @@ export function recommend({ champ, role, enemies = [], rows = [], dd }) {
     return Object.values(m).sort((a, b) => b.score - a.score);
   };
   const kind = (id) => dd?.items?.[id]?.k || 'o';
-  const ok = (id) => dd?.items?.[id] && !dd.items[id].x;
+  const avail = (id) => dd?.items?.[id] && !(aram ? dd.items[id].xa : dd.items[id].x);
+  const ok = avail;
+  const spellOk = (id) => { const m = dd?.spells?.[id]?.m; return !m || !m.length || m.includes(aram ? 'ARAM' : 'CLASSIC'); };
 
   // Runas: la página completa (principal + secundaria) más valorada, y la segunda opción
   // (las runas secundarias van en el orden de sus filas, que es el que pide el cliente del LoL)
@@ -117,14 +123,14 @@ export function recommend({ champ, role, enemies = [], rows = [], dd }) {
   };
   const shards = agg((r) => [r.b.shards.join('.')]);
   let shardIds = shards[0] ? shards[0].k.split('.').map(Number) : [];
-  const spells = agg((r) => (r.b.spells.length === 2 ? [r.b.spells.join('.')] : []));
+  const spells = agg((r) => (r.b.spells.length === 2 && r.b.spells.every(spellOk) ? [r.b.spells.join('.')] : []));
 
   // Objetos: valoración de cada objeto terminado y orden habitual de compra (posición media en el inventario)
   const order = {};
   for (const r of data) r.b.items.forEach((id, i) => { const o = (order[id] ||= { s: 0, n: 0 }); o.s += i; o.n++; });
   const avgPos = (id) => (order[id] ? order[id].s / order[id].n : 9);
   const items = agg((r) => [...new Set(r.b.items.filter((id) => kind(id) === 'c' && ok(id)))]);
-  const boots = agg((r) => [r.b.items.find((id) => kind(id) === 'b')]);
+  const boots = agg((r) => [r.b.items.find((id) => kind(id) === 'b' && ok(id))]);
   const core = items.slice(0, 3).map((x) => Number(x.k)).sort((a, b) => avgPos(a) - avgPos(b));
   const later = items.slice(3, 6).map((x) => Number(x.k));
 
@@ -135,7 +141,7 @@ export function recommend({ champ, role, enemies = [], rows = [], dd }) {
   const has = (id, t) => (dd?.items?.[id]?.t || []).includes(t);
   const inData = (id) => items.find((x) => Number(x.k) === id);
   // Objetos candidatos: terminados, de la Grieta, que encajan con el tipo de daño del campeón
-  const pool = Object.entries(dd?.items || {}).filter(([, it]) => it.k === 'c' && !it.x).map(([id]) => Number(id));
+  const pool = Object.keys(dd?.items || {}).filter((id) => dd.items[id].k === 'c' && avail(id)).map(Number);
   const fits = (id) => (st.tank ? has(id, 'Health') || has(id, 'Armor') || has(id, 'SpellBlock') : st.ap ? has(id, 'SpellDamage') : has(id, 'Damage') || has(id, 'AttackSpeed') || has(id, 'CriticalStrike'));
   const pick = (test, why, n = 1) => {
     const cands = pool.filter((id) => test(id) && fits(id) && !core.includes(id) && !situational.some((s) => s.id === id));
@@ -173,7 +179,7 @@ export function recommend({ champ, role, enemies = [], rows = [], dd }) {
   // Botas: las del grupo, pero si los rivales piden otras, se cambian
   const bootIds = boots.map((x) => Number(x.k));
   const bootWith = (tag, fallback) => bootIds.find((id) => has(id, tag))
-    || (dd?.items?.[fallback] && !dd.items[fallback].x ? fallback : Object.keys(dd?.items || {}).map(Number).find((id) => dd.items[id].k === 'b' && !dd.items[id].x && has(id, tag)))
+    || (avail(fallback) ? fallback : Object.keys(dd?.items || {}).map(Number).find((id) => dd.items[id].k === 'b' && avail(id) && has(id, tag)))
     || fallback;
   let boot = bootIds[0] || null;
   let bootWhy = boot ? 'Las más usadas y con mejor resultado' : '';
@@ -187,7 +193,7 @@ export function recommend({ champ, role, enemies = [], rows = [], dd }) {
   const vs = [];
   if (n >= 2) {
     const m = {};
-    for (const r of data) if (r.overlap >= 2) for (const id of new Set(r.b.items.filter((x) => kind(x) === 'c'))) { const o = (m[id] ||= { id, g: 0, w: 0 }); o.g++; if (r.win) o.w++; }
+    for (const r of data) if (r.overlap >= 2) for (const id of new Set(r.b.items.filter((x) => kind(x) === 'c' && ok(x)))) { const o = (m[id] ||= { id, g: 0, w: 0 }); o.g++; if (r.win) o.w++; }
     for (const o of Object.values(m)) if (o.g >= 3 && o.w / o.g >= 0.55 && !core.includes(o.id)) vs.push(o);
     vs.sort((a, b) => b.w / b.g - a.w / a.g || b.g - a.g);
   }
@@ -195,7 +201,8 @@ export function recommend({ champ, role, enemies = [], rows = [], dd }) {
   const page = pageOf(pages[0]);
   const conf = ownRole >= 40 ? 'alta' : ownRole >= 10 ? 'media' : 'baja';
   if (!data.length) tips.unshift(`Aún no hay partidas guardadas con ${champ} ni con campeones parecidos: de momento solo hay consejos según los rivales.`);
-  else if (own < 5) tips.unshift(own ? `Solo hay ${own} partidas guardadas con ${champ}: se ha completado con campeones parecidos.` : `Aún no hay partidas guardadas con ${champ}: se usa lo que funciona con campeones parecidos.`);
+  else if (own < 5 && !aram) tips.unshift(own ? `Solo hay ${own} partidas guardadas con ${champ}: se ha completado con campeones parecidos.` : `Aún no hay partidas guardadas con ${champ}: se usa lo que funciona con campeones parecidos.`);
+  if (aram && own < 5) tips.unshift(`ARAM: aún hay pocas partidas de ARAM con ${champ}. Se completa con lo que funciona en la Grieta, quitando los objetos y hechizos que no existen en ARAM.`);
 
   return {
     champ, role: role || null, games: own, gamesRole: ownRole, total: data.length, confidence: conf,
@@ -203,13 +210,21 @@ export function recommend({ champ, role, enemies = [], rows = [], dd }) {
     runes: page, runes2: pageOf(pages[1]), shards: shardIds,
     // Formato listo para el cliente del LoL (la app de escritorio lo aplicará tal cual)
     runePage: page ? { primaryStyleId: page.pri, subStyleId: page.sub, selectedPerkIds: [...page.keys, ...page.subs, ...shardIds] } : null,
-    spells: spells[0] ? spells[0].k.split('.').map(Number) : [],
+    spells: spells[0] ? spells[0].k.split('.').map(Number) : aram ? aramSpells(dd) : [],
+    mode: aram ? 'aram' : '',
     boots: boot, bootsWhy: bootWhy,
     core, later: later.filter((id) => !situational.some((s) => s.id === id)),
     situational: situational.slice(0, 4),
     vs: vs.slice(0, 4).map((o) => ({ id: o.id, g: o.g, w: o.w })),
     tips,
   };
+}
+
+// Sin datos de ARAM: Destello + Marca (bola de nieve) si existen en ese modo según Riot; si no, los dos primeros válidos
+function aramSpells(dd) {
+  const okA = (id) => (dd?.spells?.[id]?.m || []).includes('ARAM');
+  const pref = [4, 32, 14, 7, 6, 3, 21].filter(okA);
+  return pref.slice(0, 2);
 }
 
 // Nombres e iconos solo de lo que se va a pintar

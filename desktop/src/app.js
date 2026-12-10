@@ -24,7 +24,10 @@ const S = {
   gamePlayers: {},     // en partida: campeón -> { puuid, name }
   gameKey: '',
   pool: null, poolKey: '', poolBusy: false, mastery: null, masteryAt: 0,
+  aram: false,         // partida en el Abismo de los Lamentos (ARAM normal o personalizada)
 };
+// ¿Es ARAM? (mapa 12 o modo ARAM, también en partidas personalizadas)
+const isAram = (gs) => gs?.map?.id === 12 || gs?.map?.gameMode === 'ARAM' || gs?.gameData?.queue?.gameMode === 'ARAM' || gs?.gameData?.queue?.mapId === 12;
 
 // ---------- Utilidades ----------
 const lcu = (method, path, body) => invoke('lcu', { method, path, body: body ?? null });
@@ -105,13 +108,13 @@ $('hide').addEventListener('click', () => invoke('hide_window'));
 
 // ---------- Recomendación ----------
 async function getRec(champId, role, foes) {
-  const key = `${champId}|${role}|${foes.join(',')}`;
+  const key = `${champId}|${role}|${foes.join(',')}|${S.aram ? 'aram' : ''}`;
   if (key === S.recKey || !S.token) return;
   if (S.recErr && Date.now() < (S.recRetry || 0)) return; // tras un error se espera un poco antes de volver a preguntar
   S.recKey = key; S.recBusy = true; S.recErr = '';
   render();
   try {
-    const qs = new URLSearchParams({ champ: champId, role: role || '', vs: foes.join(',') });
+    const qs = new URLSearchParams({ champ: champId, role: S.aram ? '' : role || '', vs: foes.join(','), ...(S.aram ? { mode: 'aram' } : {}) });
     const r = await kbt('GET', `/api/recommend?${qs}`);
     if (S.recKey !== key) return; // ya cambió la selección
     if (!r?.ok) throw new Error(r?.error || 'Sin recomendación');
@@ -215,6 +218,7 @@ async function loadMe(force) {
     const gs = await lcu('GET', '/lol-gameflow/v1/session').catch(() => null);
     const q = gs?.gameData?.queue?.id;
     if (q && q > 0) S.queueId = q;
+    if (gs) S.aram = isAram(gs);
     if (S.puuid) { if (S.info[S.puuid]) S.info[S.puuid].t = 0; await loadInfo(S.puuid); }
   } catch {}
   showRank();
@@ -351,10 +355,12 @@ async function applyItems() {
     { type: 'Después', items: items(r.later) },
   ].filter((b) => b.items.length);
   const set = {
-    title: `KBT ${r.champ}${r.role ? ` ${ROLE_ES[r.role]}` : ''}`.slice(0, 40), type: 'custom', map: 'SR', mode: 'any', sortrank: 0, startedFrom: 'blank',
-    associatedChampions: [champKey], associatedMaps: [11], preferredItemSlots: [], uid: crypto.randomUUID(), blocks,
+    // En ARAM el set va a la tienda del Abismo de los Lamentos (mapa 12)
+    title: `KBT ${r.champ}${r.mode === 'aram' ? ' ARAM' : r.role ? ` ${ROLE_ES[r.role]}` : ''}`.slice(0, 40), type: 'custom', map: r.mode === 'aram' ? 'HA' : 'SR', mode: 'any', sortrank: 0, startedFrom: 'blank',
+    associatedChampions: [champKey], associatedMaps: [r.mode === 'aram' ? 12 : 11], preferredItemSlots: [], uid: crypto.randomUUID(), blocks,
   };
-  const others = (cur?.itemSets || []).filter((s) => !(String(s.title).startsWith('KBT ') && (s.associatedChampions || []).includes(champKey)));
+  const mapId = r.mode === 'aram' ? 12 : 11; // se sustituye solo el set KBT de ese campeón en ese mapa
+  const others = (cur?.itemSets || []).filter((s) => !(String(s.title).startsWith('KBT ') && (s.associatedChampions || []).includes(champKey) && ((s.associatedMaps || []).includes(mapId) || !(s.associatedMaps || []).length)));
   await lcu('PUT', path, { accountId: cur?.accountId ?? sum.accountId, timestamp: Date.now(), itemSets: [...others, set] });
 }
 async function run(what) {
@@ -394,7 +400,7 @@ async function tick() {
   try { phase = await lcu('GET', '/lol-gameflow/v1/gameflow-phase'); } catch (e) {
     setStatus('off', 'LoL cerrado'); S.session = null; S.phase = ''; showRank(); render(); return;
   }
-  if (phase !== S.phase) { S.phase = phase; if (phase === 'ChampSelect' || phase === 'Lobby') { S.pool = null; S.poolKey = ''; } loadMe(true); } else loadMe();
+  if (phase !== S.phase) { S.phase = phase; if (phase === 'ChampSelect' || phase === 'Lobby') { S.pool = null; S.poolKey = ''; } await loadMe(true); } else loadMe(); // al cambiar de fase se espera: así ya se sabe si es ARAM
   if (phase === 'ChampSelect') {
     try { onSelect(await lcu('GET', '/lol-champ-select/v1/session')); } catch { setStatus('client', 'Cliente abierto'); }
     return;
@@ -411,10 +417,10 @@ function onSelect(s) {
   const key = me?.championId || me?.championPickIntent || 0;
   const champ = S.dd?.byKey?.[key];
   S.champKey = key;
-  S.role = ROLE[me?.assignedPosition] || '';
+  S.role = S.aram ? '' : ROLE[me?.assignedPosition] || '';
   const foes = (s.theirTeam || []).map((p) => S.dd?.byKey?.[p.championId]?.id).filter(Boolean);
   for (const p of s.myTeam || []) if (p.puuid) loadInfo(p.puuid);
-  loadPool(s, S.role, foes);
+  if (S.aram) S.pool = null; else loadPool(s, S.role, foes); // en ARAM el campeón es aleatorio: no hay pool que recomendar
   if (champ) {
     S.lastRole[champ.id] = S.role;
     getRec(champ.id, S.role, foes);
@@ -433,6 +439,7 @@ function onGame(g) {
   S.game = g; S.session = null;
   setStatus('game', 'En partida');
   loadMe();
+  S.aram = g.gameData?.gameMode === 'ARAM' || g.gameData?.mapNumber === 12;
   const myName = g.activePlayer?.riotId || g.activePlayer?.summonerName;
   const me = g.allPlayers.find((p) => (p.riotId || p.summonerName) === myName) || g.allPlayers.find((p) => p.summonerName === g.activePlayer?.summonerName);
   if (!me) { render(); return; }
@@ -440,7 +447,7 @@ function onGame(g) {
   const foes = g.allPlayers.filter((p) => p.team !== me.team).map((p) => idFromRaw(p.rawChampionName));
   const gk = g.allPlayers.map((p) => p.riotId || p.summonerName).join('|');
   if (gk !== S.gameKey) { S.gameKey = gk; S.gamePlayers = {}; linkPlayers(g); }
-  getRec(champ, ROLE[me.position] || S.lastRole[champ] || '', foes);
+  getRec(champ, S.aram ? '' : ROLE[me.position] || S.lastRole[champ] || '', foes);
   render();
 }
 
@@ -491,7 +498,7 @@ function buildHtml(own = new Set(), inGame = false) {
   const gold = inGame ? Math.floor(S.game?.activePlayer?.currentGold || 0) : 0;
   const hero = `<div class="hero">
       <img class="hero-img" src="${champImg(r.champ)}" alt="" onerror="this.style.visibility='hidden'">
-      <div class="hero-t"><h2>${esc(S.dd?.byId?.[r.champ.toLowerCase()]?.name || r.champ)}${r.role ? `<span class="tag">${ROLE_ES[r.role]}</span>` : ''}</h2>
+      <div class="hero-t"><h2>${esc(S.dd?.byId?.[r.champ.toLowerCase()]?.name || r.champ)}${r.mode === 'aram' ? '<span class="tag aram">ARAM</span>' : r.role ? `<span class="tag">${ROLE_ES[r.role]}</span>` : ''}</h2>
         <p>${r.games} partidas aprendidas · <span class="conf conf-${r.confidence}">confianza ${r.confidence}</span>${S.recBusy ? ' · actualizando…' : ''}</p></div>
       ${inGame ? `<div class="goldbox"><small>Tu oro</small><b>${gold}</b></div>` : `<div class="hero-act">
         <button class="gold big" data-apply="all">Aplicar todo</button>

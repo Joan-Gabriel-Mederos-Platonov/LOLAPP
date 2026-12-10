@@ -66,8 +66,10 @@ export async function loadStatic() {
       const done = !(d.into || []).length && (d.gold?.total || 0) >= 2000 && !(d.tags || []).includes('Consumable');
       // t = etiquetas de Riot (Armor, SpellBlock, SpellDamage…), gw = aplica Heridas graves, sr = se compra en la Grieta
       const gw = /heridas graves/i.test(d.description || '') || GW_IDS.has(Number(id));
-      const sr = d.maps?.['11'] !== false && d.gold?.purchasable !== false && !d.requiredChampion && !d.requiredAlly;
-      items[id] = { n: d.name, k: boots ? 'b' : support || done ? 'c' : 'o', t: d.tags || [], ...(gw ? { gw: 1 } : {}), ...(sr ? {} : { x: 1 }) };
+      const buy = d.gold?.purchasable !== false && !d.requiredChampion && !d.requiredAlly;
+      const sr = d.maps?.['11'] !== false && buy;
+      const ha = d.maps?.['12'] === true && buy; // se compra en el Abismo de los Lamentos (ARAM), según Riot en cada parche
+      items[id] = { n: d.name, k: boots ? 'b' : support || done ? 'c' : 'o', t: d.tags || [], ...(gw ? { gw: 1 } : {}), ...(sr ? {} : { x: 1 }), ...(ha ? {} : { xa: 1 }) };
     }
     // Campeones: etiquetas (Tank, Mage…) y su reparto de daño físico/mágico, por nombre interno en minúsculas
     const champs = {};
@@ -78,7 +80,8 @@ export async function loadStatic() {
       for (const sl of st.slots || []) for (const r of sl.runes || []) runes[r.id] = { n: r.name, i: r.icon };
     }
     const spells = {};
-    for (const d of Object.values(su.data || {})) spells[d.key] = { n: d.name, i: d.image?.full };
+    // m = modos en los que existe el hechizo (CLASSIC = Grieta, ARAM…), según Riot en cada parche
+    for (const d of Object.values(su.data || {})) spells[d.key] = { n: d.name, i: d.image?.full, m: d.modes || [] };
     c.data = { ver, items, runes, spells, champs };
     c.t = Date.now();
     return c.data;
