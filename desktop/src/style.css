@@ -93,3 +93,34 @@ input:focus { outline: none; border-color: var(--gold); }
 .foot .foot-row { margin: 0; gap: 14px; }
 .foot p { margin: 0; grid-column: 1 / -1; }
 @media (max-width: 900px) { .rec, .rec.two, .ingame { grid-template-columns: 1fr; } .foot { grid-template-columns: 1fr; } }
+
+/* Rangos, equipos y pool (0.2.0) */
+.rankbar { font-size: .82rem; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; padding-left: 12px; border-left: 1px solid var(--gold-dim); }
+.rankbar b { color: var(--gold); font-weight: 600; }
+.ingame.sel { grid-template-columns: 330px minmax(0, 1fr); }
+.ingame { grid-template-columns: 400px minmax(0, 1fr); }
+.pl { display: grid; grid-template-columns: 34px 1fr; gap: 8px; align-items: start; padding: 5px 0; font-size: .82rem; }
+.pl + .pl, .pl-wrap + .pl-wrap { border-top: 1px solid rgba(200,170,110,.1); }
+.pl > img, .pl-empty { width: 34px; height: 34px; border: 1px solid var(--gold-dim); display: block; background: var(--navy); }
+.pl.me > img { border-color: var(--neon); }
+.pl-name { color: var(--gold-hi); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-name small { color: var(--neon); }
+.pl-sub { font-size: .74rem; color: var(--muted); margin-top: 1px; }
+.pl-items { margin: 0 0 5px 42px; }
+.rk { font-weight: 600; }
+.tier-iron, .tier-bronze { color: #b08d74; } .tier-silver { color: #b8c4cc; } .tier-gold { color: #e0b85a; }
+.tier-platinum { color: #4fd1c5; } .tier-emerald { color: #3ddc84; } .tier-diamond { color: #7fa8ff; }
+.tier-master { color: #c77dff; } .tier-grandmaster { color: #ff6b6b; } .tier-challenger { color: #f5d06f; } .tier-none { color: var(--muted); font-weight: 400; }
+.up { color: var(--neon); } .down { color: var(--red); }
+.pool { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.pcard { border: 1px solid var(--gold-dim); padding: 8px 10px; background: rgba(1,10,19,.5); display: flex; flex-direction: column; gap: 6px; }
+.pc-head { display: flex; gap: 8px; align-items: center; }
+.pc-head img { width: 40px; height: 40px; border: 1px solid var(--gold); }
+.pc-head b { color: var(--gold-hi); font-weight: 600; }
+.pcard ul { margin: 0; padding-left: 16px; font-size: .76rem; color: var(--muted); flex: 1; }
+.pcard .line { align-self: flex-start; padding: 3px 12px; font-size: .8rem; }
+.pool-strip { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.pchip { display: inline-flex; align-items: center; gap: 6px; background: rgba(1,10,19,.6); border: 1px solid var(--gold-dim); color: var(--text); padding: 2px 8px 2px 2px; font-size: .8rem; }
+.pchip:hover { border-color: var(--gold); }
+.pchip img { width: 24px; height: 24px; }
+.pchip b { color: var(--gold); font-weight: 600; }

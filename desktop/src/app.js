@@ -19,6 +19,11 @@ const S = {
   mode: 'off', session: null, game: null,
   champKey: 0, role: '', applied: '', lastRole: {},
   html: '',
+  phase: '', queueId: 0, puuid: '', meAt: 0,
+  info: {},            // puuid -> { t, rk: queueMap de clasificatorias, h: resumen de sus últimas partidas }
+  gamePlayers: {},     // en partida: campeón -> { puuid, name }
+  gameKey: '',
+  pool: null, poolKey: '', poolBusy: false, mastery: null, masteryAt: 0,
 };
 
 // ---------- Utilidades ----------
@@ -125,6 +130,149 @@ function showLearn(r) {
   el.textContent = `Aprendizaje: ${r.learned.toLocaleString('es-ES')} builds guardadas de miembros, compañeros y rivales${r.pendingOld > 0 ? ` · faltan ${r.pendingOld.toLocaleString('es-ES')} partidas antiguas por añadir` : r.pendingOld === 0 ? ' · todas las partidas descargadas incluidas' : ''}.`;
 }
 
+// ---------- Rangos, rachas y campeones (todo sale del cliente del LoL: no gasta la clave de Riot) ----------
+const TIER_ES = { IRON: 'Hierro', BRONZE: 'Bronce', SILVER: 'Plata', GOLD: 'Oro', PLATINUM: 'Platino', EMERALD: 'Esmeralda', DIAMOND: 'Diamante', MASTER: 'Maestro', GRANDMASTER: 'Gran Maestro', CHALLENGER: 'Aspirante' };
+const APEX = new Set(['MASTER', 'GRANDMASTER', 'CHALLENGER']);
+const QUEUE_ES = { 420: 'Solo/Dúo', 440: 'Flex', 400: 'Normal', 430: 'Normal', 490: 'Normal', 450: 'ARAM', 700: 'Clash' };
+const qType = (q) => (q === 440 ? 'RANKED_FLEX_SR' : 'RANKED_SOLO_5x5');
+const qTypeEs = (t) => (t === 'RANKED_FLEX_SR' ? 'Flex' : 'Solo/Dúo');
+const pctTxt = (w, g) => (g ? `${Math.round((w / g) * 100)}%` : '–');
+
+// Rango de una cola: { txt: 'Oro II · 45 LP', wr: '54% (27V 23D)', tier }
+function rankOf(rk, type) {
+  const e = rk?.queueMap?.[type] || (rk?.queues || []).find((x) => x.queueType === type);
+  if (!e) return null;
+  const g = (e.wins || 0) + (e.losses || 0);
+  if (!e.tier || e.tier === 'NONE' || e.tier === 'UNRANKED') return { txt: e.isProvisional || e.provisionalGamesRemaining > 0 ? 'En partidas de colocación' : 'Sin clasificar', wr: g ? `${pctTxt(e.wins, g)} (${e.wins}V ${e.losses}D)` : '', tier: '' };
+  return { txt: `${TIER_ES[e.tier] || e.tier}${APEX.has(e.tier) ? '' : ` ${e.division}`} · ${e.leaguePoints ?? 0} LP`, wr: g ? `${pctTxt(e.wins, g)} (${e.wins}V ${e.losses}D)` : '', tier: e.tier };
+}
+
+// Resumen de las últimas 20 partidas: victorias, racha actual y campeones que más usa
+function histSummary(mh) {
+  const games = (mh?.games?.games || mh?.games || []).filter((g) => (g.gameDuration || 0) > 300 && g.participants?.[0]);
+  games.sort((a, b) => (b.gameCreation || 0) - (a.gameCreation || 0));
+  let w = 0, streak = 0;
+  const champs = {};
+  for (const g of games) {
+    const p = g.participants[0];
+    const win = !!p.stats?.win;
+    if (win) w++;
+    const c = (champs[p.championId] ||= { key: p.championId, g: 0, w: 0 });
+    c.g++; if (win) c.w++;
+  }
+  // Racha: partidas seguidas con el mismo resultado, empezando por la última
+  for (const g of games) {
+    const win = !!g.participants[0].stats?.win;
+    if (streak === 0) streak = win ? 1 : -1;
+    else if ((streak > 0) === win) streak += win ? 1 : -1;
+    else break;
+  }
+  return { g: games.length, w, streak, champs: Object.values(champs).sort((a, b) => b.g - a.g).slice(0, 3) };
+}
+
+// Datos de un jugador (rango y últimas partidas), guardados 10 min
+async function loadInfo(puuid) {
+  if (!puuid) return;
+  const old = S.info[puuid];
+  if (old && (old.busy || Date.now() - old.t < 600_000)) return;
+  S.info[puuid] = { ...(old || {}), busy: true, t: Date.now() };
+  const [rk, mh] = await Promise.all([
+    lcu('GET', `/lol-ranked/v1/ranked-stats/${puuid}`).catch(() => null),
+    lcu('GET', `/lol-match-history/v1/products/lol/${puuid}/matches?begIndex=0&endIndex=19`).catch(() => null),
+  ]);
+  S.info[puuid] = { t: Date.now(), rk, h: mh ? histSummary(mh) : null };
+  render();
+}
+
+// Tú: cuenta, cola de la partida y rango (cada 2 min o al cambiar de fase)
+async function loadMe(force) {
+  if (!force && Date.now() - S.meAt < 120_000) return;
+  S.meAt = Date.now();
+  try {
+    const sum = await lcu('GET', '/lol-summoner/v1/current-summoner');
+    S.puuid = sum?.puuid || '';
+    const gs = await lcu('GET', '/lol-gameflow/v1/session').catch(() => null);
+    const q = gs?.gameData?.queue?.id;
+    if (q && q > 0) S.queueId = q;
+    if (S.puuid) { if (S.info[S.puuid]) S.info[S.puuid].t = 0; await loadInfo(S.puuid); }
+  } catch {}
+  showRank();
+}
+function showRank() {
+  const el = $('rank');
+  if (!el) return;
+  const rk = S.info[S.puuid]?.rk;
+  if (!rk || S.mode === 'off') { el.hidden = true; return; }
+  const main = qType(S.queueId), other = main === 'RANKED_SOLO_5x5' ? 'RANKED_FLEX_SR' : 'RANKED_SOLO_5x5';
+  const a = rankOf(rk, main), b = rankOf(rk, other);
+  const mode = QUEUE_ES[S.queueId];
+  el.innerHTML = `${mode && ![420, 440].includes(S.queueId) ? `<span class="muted">${esc(mode)} (sin LP) · </span>` : ''}<b>${qTypeEs(main)}:</b> ${esc(a?.txt || 'Sin clasificar')}${a?.wr ? ` <span class="muted">· ${esc(a.wr)}</span>` : ''}${b && b.tier ? ` <span class="muted">· ${qTypeEs(other)}: ${esc(b.txt)}</span>` : ''}`;
+  el.hidden = false;
+}
+
+// Ficha corta de un jugador para las listas de equipo y rivales
+function playerHtml(puuid, { name, champ, hidden, me } = {}) {
+  const inf = puuid ? S.info[puuid] : null;
+  const r = inf?.rk ? rankOf(inf.rk, qType(S.queueId)) : null;
+  const h = inf?.h;
+  const champsTxt = h?.champs?.length ? h.champs.filter((c) => S.dd?.byKey?.[c.key]).map((c) => `${S.dd.byKey[c.key].name} (${c.g})`).join(' · ') : '';
+  const streak = h?.streak ? `<span class="${h.streak > 0 ? 'up' : 'down'}">racha ${Math.abs(h.streak)}${h.streak > 0 ? 'V' : 'D'}</span>` : '';
+  let line;
+  if (hidden) line = '<span class="muted">Nombre oculto por Riot hasta que cargue la partida</span>';
+  else if (!puuid) line = '<span class="muted">Sin datos</span>';
+  else if (!inf || inf.busy) line = '<span class="muted">Cargando…</span>';
+  else line = `<span class="rk tier-${(r?.tier || 'none').toLowerCase()}">${esc(r?.txt || 'Sin clasificar')}</span>${r?.wr ? ` <span class="muted">${esc(r.wr)}</span>` : ''}`;
+  const sub = !hidden && h?.g ? `<div class="pl-sub">Últimas ${h.g}: ${pctTxt(h.w, h.g)}${streak ? ` · ${streak}` : ''}${champsTxt ? ` · Usa: ${esc(champsTxt)}` : ''}</div>` : '';
+  return `<div class="pl${me ? ' me' : ''}">${champ ? `<img src="${champImg(champ)}" alt="" onerror="this.style.visibility='hidden'">` : '<span class="pl-empty"></span>'}<div class="pl-main"><div class="pl-name">${esc(name || (hidden ? 'Compañero' : 'Jugador'))}${me ? ' <small>(tú)</small>' : ''}</div><div>${line}</div>${sub}</div></div>`;
+}
+
+// ---------- Campeones recomendados de tu pool (selección de campeón) ----------
+async function loadPool(s, role, foes) {
+  if (!S.token || S.poolBusy) return;
+  try {
+    if (!S.mastery || Date.now() - S.masteryAt > 600_000) {
+      const m = await lcu('GET', '/lol-champion-mastery/v1/local-player/champion-mastery').catch(() => []);
+      S.mastery = (Array.isArray(m) ? m : []).sort((a, b) => b.championPoints - a.championPoints).slice(0, 20)
+        .map((x) => ({ key: x.championId, id: S.dd?.byKey?.[x.championId]?.id, pts: x.championPoints, lvl: x.championLevel })).filter((x) => x.id);
+      S.masteryAt = Date.now();
+    }
+    const pick = await lcu('GET', '/lol-champ-select/v1/pickable-champion-ids').catch(() => null);
+    const pickable = Array.isArray(pick) ? pick.map((k) => S.dd?.byKey?.[k]?.id).filter(Boolean) : null;
+    const key = `${role}|${foes.join(',')}|${S.mastery.map((x) => x.id).join(',')}`;
+    if (key === S.poolKey) return;
+    S.poolKey = key; S.poolBusy = true;
+    const pool = S.mastery.filter((x) => !pickable || pickable.includes(x.id));
+    const r = await kbt('POST', '/api/pool', { puuid: S.puuid, role, vs: foes, pool, pickable });
+    if (r?.ok) S.pool = r.list || [];
+  } catch { S.poolKey = ''; } finally { S.poolBusy = false; render(); }
+}
+// Champions ya cogidos o baneados (no se recomiendan)
+function takenKeys(s) {
+  const t = new Set();
+  for (const p of [...(s?.myTeam || []), ...(s?.theirTeam || [])]) if (p.championId && p.cellId !== s.localPlayerCellId) t.add(p.championId);
+  for (const a of (s?.actions || []).flat()) if (a.type === 'ban' && a.completed && a.championId) t.add(a.championId);
+  return t;
+}
+async function hoverChamp(key) {
+  const s = S.session;
+  const a = (s?.actions || []).flat().find((x) => x.actorCellId === s.localPlayerCellId && x.type === 'pick' && !x.completed);
+  if (!a) { toast('Ahora no puedes marcar campeón.', true); return; }
+  try { await lcu('PATCH', `/lol-champ-select/v1/session/actions/${a.id}`, { championId: Number(key) }); toast('Campeón marcado (aún no fijado).'); }
+  catch (e) { toast(`No se pudo marcar: ${String(e?.message || e).replace(/^\d+: /, '')}`, true); }
+}
+function poolHtml(compact) {
+  if (!S.pool) return S.poolBusy ? '<div class="card"><h3>Tus campeones para esta partida</h3><p class="muted small">Calculando…</p></div>' : '';
+  const taken = takenKeys(S.session);
+  const list = S.pool.filter((c) => !taken.has(Number(S.dd?.byId?.[c.id.toLowerCase()]?.key))).slice(0, compact ? 5 : 6);
+  if (!list.length) return '';
+  const keyOf = (c) => S.dd?.byId?.[c.id.toLowerCase()]?.key || c.key;
+  if (compact) return `<div class="pool-strip"><span class="why">Tu pool:</span>${list.map((c) => `<button class="pchip" data-hover="${keyOf(c)}" title="${esc(c.why.join('\n'))}"><img src="${champImg(c.id)}" alt="" onerror="this.style.visibility='hidden'">${esc(S.dd?.byId?.[c.id.toLowerCase()]?.name || c.id)} <b>${c.score}%</b></button>`).join('')}</div>`;
+  return `<div class="card"><h3>Tus campeones para esta partida <small>según tus partidas, tu maestría y los rivales que ya se ven</small></h3><div class="pool">${list.map((c) => `<div class="pcard">
+      <div class="pc-head"><img src="${champImg(c.id)}" alt="" onerror="this.style.visibility='hidden'"><div><b>${esc(S.dd?.byId?.[c.id.toLowerCase()]?.name || c.id)}</b><div class="why">Encaje <span class="gold-num">${c.score}%</span>${c.lvl ? ` · maestría ${c.lvl}` : ''}</div></div></div>
+      <ul>${c.why.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>
+      <button class="line" data-hover="${keyOf(c)}">Marcar</button></div>`).join('')}</div></div>`;
+}
+
 // ---------- Aplicar en el cliente ----------
 async function applyRunes() {
   const pg = S.rec?.runePage;
@@ -194,6 +342,8 @@ async function run(what) {
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-apply]');
   if (b) run(b.dataset.apply);
+  const hv = e.target.closest('[data-hover]');
+  if (hv) hoverChamp(hv.dataset.hover);
   const u = e.target.closest('[data-url]');
   if (u) invoke('open_url', { url: u.dataset.url });
 });
@@ -211,8 +361,9 @@ async function tick() {
   // 2) ¿Cliente abierto?
   let phase;
   try { phase = await lcu('GET', '/lol-gameflow/v1/gameflow-phase'); } catch (e) {
-    setStatus('off', 'LoL cerrado'); S.session = null; render(); return;
+    setStatus('off', 'LoL cerrado'); S.session = null; S.phase = ''; showRank(); render(); return;
   }
+  if (phase !== S.phase) { S.phase = phase; if (phase === 'ChampSelect' || phase === 'Lobby') { S.pool = null; S.poolKey = ''; } loadMe(true); } else loadMe();
   if (phase === 'ChampSelect') {
     try { onSelect(await lcu('GET', '/lol-champ-select/v1/session')); } catch { setStatus('client', 'Cliente abierto'); }
     return;
@@ -231,6 +382,8 @@ function onSelect(s) {
   S.champKey = key;
   S.role = ROLE[me?.assignedPosition] || '';
   const foes = (s.theirTeam || []).map((p) => S.dd?.byKey?.[p.championId]?.id).filter(Boolean);
+  for (const p of s.myTeam || []) if (p.puuid) loadInfo(p.puuid);
+  loadPool(s, S.role, foes);
   if (champ) {
     S.lastRole[champ.id] = S.role;
     getRec(champ.id, S.role, foes);
@@ -248,12 +401,37 @@ function onSelect(s) {
 function onGame(g) {
   S.game = g; S.session = null;
   setStatus('game', 'En partida');
+  loadMe();
   const myName = g.activePlayer?.riotId || g.activePlayer?.summonerName;
   const me = g.allPlayers.find((p) => (p.riotId || p.summonerName) === myName) || g.allPlayers.find((p) => p.summonerName === g.activePlayer?.summonerName);
   if (!me) { render(); return; }
   const champ = idFromRaw(me.rawChampionName);
   const foes = g.allPlayers.filter((p) => p.team !== me.team).map((p) => idFromRaw(p.rawChampionName));
+  const gk = g.allPlayers.map((p) => p.riotId || p.summonerName).join('|');
+  if (gk !== S.gameKey) { S.gameKey = gk; S.gamePlayers = {}; linkPlayers(g); }
   getRec(champ, ROLE[me.position] || S.lastRole[champ] || '', foes);
+  render();
+}
+
+// En partida: une cada jugador del directo con su puuid (sesión del cliente, o buscando su Riot ID)
+async function linkPlayers(g) {
+  const gs = await lcu('GET', '/lol-gameflow/v1/session').catch(() => null);
+  const q = gs?.gameData?.queue?.id;
+  if (q && q > 0) S.queueId = q;
+  const teams = [...(gs?.gameData?.teamOne || []), ...(gs?.gameData?.teamTwo || [])];
+  for (const p of g.allPlayers) {
+    const champ = idFromRaw(p.rawChampionName);
+    const key = S.dd?.byId?.[champ.toLowerCase()]?.key;
+    let puuid = teams.find((t) => t.championId === key && t.puuid)?.puuid || '';
+    const rid = p.riotId || '';
+    if (!puuid && rid.includes('#')) {
+      const [gameName, tagLine] = rid.split('#');
+      const a = await lcu('GET', `/lol-summoner/v1/alias/lookup?gameName=${encodeURIComponent(gameName)}&tagLine=${encodeURIComponent(tagLine)}`).catch(() => null);
+      puuid = a?.puuid || '';
+    }
+    S.gamePlayers[champ] = { puuid, name: rid || p.summonerName || '' };
+    if (puuid) loadInfo(puuid);
+  }
   render();
 }
 
@@ -318,17 +496,31 @@ function gameHtml() {
     <div class="card"><h3>Tu oro <small><span class="gold-num">${Math.floor(g.activePlayer?.currentGold || 0)}</span></small></h3>
       <div class="row">${itemsRow((me?.items || []).map((x) => x.itemID), 'sm')}</div></div>
     ${notes.length ? `<ul class="tips">${notes.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
-    <div class="card"><h3>Rivales y sus objetos</h3>
-      ${foes.map((p) => { const id = idFromRaw(p.rawChampionName); return `<div class="foe"><img src="${champImg(id)}" alt="${esc(id)}" title="${esc(id)}" onerror="this.style.visibility='hidden'"><div class="row">${itemsRow((p.items || []).map((x) => x.itemID), 'sm')}</div></div>`; }).join('')}
+    <div class="card"><h3>Rivales <small>${esc(QUEUE_ES[S.queueId] && ![420, 440].includes(S.queueId) ? `rango de ${qTypeEs(qType(S.queueId))}` : '')}</small></h3>
+      ${foes.map((p) => { const id = idFromRaw(p.rawChampionName); const gp = S.gamePlayers[id] || {}; return `<div class="pl-wrap">${playerHtml(gp.puuid, { name: gp.name, champ: id })}<div class="row pl-items">${itemsRow((p.items || []).map((x) => x.itemID), 'sm')}</div></div>`; }).join('')}
+    </div>
+    <div class="card"><h3>Tu equipo</h3>
+      ${g.allPlayers.filter((p) => me && p.team === me.team).map((p) => { const id = idFromRaw(p.rawChampionName); const gp = S.gamePlayers[id] || {}; return playerHtml(gp.puuid, { name: gp.name, champ: id, me: p === me }); }).join('')}
     </div></aside><div>${recHtml(own, true)}</div></div>`;
 }
 function render() {
   let h;
   if (S.game) h = gameHtml();
-  else if (S.mode === 'select') h = S.champKey ? recHtml() : '<div class="empty"><b>Selección de campeón</b>Elige o marca tu campeón y aquí aparecerá qué runas llevar y qué comprar según los rivales.</div>';
+  else if (S.mode === 'select') {
+    const s = S.session;
+    const team = (s?.myTeam || []).map((p) => {
+      const champ = S.dd?.byKey?.[p.championId || p.championPickIntent]?.id;
+      const name = p.gameName ? `${p.gameName}${p.tagLine ? `#${p.tagLine}` : ''}` : '';
+      const me = p.cellId === s.localPlayerCellId;
+      return playerHtml(p.puuid || (me ? S.puuid : ''), { name: name || (me ? S.me : ''), champ, hidden: !p.puuid && !me, me });
+    }).join('');
+    const main = S.champKey ? `${poolHtml(true)}${recHtml()}` : (poolHtml(false) || '<div class="empty"><b>Selección de campeón</b>Elige o marca tu campeón y aquí aparecerá qué runas llevar y qué comprar según los rivales.</div>');
+    h = `<div class="ingame sel"><aside><div class="card"><h3>Tu equipo</h3>${team}</div></aside><div>${main}</div></div>`;
+  }
   else if (S.mode === 'off') h = '<div class="empty"><b>Abre el LoL</b>La app detecta sola la selección de campeón y la partida.</div>';
   else h = S.rec ? `${'<p class="note">Última recomendación. Se actualizará en la próxima selección de campeón.</p>'}${recHtml()}` : '<div class="empty"><b>Todo listo</b>Cuando entres en la selección de campeón aparecerá aquí la recomendación.</div>';
   if (h !== S.html) { S.html = h; $('view').innerHTML = h; }
+  showRank();
 }
 
 // ---------- Versión nueva ----------
