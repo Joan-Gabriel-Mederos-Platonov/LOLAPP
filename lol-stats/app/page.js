@@ -47,6 +47,25 @@ const Story = part(() => import('./story'), 'Story');
 const MembersGrid = part(() => import('./story'), 'MembersGrid');
 const AdminPanel = part(() => import('./admin'), 'default');
 
+// Tarjeta temporal «Prueba KBT Builds» junto al título. Para quitarla: poner false. Cada usuario puede cerrarla (se recuerda en su navegador).
+const SHOW_APP_PROMO = true;
+const PROMO_KEY = 'kbt-promo-builds';
+function AppPromo() {
+  const [show, setShow] = useState(false);
+  useEffect(() => { try { setShow(localStorage.getItem(PROMO_KEY) !== '1'); } catch { setShow(true); } }, []);
+  if (!show) return null;
+  const close = () => { try { localStorage.setItem(PROMO_KEY, '1'); } catch {} setShow(false); };
+  return (
+    <aside className="promo" aria-label="Nueva aplicación KBT Builds">
+      <button type="button" className="promo-x" onClick={close} aria-label="Cerrar aviso" title="No volver a mostrar">×</button>
+      <span className="promo-tag">Nuevo</span>
+      <b>Prueba KBT Builds, nuestra app para Windows</b>
+      <p>Detecta tu selección de campeón y te pone runas, hechizos y objetos con un clic según los rivales. En partida se abre con Ctrl+X.</p>
+      <a className="promo-btn" href="/api/app">Descargar gratis</a>
+    </aside>
+  );
+}
+
 const SECTIONS = [['ranking', 'Ranking'], ['winrates', 'Winrates'], ['maestrias', 'Maestrías'], ['campeones', 'Campeones'], ['roles', 'Roles'], ['duos', 'Duos'], ['combos', 'Combos'], ['ideal', 'Equipo ideal'], ['premios', 'Premios'], ['objetivos', 'Objetivos'], ['retos', 'Retos'], ['trivia', 'Trivia'], ['evolucion', 'Evolución'], ['carrera', 'Carrera'], ['mes', 'Mes a mes'], ['tilt', 'Rachas'], ['horarios', 'Horarios'], ['comparador', 'Comparar'], ['resumen', 'Resumen'], ['temporadas', 'Temporadas'], ['kbt', 'KBT'], ['integrantes', 'Integrantes']];
 const WIDE_IDS = ['roles', 'objetivos']; // en pantallas muy anchas salen en la barra, no en «Más»
 const MORE_IDS = ['roles', 'trivia', 'carrera', 'mes', 'tilt', 'horarios', 'resumen', 'temporadas', 'objetivos', 'retos', 'kbt', 'integrantes']; // en escritorio van dentro de «Más»
@@ -570,6 +589,7 @@ export default function Home() {
           <p className="tagline">Estadísticas de League of Legends · Season desde el {new Date(data.seasonStart).toLocaleDateString('es-ES')} · EUW</p>
           {data.lastRefresh && <p className="fresh"><span className="dot" />Datos actualizados {ago(now - data.lastRefresh)}</p>}
         </div>
+        {SHOW_APP_PROMO && <><div className="spacer" /><AppPromo /></>}
       </header>
 
       {data.groups.length > 1 && (
