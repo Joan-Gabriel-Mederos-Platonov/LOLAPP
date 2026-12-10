@@ -86,7 +86,7 @@ $('loginForm').addEventListener('submit', async (e) => {
     S.token = r.token; S.me = r.me?.name || $('user').value.trim();
     localStorage.setItem('kbt-token', S.token); localStorage.setItem('kbt-me', S.me);
     $('pass').value = '';
-    showApp(); S.recKey = ''; tick();
+    showApp(); S.recKey = ''; tick(); loadLearn();
   } catch (err) {
     $('loginMsg').textContent = String(err?.message || err).replace(/^401: /, '');
   } finally { btn.disabled = false; }
@@ -345,9 +345,17 @@ async function checkUpdate() {
   } catch {}
 }
 
+// Progreso del aprendizaje al abrir la app y cada 5 minutos (sin esperar a una recomendación)
+async function loadLearn() {
+  if (!S.token) return;
+  try { const r = await kbt('GET', '/api/recommend?status=1'); if (r?.ok) showLearn(r); } catch {}
+}
+
 // ---------- Arranque ----------
 listen('kbt-shown', () => tick());
 if (S.token) showApp(); else showLogin();
 loadDD().then(() => tick());
 checkUpdate();
+loadLearn();
+setInterval(loadLearn, 5 * 60_000);
 setInterval(tick, 2000);

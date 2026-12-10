@@ -759,4 +759,6 @@ input:focus,select:focus{border-color:var(--neon-c);box-shadow:0 0 0 3px rgba(25
 .promo-x{position:absolute;right:6px;top:4px;background:none;border:0;color:var(--muted);font-size:1.2rem;line-height:1;padding:4px 6px;cursor:pointer}
 .promo-x:hover{color:var(--gold-hi)}
 @media(max-width:860px){.promo{max-width:none;width:100%}}
+.bd-learn{margin:-4px 0 14px;font-size:.82rem;color:var(--muted)}
+.bd-learn b{color:var(--gold-hi)}
 `;
