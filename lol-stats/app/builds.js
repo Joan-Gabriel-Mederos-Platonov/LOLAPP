@@ -190,7 +190,7 @@ function Recommender({ ver: pageVer, champById }) {
             {!r.runes && <p className="pt-msg">Sin datos de runas todavía.</p>}
             {r.shards.length > 0 && <p className="bd-shards">Fragmentos: {r.shards.map((id, i) => <span key={i}>{dict.f[id] || id}</span>)}</p>}
           </section>
-          <p className="bd-foot">Aprende de las builds de los 10 jugadores (miembros, compañeros y rivales) de vuestras partidas de Solo/Dúo, Flex y Ranked 5s. Pesan más las del mismo rol, las de los 2 últimos parches y las que tuvieron rivales parecidos. Con pocas partidas se completa con campeones parecidos y con reglas según los rivales.{r.pendingOld > 0 ? ` Faltan ${r.pendingOld} partidas antiguas por añadir al aprendizaje: se completan solas con el cron.` : r.pendingOld === 0 ? ' Ya están incluidas todas las partidas descargadas de la season.' : ''}</p>
+          <p className="bd-foot">Aprende de las builds de los 10 jugadores (miembros, compañeros y rivales) de vuestras partidas de Solo/Dúo, Flex y Ranked 5s. Pesan más las del mismo rol, las de los 2 últimos parches y las que tuvieron rivales parecidos. Con pocas partidas se completa con campeones parecidos y con reglas según los rivales.{r.learned != null ? ` Aprendizaje: ${r.learned.toLocaleString('es-ES')} builds guardadas.` : ''}{r.pendingOld > 0 ? ` Faltan ${r.pendingOld} partidas antiguas por añadir al aprendizaje: se completan solas con el cron.` : r.pendingOld === 0 ? ' Ya están incluidas todas las partidas descargadas de la season.' : ''}</p>
         </div>
       )}
     </div>

@@ -80,3 +80,15 @@ input:focus { outline: none; border-color: var(--gold); }
 .foot-row { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; font-size: .82rem; }
 .toast { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); padding: 8px 14px; background: var(--navy2); border: 1px solid var(--gold); color: var(--gold-hi); font-size: .86rem; box-shadow: 0 8px 24px rgba(0,0,0,.5); z-index: 5; max-width: 90%; }
 .toast.bad { border-color: var(--red); color: #ffd0d4; }
+
+/* Ventana fija de 1280x720: contenido en columnas */
+#app { max-width: 1280px; margin: 0 auto; }
+.head { flex-wrap: wrap; }
+.head .actions { margin: 0 0 0 auto; }
+.rec { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 12px; align-items: start; }
+.rec.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ingame { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 0 14px; align-items: start; }
+.foot { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 18px; align-items: center; }
+.foot .foot-row { margin: 0; gap: 14px; }
+.foot p { margin: 0; grid-column: 1 / -1; }
+@media (max-width: 900px) { .rec, .rec.two, .ingame { grid-template-columns: 1fr; } .foot { grid-template-columns: 1fr; } }
