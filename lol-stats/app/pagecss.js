@@ -749,7 +749,7 @@ input:focus,select:focus{border-color:var(--neon-c);box-shadow:0 0 0 3px rgba(25
 .bd-dl:hover em{background:var(--gold-hi)}
 @media(max-width:700px){.bd-dl{grid-template-columns:1fr}.bd-dl em{grid-column:1;grid-row:auto;justify-self:start;margin-top:6px}}
 /* Tarjeta temporal «Prueba KBT Builds» en la cabecera */
-.promo{position:relative;align-self:center;max-width:430px;padding:14px 38px 14px 16px;border:1px solid rgba(200,170,110,.55);background:linear-gradient(135deg,rgba(10,20,40,.92),rgba(1,10,19,.92));box-shadow:0 0 0 1px rgba(25,240,224,.08),0 0 18px rgba(25,240,224,.08);display:grid;gap:6px}
+.promo{position:relative;align-self:center;flex:0 1 860px;min-width:380px;max-width:860px;padding:14px 38px 14px 16px;border:1px solid rgba(200,170,110,.55);background:linear-gradient(135deg,rgba(10,20,40,.92),rgba(1,10,19,.92));box-shadow:0 0 0 1px rgba(25,240,224,.08),0 0 18px rgba(25,240,224,.08);display:grid;gap:6px}
 .promo::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:linear-gradient(var(--gold),#19f0e0)}
 .promo-tag{justify-self:start;padding:1px 8px;font-size:.66rem;letter-spacing:.12em;text-transform:uppercase;color:#19f0e0;border:1px solid rgba(25,240,224,.45)}
 .promo b{font-size:1rem;color:var(--gold-hi);font-weight:600}
@@ -758,7 +758,8 @@ input:focus,select:focus{border-color:var(--neon-c);box-shadow:0 0 0 3px rgba(25
 .promo-btn:hover{background:var(--gold-hi)}
 .promo-x{position:absolute;right:6px;top:4px;background:none;border:0;color:var(--muted);font-size:1.2rem;line-height:1;padding:4px 6px;cursor:pointer}
 .promo-x:hover{color:var(--gold-hi)}
-@media(max-width:860px){.promo{max-width:none;width:100%}}
+@media(min-width:861px){.top:has(.promo){flex-wrap:nowrap}.top:has(.promo)>div:first-child{flex:none}}
+@media(max-width:860px){.promo{max-width:none;min-width:0;width:100%;flex-basis:100%}}
 .bd-learn{margin:-4px 0 14px;font-size:.82rem;color:var(--muted)}
 .bd-learn b{color:var(--gold-hi)}
 `;
