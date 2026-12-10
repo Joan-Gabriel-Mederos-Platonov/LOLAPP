@@ -84,6 +84,12 @@ function Recommender({ ver: pageVer, champById }) {
     return () => { clearTimeout(t); ctl.abort(); };
   }, [champ, role, vs, valid]);
 
+  // Progreso del aprendizaje (se ve aunque no haya campeón elegido)
+  const [learn, setLearn] = useState(null);
+  useEffect(() => {
+    const saved = sessionStorage.getItem('adminpw');
+    fetch('/api/recommend?status=1', { headers: saved ? { 'x-admin-password': saved } : {} }).then((x) => x.json()).then((d) => { if (d?.ok) setLearn(d); }).catch(() => {});
+  }, []);
   const r = res?.rec;
   const dict = res?.dict;
   const ver = res?.ver || pageVer;
@@ -111,6 +117,9 @@ function Recommender({ ver: pageVer, champById }) {
         </div>
       </div>
 
+      {learn?.learned != null && (
+        <p className="bd-learn">Aprendizaje: <b>{learn.learned.toLocaleString('es-ES')}</b> builds guardadas de miembros, compañeros y rivales{learn.pendingOld > 0 ? <> · faltan <b>{learn.pendingOld.toLocaleString('es-ES')}</b> partidas antiguas por añadir (se completan solas con el cron)</> : learn.pendingOld === 0 ? ' · todas las partidas descargadas incluidas' : ''}.</p>
+      )}
       {!names.length ? (
         <p className="pt-msg">Cargando la lista de campeones…</p>
       ) : !valid ? (
