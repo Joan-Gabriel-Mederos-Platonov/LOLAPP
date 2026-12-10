@@ -69,6 +69,11 @@ export async function GET(req) {
   if (!gate.ok) return NextResponse.json({ error: 'Inicia sesión como miembro para usar el recomendador.', locked: true }, { status: 401 });
   try {
     const url = new URL(req.url);
+    // Solo el progreso del aprendizaje (para mostrarlo sin elegir campeón)
+    if (url.searchParams.get('status')) {
+      const pendingOldN = await pendingOld(sb);
+      return NextResponse.json({ ok: true, learned: globalThis.__KBT_RECPEND?.l ?? null, pendingOld: pendingOldN });
+    }
     const dd = await loadStatic();
     if (!dd?.champs) return NextResponse.json({ ok: false, error: 'No se pudo cargar la lista de campeones de Riot. Prueba en un momento.' }, { status: 503 });
     const want = String(url.searchParams.get('champ') || '').toLowerCase().replace(/[^a-z]/g, '');
