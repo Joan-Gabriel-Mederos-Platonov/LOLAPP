@@ -22,7 +22,7 @@ async function champRows(sb, champ, since) {
   const hit = c.get(champ);
   if (hit && Date.now() - hit.t < 600_000) return hit.rows;
   const names = ALIASES[low(champ)] || [champ];
-  const { data, error } = await sb.from('match_builds').select('champion,position,win,foes').in('champion', names).gte('game_start', since).order('game_start', { ascending: false }).limit(PER_CHAMP);
+  const { data, error } = await sb.from('match_builds').select('champion,position,win,foes').in('champion', names).neq('queue_id', 450).gte('game_start', since).order('game_start', { ascending: false }).limit(PER_CHAMP);
   if (error) throw error;
   if (c.size > 200) c.delete(c.keys().next().value);
   c.set(champ, { t: Date.now(), rows: data || [] });
