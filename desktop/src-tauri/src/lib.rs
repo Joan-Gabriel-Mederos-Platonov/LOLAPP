@@ -2,8 +2,7 @@
 // - Habla con el cliente del LoL (API local LCU) para leer la selección de campeón y aplicar runas, hechizos y sets de objetos.
 // - Lee la API de partida en directo (puerto 2999) para ver tus objetos y los de los rivales.
 // - Pide las recomendaciones a la web KBT Stats.
-// - Atajo Ctrl+X para mostrar u ocultar la ventana (solo con el juego o esta app delante: así «cortar» sigue funcionando
-//   en el resto de Windows), e icono en la bandeja.
+// - Atajo global Ctrl+X para mostrar u ocultar la ventana, e icono en la bandeja.
 // Todo son APIs locales que Riot permite a las apps de terceros: no se lee la memoria del juego ni se automatiza nada dentro de la partida.
 use serde_json::Value;
 use std::sync::Mutex;
@@ -216,48 +215,6 @@ fn toggle_window(app: &AppHandle) {
     }
 }
 
-// ¿Está delante la ventana del juego (League of Legends.exe) o la de esta app?
-#[cfg(windows)]
-fn game_in_front() -> bool {
-    use std::sync::OnceLock;
-    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
-    static LAST: OnceLock<Mutex<(u32, bool)>> = OnceLock::new();
-    let mut pid: u32 = 0;
-    unsafe {
-        let w = GetForegroundWindow();
-        if w.is_null() {
-            return false;
-        }
-        GetWindowThreadProcessId(w, &mut pid);
-    }
-    if pid == 0 {
-        return false;
-    }
-    if pid == std::process::id() {
-        return true;
-    }
-    // Se recuerda la última ventana para no consultar el proceso cada vez
-    let last = LAST.get_or_init(|| Mutex::new((0, false)));
-    if let Ok(g) = last.lock() {
-        if g.0 == pid {
-            return g.1;
-        }
-    }
-    let mut sys = System::new();
-    let p = Pid::from_u32(pid);
-    sys.refresh_processes_specifics(ProcessesToUpdate::Some(&[p]), true, ProcessRefreshKind::nothing());
-    let is_game = sys.process(p).map(|x| x.name().to_string_lossy().to_lowercase().starts_with("league of legends")).unwrap_or(false);
-    if let Ok(mut g) = last.lock() {
-        *g = (pid, is_game);
-    }
-    is_game
-}
-#[cfg(not(windows))]
-fn game_in_front() -> bool {
-    true
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let hotkey = Shortcut::new(Some(Modifiers::CONTROL), Code::KeyX);
@@ -280,26 +237,16 @@ pub fn run() {
         .manage(AppState { lcu: Mutex::new((None, None)), web, local })
         .invoke_handler(tauri::generate_handler![lcu, live, kbt, ddragon, open_url, hide_window])
         .setup(move |app| {
-            // Ctrl+X solo se reserva mientras el juego (o esta ventana) está delante; en el resto, Ctrl+X vuelve a ser «cortar»
-            let handle = app.handle().clone();
-            std::thread::spawn(move || {
-                let mut on = false;
-                loop {
-                    let want = game_in_front();
-                    if want != on {
-                        let gs = handle.global_shortcut();
-                        let ok = if want { gs.register(hotkey).is_ok() } else { gs.unregister(hotkey).is_ok() };
-                        if ok || !want { on = want; }
-                    }
-                    std::thread::sleep(Duration::from_millis(400));
-                }
-            });
+            // Ctrl+X muestra u oculta la app desde cualquier sitio (como en Porofessor). Si otro programa ya lo usa, la app sigue sin atajo.
+            if let Err(e) = app.global_shortcut().register(hotkey) {
+                eprintln!("atajo: {e}");
+            }
             let open = MenuItem::with_id(app, "open", "Abrir KBT Builds", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Salir", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &quit])?;
             TrayIconBuilder::with_id("kbt")
                 .icon(app.default_window_icon().unwrap().clone())
-                .tooltip("KBT Builds (Ctrl+X en partida)")
+                .tooltip("KBT Builds (Ctrl+X)")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, ev| match ev.id.as_ref() {

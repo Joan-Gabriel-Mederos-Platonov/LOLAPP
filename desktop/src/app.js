@@ -110,11 +110,19 @@ async function getRec(champId, role, foes) {
     if (S.recKey !== key) return; // ya cambió la selección
     if (!r?.ok) throw new Error(r?.error || 'Sin recomendación');
     S.rec = r.rec; S.dict = r.dict;
+    showLearn(r.rec);
   } catch (e) {
     const m = String(e?.message || e);
     if (m.startsWith('401')) { S.token = ''; localStorage.removeItem('kbt-token'); showLogin('Tu sesión caducó. Vuelve a entrar.'); return; }
     S.recErr = m; S.recKey = ''; // se reintenta en la siguiente vuelta
   } finally { S.recBusy = false; render(); }
+}
+
+// Contador de aprendizaje (pie de la ventana)
+function showLearn(r) {
+  const el = $('learn');
+  if (!el || r?.learned == null) return;
+  el.textContent = `Aprendizaje: ${r.learned.toLocaleString('es-ES')} builds guardadas de miembros, compañeros y rivales${r.pendingOld > 0 ? ` · faltan ${r.pendingOld.toLocaleString('es-ES')} partidas antiguas por añadir` : r.pendingOld === 0 ? ' · todas las partidas descargadas incluidas' : ''}.`;
 }
 
 // ---------- Aplicar en el cliente ----------
@@ -261,29 +269,31 @@ function recHtml(own = new Set(), inGame = false) {
   if (!r) return `<div class="empty"><b>Preparando la recomendación…</b></div>`;
   const next = [...r.core, r.boots, ...r.situational.map((x) => x.id)].find((id) => id && !own.has(Number(id))) || 0;
   const spells = r.spells.map((id) => { const [n, img] = S.dict?.s?.[id] || [`Hechizo ${id}`, '']; return img ? `<img class="it" src="${IMG}/${S.dd?.ver}/img/spell/${img}" title="${esc(n)}" alt="${esc(n)}" onerror="this.style.visibility='hidden'">` : esc(n); }).join('');
-  return `
-    <div class="head"><img src="${champImg(r.champ)}" alt="" onerror="this.style.visibility='hidden'"><div>
+  const head = `<div class="head"><img src="${champImg(r.champ)}" alt="" onerror="this.style.visibility='hidden'"><div>
       <h2>${esc(r.champ)}${r.role ? ` · ${ROLE_ES[r.role]}` : ''}</h2>
-      <p>${r.games} partidas guardadas · <span class="conf-${r.confidence}">confianza ${r.confidence}</span>${S.recBusy ? ' · actualizando…' : ''}${r.pendingOld > 0 ? `<br>Aún faltan ${r.pendingOld} partidas antiguas por aprender` : ''}</p>
-    </div></div>
+      <p>${r.games} partidas guardadas con este campeón · <span class="conf-${r.confidence}">confianza ${r.confidence}</span>${S.recBusy ? ' · actualizando…' : ''}</p>
+    </div>
     ${!inGame ? `<div class="actions">
       <button class="gold" data-apply="all">Aplicar todo</button>
       <button class="line" data-apply="runes" ${r.runePage ? '' : 'disabled'}>Runas</button>
       ${S.mode === 'select' ? `<button class="line" data-apply="spells" ${r.spells.length === 2 ? '' : 'disabled'}>Hechizos</button>` : ''}
       <button class="line" data-apply="items">Set de objetos</button>
-    </div>` : ''}
-    ${r.enemies.list.length > 1 ? `<div class="card"><h3>Daño rival</h3><div class="dmg"><span class="ad" style="width:${r.enemies.ad}%">${r.enemies.ad}% físico</span><span class="ap" style="width:${r.enemies.ap}%">${r.enemies.ap}% mágico</span></div></div>` : ''}
-    ${r.tips.length ? `<ul class="tips">${r.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
-    <div class="card"><h3>Objetos <small>${inGame ? 'el marcado es tu próxima compra' : 'núcleo en orden de compra'}</small></h3>
+    </div>` : ''}</div>`;
+  const rivals = `${r.enemies.list.length > 1 ? `<div class="card"><h3>Daño rival</h3><div class="dmg"><span class="ad" style="width:${r.enemies.ad}%">${r.enemies.ad}% físico</span><span class="ap" style="width:${r.enemies.ap}%">${r.enemies.ap}% mágico</span></div></div>` : ''}
+    ${r.tips.length ? `<ul class="tips">${r.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}`;
+  const objs = `<div class="card"><h3>Objetos <small>${inGame ? 'el marcado es tu próxima compra' : 'núcleo en orden de compra'}</small></h3>
       ${r.core.length ? `<div class="row">${itemsRow(r.core, '', own, next, true)}</div>` : '<p class="muted small">Aún sin datos de objetos para este campeón.</p>'}
       ${r.later.length ? `<div class="row"><span class="why">Después:</span>${itemsRow(r.later, 'sm', own)}</div>` : ''}
     </div>
     ${r.situational.length || r.vs.length ? `<div class="card"><h3>Según los rivales</h3>
       ${r.situational.map((x) => `<div class="row">${itemsRow([x.id], '', own, next)}<span class="name">${esc(itemName(x.id))}</span><span class="why">${esc(x.why)}</span></div>`).join('')}
       ${r.vs.map((x) => `<div class="row">${itemsRow([x.id], '', own)}<span class="name">${esc(itemName(x.id))}</span><span class="why">ganó ${x.w} de ${x.g} contra ellos</span></div>`).join('')}
-    </div>` : ''}
-    <div class="card"><h3>Botas y hechizos</h3><div class="row">${r.boots ? itemsRow([r.boots], '', own, next) + `<span class="why">${esc(r.bootsWhy)}</span>` : '<span class="muted small">Sin datos de botas</span>'}</div>${spells ? `<div class="row">${spells}</div>` : ''}</div>
+    </div>` : ''}`;
+  const kit = `<div class="card"><h3>Botas y hechizos</h3><div class="row">${r.boots ? itemsRow([r.boots], '', own, next) + `<span class="why">${esc(r.bootsWhy)}</span>` : '<span class="muted small">Sin datos de botas</span>'}</div>${spells ? `<div class="row">${spells}</div>` : ''}</div>
     ${!inGame && r.runes ? `<div class="card"><h3>Runas <small>${r.runes.n} partidas · ${r.runes.wr}% victorias</small></h3>${runesHtml(r.runes)}${r.shards.length ? `<div class="shards">${r.shards.map((id) => `<span>${esc(S.dict?.f?.[id] || id)}</span>`).join('')}</div>` : ''}</div>` : ''}`;
+  return inGame
+    ? `${head}<div class="rec two"><div>${objs}</div><div>${kit}${rivals}</div></div>`
+    : `${head}<div class="rec"><div>${rivals}</div><div>${objs}</div><div>${kit}</div></div>`;
 }
 function gameHtml() {
   const g = S.game;
@@ -304,14 +314,13 @@ function gameHtml() {
   if (armor >= 3) notes.push(`Los rivales ya tienen ${armor} objetos con armadura: si haces daño físico, mira penetración de armadura.`);
   if (mr >= 3) notes.push(`Los rivales ya tienen ${mr} objetos con resistencia mágica: si haces daño mágico, mira penetración mágica.`);
   if (heal >= 2) notes.push('Varios rivales se curan con sus objetos: Heridas graves te vendrá bien.');
-  return `
+  return `<div class="ingame"><aside>
     <div class="card"><h3>Tu oro <small><span class="gold-num">${Math.floor(g.activePlayer?.currentGold || 0)}</span></small></h3>
       <div class="row">${itemsRow((me?.items || []).map((x) => x.itemID), 'sm')}</div></div>
     ${notes.length ? `<ul class="tips">${notes.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
-    ${recHtml(own, true)}
     <div class="card"><h3>Rivales y sus objetos</h3>
       ${foes.map((p) => { const id = idFromRaw(p.rawChampionName); return `<div class="foe"><img src="${champImg(id)}" alt="${esc(id)}" title="${esc(id)}" onerror="this.style.visibility='hidden'"><div class="row">${itemsRow((p.items || []).map((x) => x.itemID), 'sm')}</div></div>`; }).join('')}
-    </div>`;
+    </div></aside><div>${recHtml(own, true)}</div></div>`;
 }
 function render() {
   let h;
