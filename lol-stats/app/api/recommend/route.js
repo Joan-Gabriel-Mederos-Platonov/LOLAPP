@@ -43,7 +43,7 @@ async function loadChamp(sb, champ, dd) {
 // Cuántas partidas antiguas quedan por añadir al aprendizaje (relleno lento del cron). Se guarda 5 min.
 async function pendingOld(sb) {
   const c = (globalThis.__KBT_RECPEND ||= {});
-  if (c.t && Date.now() - c.t < 300_000) return c.n;
+  if (c.t && Date.now() - c.t < 300_000) return c.n;  // (c.l = total aprendido, se lee aparte)
   let n = null;
   try {
     const { data: st } = await sb.from('meta').select('key,value').in('key', ['allbuilds_backfill', 'allbuilds_cursor', 'r5_queue']);
@@ -56,7 +56,10 @@ async function pendingOld(sb) {
       n = count ?? null;
     }
   } catch {}
-  c.n = n; c.t = Date.now();
+  // Total de builds aprendidas (todas las partidas, todos los jugadores)
+  let learned = null;
+  try { const { count } = await sb.from('match_builds').select('match_id', { count: 'exact', head: true }); learned = count ?? null; } catch {}
+  c.n = n; c.l = learned; c.t = Date.now();
   return n;
 }
 
@@ -76,6 +79,7 @@ export async function GET(req) {
     const rows = await loadChamp(sb, champ, dd);
     const rec = recommend({ champ, role, enemies, rows, dd });
     rec.pendingOld = await pendingOld(sb);
+    rec.learned = globalThis.__KBT_RECPEND?.l ?? null;
     return NextResponse.json({ ok: true, rec, dict: recDict(rec, dd), ver: dd.ver });
   } catch (e) {
     console.error('recommend', e);
