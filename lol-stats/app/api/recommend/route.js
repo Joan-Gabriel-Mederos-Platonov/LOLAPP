@@ -40,6 +40,26 @@ async function loadChamp(sb, champ, dd) {
   return rows;
 }
 
+// Cuántas partidas antiguas quedan por añadir al aprendizaje (relleno lento del cron). Se guarda 5 min.
+async function pendingOld(sb) {
+  const c = (globalThis.__KBT_RECPEND ||= {});
+  if (c.t && Date.now() - c.t < 300_000) return c.n;
+  let n = null;
+  try {
+    const { data: st } = await sb.from('meta').select('key,value').in('key', ['allbuilds_backfill', 'allbuilds_cursor', 'r5_queue']);
+    const m = Object.fromEntries((st || []).map((r) => [r.key, r.value]));
+    if (m.allbuilds_backfill === 'done') n = 0;
+    else {
+      const qs = [420, 440, ...String(m.r5_queue || '').split(',').map(Number).filter(Boolean)];
+      const since = new Date(process.env.SEASON_START || '2026-01-08').getTime();
+      const { count } = await sb.from('matches').select('match_id', { count: 'exact', head: true }).in('queue_id', qs).gte('game_start', since).lt('game_start', Number(m.allbuilds_cursor) || Date.now());
+      n = count ?? null;
+    }
+  } catch {}
+  c.n = n; c.t = Date.now();
+  return n;
+}
+
 export async function GET(req) {
   const sb = db();
   const gate = await canSeeData(req, sb);
@@ -55,6 +75,7 @@ export async function GET(req) {
     const enemies = String(url.searchParams.get('vs') || '').split(',').map((s) => s.toLowerCase().replace(/[^a-z]/g, '')).filter((s) => dd.champs[s]).slice(0, 5).map((s) => dd.champs[s].id);
     const rows = await loadChamp(sb, champ, dd);
     const rec = recommend({ champ, role, enemies, rows, dd });
+    rec.pendingOld = await pendingOld(sb);
     return NextResponse.json({ ok: true, rec, dict: recDict(rec, dd), ver: dd.ver });
   } catch (e) {
     console.error('recommend', e);
