@@ -261,6 +261,8 @@ async function backfillBuilds(sb, trackedSet, r5ids, sinceMs, timeLeft) {
     for (const id of ids) {
       if (timeLeft() < 4000) break;
       const m = await getMatch(id);
+      // Aprovechando la misma descarga, se guardan también las builds de los 10 jugadores (así no se pide dos veces)
+      if (m?.info && m.info.gameDuration >= 300) await saveAllBuilds(sb, id, m.info, trackedSet);
       const parts = (m?.info?.participants || []).filter((x) => trackedSet.has(x.puuid));
       // Si Riot ya no tiene la partida se marca con '' para no volver a pedirla
       if (!parts.length) await sb.from('participants').update({ build: '' }).eq('match_id', id).is('build', null);
