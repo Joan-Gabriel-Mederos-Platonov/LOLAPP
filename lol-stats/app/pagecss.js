@@ -764,4 +764,6 @@ input:focus,select:focus{border-color:var(--neon-c);box-shadow:0 0 0 3px rgba(25
 .bd-learn b{color:var(--gold-hi)}
 /* Resumen de la semana: etiqueta «Subió/Bajó de división» más baja (casi la mitad), mismo ancho */
 .wrap .wk-row .promo{padding:3px 10px;gap:0;line-height:1.2;font-size:.78rem;min-height:0}
+.wrap .wk-row .promo.down{box-shadow:0 0 0 1px rgba(232,64,87,.10),0 0 18px rgba(232,64,87,.10)}
+.wrap .wk-row .promo.down::before{background:linear-gradient(#ff8a9a,var(--loss));box-shadow:0 0 6px rgba(232,64,87,.6)}
 `;
