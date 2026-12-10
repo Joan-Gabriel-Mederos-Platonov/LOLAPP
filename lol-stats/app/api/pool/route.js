@@ -48,7 +48,12 @@ async function ownRows(sb, puuid, since) {
 export async function POST(req) {
   const sb = db();
   const gate = await canSeeData(req, sb);
-  if (!gate.ok) return NextResponse.json({ error: 'Inicia sesión como miembro.', locked: true }, { status: 401 });
+  if (!gate.ok) {
+    // Mantenimiento o bloqueo no son una sesión caducada: la app de escritorio no debe cerrar la sesión por ellos
+    if (gate.reason === 'maintenance') return NextResponse.json({ error: 'La web está en mantenimiento. Vuelve a intentarlo cuando se quite.', maintenance: true }, { status: 503 });
+    if (gate.reason === 'blocked') return NextResponse.json({ error: 'Demasiados intentos. Espera unos minutos.' }, { status: 429 });
+    return NextResponse.json({ error: 'Inicia sesión como miembro.', locked: true }, { status: 401 });
+  }
   try {
     const body = await req.json().catch(() => ({}));
     const dd = await loadStatic();

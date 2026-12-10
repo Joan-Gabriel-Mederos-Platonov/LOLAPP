@@ -107,6 +107,7 @@ $('hide').addEventListener('click', () => invoke('hide_window'));
 async function getRec(champId, role, foes) {
   const key = `${champId}|${role}|${foes.join(',')}`;
   if (key === S.recKey || !S.token) return;
+  if (S.recErr && Date.now() < (S.recRetry || 0)) return; // tras un error se espera un poco antes de volver a preguntar
   S.recKey = key; S.recBusy = true; S.recErr = '';
   render();
   try {
@@ -118,9 +119,26 @@ async function getRec(champId, role, foes) {
     showLearn(r.rec);
   } catch (e) {
     const m = String(e?.message || e);
-    if (m.startsWith('401')) { S.token = ''; localStorage.removeItem('kbt-token'); showLogin('Tu sesión caducó. Vuelve a entrar.'); return; }
-    S.recErr = m; S.recKey = ''; // se reintenta en la siguiente vuelta
+    if (m.startsWith('401')) {
+      // Antes de cerrar la sesión se comprueba si la web está en mantenimiento (las versiones viejas de la web respondían 401)
+      const why = await sessionState();
+      if (why === 'gone') { S.token = ''; localStorage.removeItem('kbt-token'); showLogin('Tu sesión caducó. Vuelve a entrar.'); return; }
+      S.recErr = why === 'maintenance' ? 'La web KBT Stats está en mantenimiento. Cuando se quite, la recomendación aparecerá sola.' : 'La web no responde ahora mismo. Reintentando…';
+    } else S.recErr = m;
+    S.recKey = ''; S.recRetry = Date.now() + 30_000; // se reintenta en 30 s
   } finally { S.recBusy = false; render(); }
+}
+
+// ¿La sesión sigue valiendo? '' = sí, 'maintenance' = web en mantenimiento, 'gone' = caducada de verdad
+async function sessionState() {
+  try {
+    const r = await kbt('GET', '/api/member');
+    if (r?.maintenance) return 'maintenance';
+    return r?.me ? '' : 'gone';
+  } catch (e) {
+    const m = String(e?.message || e);
+    return m.startsWith('401') ? 'gone' : '';
+  }
 }
 
 // Contador de aprendizaje (pie de la ventana)
