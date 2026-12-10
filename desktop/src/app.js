@@ -264,7 +264,7 @@ function recHtml(own = new Set(), inGame = false) {
   return `
     <div class="head"><img src="${champImg(r.champ)}" alt="" onerror="this.style.visibility='hidden'"><div>
       <h2>${esc(r.champ)}${r.role ? ` · ${ROLE_ES[r.role]}` : ''}</h2>
-      <p>${r.games} partidas guardadas · <span class="conf-${r.confidence}">confianza ${r.confidence}</span>${S.recBusy ? ' · actualizando…' : ''}</p>
+      <p>${r.games} partidas guardadas · <span class="conf-${r.confidence}">confianza ${r.confidence}</span>${S.recBusy ? ' · actualizando…' : ''}${r.pendingOld > 0 ? `<br>Aún faltan ${r.pendingOld} partidas antiguas por aprender` : ''}</p>
     </div></div>
     ${!inGame ? `<div class="actions">
       <button class="gold" data-apply="all">Aplicar todo</button>
