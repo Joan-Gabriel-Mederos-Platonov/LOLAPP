@@ -1,6 +1,6 @@
 [package]
 name = "kbt-builds"
-version = "0.3.3"
+version = "0.4.0"
 description = "KBT Builds: runas y objetos recomendados para el LoL"
 edition = "2021"
 

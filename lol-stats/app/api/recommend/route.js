@@ -10,16 +10,20 @@ export const maxDuration = 20;
 // Recomendador: /api/recommend?champ=Ahri&role=MIDDLE&vs=Zed,LeeSin,Jinx,Thresh,Ornn
 // Devuelve runas (también en formato del cliente del LoL), hechizos, botas, objetos núcleo y situacionales, y consejos.
 // Solo usa Solo/Dúo, Flex y Ranked 5s (es lo único que guarda match_builds).
-const COLS = 'champion,position,win,foes,build,game_start';
+const COLS = 'champion,position,win,foes,build,game_start,queue_id';
+const ARAM = 450;
 const MAX_OWN = 3000, MAX_SIMILAR = 1500;
 const ALIASES = { fiddlesticks: ['Fiddlesticks', 'FiddleSticks'] }; // Riot escribe este nombre de dos formas
 
-async function rowsFor(sb, names, limit, since) {
+// q: 'sr' = Grieta (clasificatorias) · 'aram' = Abismo de los Lamentos
+async function rowsFor(sb, names, limit, since, q = 'sr') {
   const all = names.flatMap((n) => ALIASES[n.toLowerCase()] || [n]);
   // Hasta 1000 filas por consulta: se piden por páginas, de la más reciente a la más antigua
   const out = [];
   for (let from = 0; from < limit; from += 1000) {
-    const { data, error } = await sb.from('match_builds').select(COLS).in('champion', all).gte('game_start', since).order('game_start', { ascending: false }).range(from, Math.min(from + 999, limit - 1));
+    let qb = sb.from('match_builds').select(COLS).in('champion', all).gte('game_start', since);
+    qb = q === 'aram' ? qb.eq('queue_id', ARAM) : qb.neq('queue_id', ARAM);
+    const { data, error } = await qb.order('game_start', { ascending: false }).range(from, Math.min(from + 999, limit - 1));
     if (error) throw error;
     out.push(...(data || []));
     if (!data || data.length < 1000) break;
@@ -28,15 +32,24 @@ async function rowsFor(sb, names, limit, since) {
 }
 
 // Caché en memoria por campeón (10 min): la app de escritorio preguntará en cada selección de campeón
-async function loadChamp(sb, champ, dd) {
+async function loadChamp(sb, champ, dd, mode = '') {
   const c = (globalThis.__KBT_REC ||= new Map());
-  const hit = c.get(champ);
+  const ck = `${champ}|${mode}`;
+  const hit = c.get(ck);
   if (hit && Date.now() - hit.t < 600_000) return hit.rows;
   const since = new Date(process.env.SEASON_START || '2026-01-08').getTime();
-  let rows = await rowsFor(sb, [champ], MAX_OWN, since);
-  if (rows.length < 15) rows = rows.concat(await rowsFor(sb, similarChamps(champ, dd), MAX_SIMILAR, since));
+  let rows;
+  if (mode === 'aram') {
+    // ARAM: sus partidas de ARAM; si hay pocas, las de campeones parecidos en ARAM y las suyas de la Grieta (pesan menos)
+    rows = await rowsFor(sb, [champ], MAX_OWN, since, 'aram');
+    if (rows.length < 15) rows = rows.concat(await rowsFor(sb, similarChamps(champ, dd), MAX_SIMILAR, since, 'aram'));
+    if (rows.filter((r) => r.champion === champ).length < 15) rows = rows.concat(await rowsFor(sb, [champ], 1000, since, 'sr'));
+  } else {
+    rows = await rowsFor(sb, [champ], MAX_OWN, since);
+    if (rows.length < 15) rows = rows.concat(await rowsFor(sb, similarChamps(champ, dd), MAX_SIMILAR, since));
+  }
   if (c.size > 60) c.delete(c.keys().next().value);
-  c.set(champ, { t: Date.now(), rows });
+  c.set(ck, { t: Date.now(), rows });
   return rows;
 }
 
@@ -86,8 +99,9 @@ export async function GET(req) {
     if (!champ) return NextResponse.json({ ok: false, error: 'Elige un campeón.' }, { status: 400 });
     const role = ROLES.includes(url.searchParams.get('role')) ? url.searchParams.get('role') : '';
     const enemies = String(url.searchParams.get('vs') || '').split(',').map((s) => s.toLowerCase().replace(/[^a-z]/g, '')).filter((s) => dd.champs[s]).slice(0, 5).map((s) => dd.champs[s].id);
-    const rows = await loadChamp(sb, champ, dd);
-    const rec = recommend({ champ, role, enemies, rows, dd });
+    const mode = url.searchParams.get('mode') === 'aram' ? 'aram' : '';
+    const rows = await loadChamp(sb, champ, dd, mode);
+    const rec = recommend({ champ, role: mode ? '' : role, enemies, rows, dd, mode });
     rec.pendingOld = await pendingOld(sb);
     rec.learned = globalThis.__KBT_RECPEND?.l ?? null;
     return NextResponse.json({ ok: true, rec, dict: recDict(rec, dd), ver: dd.ver });

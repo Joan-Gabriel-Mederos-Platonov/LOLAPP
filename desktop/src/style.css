@@ -276,3 +276,4 @@ input:not([type=checkbox]) { border-radius: 6px; border-color: var(--soft2); }
 .top::after { height: 1px; background: linear-gradient(90deg, var(--gold), transparent); width: 220px; bottom: -1px; }
 .foot { border-top: 1px solid var(--soft); }
 button, .it, .pc, .pcard { transition: border-color .2s, background .2s, box-shadow .2s, opacity .2s; }
+.tag.aram { border-color: rgba(25,240,224,.45); color: var(--neon); }
