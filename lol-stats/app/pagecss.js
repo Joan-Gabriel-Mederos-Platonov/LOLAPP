@@ -762,4 +762,6 @@ input:focus,select:focus{border-color:var(--neon-c);box-shadow:0 0 0 3px rgba(25
 @media(max-width:860px){.promo{max-width:none;min-width:0;width:100%;flex-basis:100%}}
 .bd-learn{margin:-4px 0 14px;font-size:.82rem;color:var(--muted)}
 .bd-learn b{color:var(--gold-hi)}
+/* Resumen de la semana: etiqueta «Subió/Bajó de división» más baja (casi la mitad), mismo ancho */
+.wrap .wk-row .promo{padding:3px 10px;gap:0;line-height:1.2;font-size:.78rem;min-height:0}
 `;
