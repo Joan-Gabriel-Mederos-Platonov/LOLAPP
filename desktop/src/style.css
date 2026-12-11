@@ -277,3 +277,4 @@ input:not([type=checkbox]) { border-radius: 6px; border-color: var(--soft2); }
 .foot { border-top: 1px solid var(--soft); }
 button, .it, .pc, .pcard { transition: border-color .2s, background .2s, box-shadow .2s, opacity .2s; }
 .tag.aram { border-color: rgba(25,240,224,.45); color: var(--neon); }
+.note.warn { border-left-color: var(--gold); background: rgba(200,170,110,.08); color: var(--gold-hi); }
