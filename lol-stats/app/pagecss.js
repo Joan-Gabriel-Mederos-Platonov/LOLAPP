@@ -766,4 +766,58 @@ input:focus,select:focus{border-color:var(--neon-c);box-shadow:0 0 0 3px rgba(25
 .wrap .wk-row .promo{padding:3px 10px;gap:0;line-height:1.2;font-size:.78rem;min-height:0}
 .wrap .wk-row .promo.down{box-shadow:0 0 0 1px rgba(232,64,87,.10),0 0 18px rgba(232,64,87,.10)}
 .wrap .wk-row .promo.down::before{background:linear-gradient(#ff8a9a,var(--loss));box-shadow:0 0 6px rgba(232,64,87,.6)}
+/* ===== Diseño suave (mismo toque que la app KBT Builds): esquinas más redondeadas, bordes más tenues,
+   sombras y transiciones suaves. Solo CSS, sin coste de rendimiento. Para volver atrás basta con borrar este bloque. ===== */
+:root{--r:12px;--r-sm:8px;--soft:rgba(255,255,255,.06);--soft2:rgba(255,255,255,.1);--gsoft:rgba(200,170,110,.2);--sh1:0 1px 0 rgba(255,255,255,.04) inset,0 8px 26px rgba(0,0,0,.24)}
+/* Botones, campos y selectores: esquina media */
+button,input,select,.nav .seg,.tools .ico-btn,.nav .cta,.avctl>*{border-radius:var(--r-sm)}
+.seg,.altsw{border-radius:var(--r-sm);overflow:hidden}
+.seg button,.altsw button{border-radius:0}
+.mini{border-radius:6px}
+.rl-btns button,.ix-opts button,.ix-chips button,.tools a.dcbtn,.bd-who select,.bd-pick input{border-radius:var(--r-sm)}
+button{transition:background .22s var(--ease),border-color .22s var(--ease),color .22s,box-shadow .25s var(--ease),transform .12s}
+button.on{box-shadow:0 2px 12px rgba(200,170,110,.2)}
+.seg button.on,.altsw button.on{box-shadow:none}
+/* Paneles: más redondeados y con borde dorado tenue en vez de la línea marrón */
+.wk-tiles>div,.duo-top,.founder,.livebar,.cm-card,.mnt-box,.kvbox,.empty2,.adm-list,.adm-card,.adm-kpis>*,.avpick,.admin,.notice,.lfgbar,.mnt-bar{border-radius:var(--r)}
+.card,.wrap,.chartbox,.ix-box,.hours,.cmp,.week,.mtile,.wk-tiles>div,.adm-card,.adm-list,.adm-kpis>*,.admin,.avpick{border-color:var(--gsoft)}
+.ix-tile{border-color:var(--soft2)}
+.combo,.pt-item,.dr-row,.ac-card,.cx-tile{border-radius:var(--r-sm)}
+.wk-tiles>div{background:linear-gradient(180deg,rgba(14,30,52,.72),rgba(9,20,40,.55));box-shadow:var(--sh1)}
+.duo-top{border-color:rgba(200,170,110,.5);box-shadow:0 0 30px rgba(200,170,110,.07),var(--sh1)}
+.notice{border-left:0;box-shadow:inset 3px 0 0 rgba(200,170,110,.6)}
+/* Podio: el marco interior sigue la curva de la tarjeta */
+.pod{border-color:rgba(200,170,110,.28)}
+.pod.first{border-color:rgba(200,170,110,.75)}
+.pod::before{border-radius:calc(var(--r) - 5px);border-color:rgba(200,170,110,.1)}
+/* Tablas: filas con cambio de color suave y marca dorada más fina */
+th{border-bottom-color:var(--soft2)}
+td{border-bottom-color:var(--soft)}
+tbody tr{transition:background .25s var(--ease),box-shadow .25s var(--ease)}
+tbody tr:hover{background:rgba(200,170,110,.06);box-shadow:inset 2px 0 0 rgba(200,170,110,.75)}
+.wk-row{border-bottom-color:var(--soft)}
+/* Imágenes de campeón con esquinas suaves */
+.champ img,.combo-ch img,.ix-tile img,.dr-champ img,.cx-spell img,.bd-head img{border-radius:6px}
+.mtile img{border-radius:0}
+.badge{border-radius:5px}
+/* Movimiento: el mismo deslizamiento suave en tarjetas, mosaicos y listas */
+.card,.mtile,.wk-tiles>div,.combo,.ix-tile,.cx-tile,.ac-card,.pt-item,.chartbox,.ix-box{transition:transform .35s var(--ease),border-color .3s var(--ease),box-shadow .35s var(--ease),background .25s}
+.card:hover{border-color:rgba(25,240,224,.35);box-shadow:0 14px 34px rgba(0,0,0,.32),0 0 22px rgba(25,240,224,.06)}
+.mtile:hover,.wk-tiles>div:hover,.combo:hover,.ix-tile:hover{border-color:rgba(200,170,110,.45)}
+.ac-card:hover,.cx-tile:hover,.pt-item:hover{border-color:rgba(200,170,110,.6)}
+/* Tarjeta «Prueba KBT Builds» */
+aside.promo{border-radius:var(--r);overflow:hidden;border-color:rgba(200,170,110,.4)}
+.promo-tag{border-radius:999px;padding:1px 9px}
+.promo-btn{border-radius:var(--r-sm);transition:background .22s var(--ease),box-shadow .25s var(--ease)}
+.promo-btn:hover{box-shadow:0 0 14px rgba(200,170,110,.3)}
+/* Ventanas de apps y modales */
+.app-win{border-color:rgba(200,170,110,.35);border-radius:16px}
+.kvmodal .mbox{border-radius:var(--r)}
+.app-head{border-radius:var(--r-sm) var(--r-sm) 0 0}
+.rl-machine,.rl-win{border-radius:var(--r)}
+.app-overlay{backdrop-filter:blur(4px)}
+/* Tema claro: bordes visibles sobre blanco */
+[data-theme="light"] aside.promo{background:#fffdf7}
+[data-theme="light"] .promo-btn{color:#fff}
+[data-theme="light"]{--soft:rgba(0,0,0,.07);--soft2:rgba(0,0,0,.12);--gsoft:rgba(120,90,40,.28)}
 `;
