@@ -4,6 +4,7 @@ import { canSeeData } from '@/lib/session';
 import { loadStatic } from '@/lib/builds';
 import { ROLES } from '@/lib/recommend';
 import { rankPool, champNames } from '@/lib/pool';
+import { WEB_QUEUES, eloValue } from '@/lib/queues';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 20;
@@ -91,5 +92,78 @@ export async function POST(req) {
   } catch (e) {
     console.error('pool', e);
     return NextResponse.json({ ok: false, error: 'No se pudieron calcular tus campeones ahora mismo.' }, { status: 500 });
+  }
+}
+
+// Resumen de KBT Stats para la pantalla principal de la app: GET /api/pool?me=<puuid>
+// Season actual. Totales y campeones: solo Solo/Dúo, Flex y Ranked 5s. «Por modo» añade Normal y Clash. ARAM no cuenta.
+// Puesto en el ranking KBT: por Solo/Dúo entre las cuentas principales del grupo. En caché 5 min por jugador.
+export async function GET(req) {
+  const sb = db();
+  const gate = await canSeeData(req, sb);
+  if (!gate.ok) {
+    if (gate.reason === 'maintenance') return NextResponse.json({ error: 'La web está en mantenimiento.', maintenance: true }, { status: 503 });
+    if (gate.reason === 'blocked') return NextResponse.json({ error: 'Demasiados intentos. Espera unos minutos.' }, { status: 429 });
+    return NextResponse.json({ error: 'Inicia sesión como miembro.', locked: true }, { status: 401 });
+  }
+  const puuid = new URL(req.url).searchParams.get('me') || '';
+  if (!/^[\w-]{20,100}$/.test(puuid)) return NextResponse.json({ ok: false, error: 'Falta el jugador.' }, { status: 400 });
+  const c = (globalThis.__KBT_ME ||= new Map());
+  const hit = c.get(puuid);
+  if (hit && Date.now() - hit.t < 300_000) return NextResponse.json(hit.body);
+  try {
+    const since = new Date(process.env.SEASON_START || '2026-01-08').getTime();
+    const { data: pl } = await sb.from('players').select('id,game_name,parent_id').eq('puuid', puuid).maybeSingle();
+    if (!pl) {
+      const body = { ok: true, member: false };
+      c.set(puuid, { t: Date.now(), body });
+      return NextResponse.json(body);
+    }
+    let r5 = [];
+    try { const { data: m } = await sb.from('meta').select('value').eq('key', 'r5_queue').maybeSingle(); r5 = String(m?.value || '').split(',').map(Number).filter(Boolean); } catch {}
+    const ranked = new Set([420, 440, ...r5]);
+    const { data: rows, error } = await sb.from('participants').select('champion,win,queue_id,kills,deaths,assists').eq('puuid', puuid).in('queue_id', [...WEB_QUEUES, ...r5]).gte('game_start', since).limit(3000);
+    if (error) throw error;
+    const tot = { g: 0, w: 0, k: 0, d: 0, a: 0 };
+    const champs = {};
+    const modes = {};
+    for (const r of rows || []) {
+      const mk = ranked.has(r.queue_id) && ![420, 440].includes(r.queue_id) ? 9000 : r.queue_id;
+      const m = (modes[mk] ||= { q: mk, g: 0, w: 0 });
+      m.g++; if (r.win) m.w++;
+      if (!ranked.has(r.queue_id)) continue;
+      tot.g++; if (r.win) tot.w++;
+      tot.k += r.kills || 0; tot.d += r.deaths || 0; tot.a += r.assists || 0;
+      const ch = (champs[r.champion] ||= { id: r.champion, g: 0, w: 0, k: 0, d: 0, a: 0 });
+      ch.g++; if (r.win) ch.w++;
+      ch.k += r.kills || 0; ch.d += r.deaths || 0; ch.a += r.assists || 0;
+    }
+    // Puesto en el grupo (Solo/Dúo), entre las cuentas principales
+    let rank = null;
+    try {
+      const { data: groups } = await sb.from('groups').select('id').order('id').limit(1);
+      const gid = groups?.[0]?.id;
+      if (gid) {
+        const { data: links } = await sb.from('group_players').select('player_id').eq('group_id', gid);
+        const ids = (links || []).map((l) => l.player_id);
+        const { data: mates } = ids.length ? await sb.from('players').select('id,ranks').in('id', ids) : { data: [] };
+        const solo = (p) => eloValue((Array.isArray(p.ranks) ? p.ranks : []).find((e) => e.queueType === 'RANKED_SOLO_5x5'));
+        const mine = (mates || []).find((p) => p.id === pl.id);
+        if (mine && solo(mine) >= 0) {
+          const list = (mates || []).map(solo).filter((v) => v >= 0).sort((a, b) => b - a);
+          rank = { pos: list.indexOf(solo(mine)) + 1, of: list.length };
+        }
+      }
+    } catch {}
+    const body = {
+      ok: true, member: true, name: pl.game_name, alt: !!pl.parent_id, rank, ...tot,
+      champs: Object.values(champs).sort((a, b) => b.g - a.g).slice(0, 5),
+      modes: Object.values(modes).sort((a, b) => b.g - a.g),
+    };
+    if (c.size > 50) c.delete(c.keys().next().value);
+    c.set(puuid, { t: Date.now(), body });
+    return NextResponse.json(body);
+  } catch (e) {
+    return NextResponse.json({ ok: false, error: String(e?.message || e) }, { status: 500 });
   }
 }
