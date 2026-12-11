@@ -22,7 +22,7 @@ const S = {
   phase: '', queueId: 0, puuid: '', meAt: 0,
   info: {},            // puuid -> { t, rk: queueMap de clasificatorias, h: resumen de sus últimas partidas }
   gamePlayers: {},     // en partida: campeón -> { puuid, name }
-  gameKey: '',
+  gameKey: '', exclusive: false,
   pool: null, poolKey: '', poolBusy: false, mastery: null, masteryAt: 0,
   aram: false,         // partida en el Abismo de los Lamentos (ARAM normal o personalizada)
 };
@@ -446,7 +446,9 @@ function onGame(g) {
   const champ = idFromRaw(me.rawChampionName);
   const foes = g.allPlayers.filter((p) => p.team !== me.team).map((p) => idFromRaw(p.rawChampionName));
   const gk = g.allPlayers.map((p) => p.riotId || p.summonerName).join('|');
-  if (gk !== S.gameKey) { S.gameKey = gk; S.gamePlayers = {}; linkPlayers(g); }
+  if (gk !== S.gameKey) { S.gameKey = gk; S.gamePlayers = {}; S.exclusive = false; linkPlayers(g); invoke('show_toast').catch(() => {}); } // aviso «Pulsa Ctrl+X» al empezar, como Porofessor
+  // Pantalla completa exclusiva: Windows no deja ver nada encima del juego. Se avisa para pasar a «Sin bordes»
+  if (!S.exclusive) invoke('game_screen').then((v) => { if (v === 'exclusive' && !S.exclusive) { S.exclusive = true; render(); } }).catch(() => {});
   getRec(champ, S.aram ? '' : ROLE[me.position] || S.lastRole[champ] || '', foes);
   render();
 }
@@ -567,7 +569,7 @@ function gameHtml() {
   if (mr >= 3) notes.push(`Ya llevan ${mr} objetos con resistencia mágica: si haces daño mágico, mira penetración mágica.`);
   if (heal >= 2) notes.push('Varios se curan con sus objetos: Heridas graves te vendrá bien.');
   const card = (p, isMe) => { const id = idFromRaw(p.rawChampionName); const gp = S.gamePlayers[id] || {}; return playerHtml(gp.puuid, { name: gp.name, champ: id, me: isMe, role: ROLE[p.position], items: (p.items || []).map((x) => x.itemID) }); };
-  return `<div class="layout">${side('ally', 'Tu equipo', allies.map((p) => card(p, p === me)).join(''))}<main class="center">${buildHtml(own, true)}</main>${side('foe', 'Rivales', `${dmgBar(S.rec)}${foes.map((p) => card(p, false)).join('')}${tipsHtml([...notes, ...(S.rec?.tips || [])])}`)}</div>`;
+  return `<div class="layout">${side('ally', 'Tu equipo', allies.map((p) => card(p, p === me)).join(''))}<main class="center">${S.exclusive ? '<p class="note warn">Tu LoL está en <b>pantalla completa</b>: así Windows no deja ver ninguna ventana encima del juego. En el LoL ve a Opciones → Vídeo → Modo de ventana → <b>Sin bordes</b> y Ctrl+X te enseñará la app encima de la partida.</p>' : ''}${buildHtml(own, true)}</main>${side('foe', 'Rivales', `${dmgBar(S.rec)}${foes.map((p) => card(p, false)).join('')}${tipsHtml([...notes, ...(S.rec?.tips || [])])}`)}</div>`;
 }
 
 function render() {

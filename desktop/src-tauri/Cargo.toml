@@ -1,6 +1,6 @@
 [package]
 name = "kbt-builds"
-version = "0.4.0"
+version = "0.5.0"
 description = "KBT Builds: runas y objetos recomendados para el LoL"
 edition = "2021"
 
@@ -19,6 +19,9 @@ tauri-plugin-single-instance = "2"
 serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "native-tls"] }
 sysinfo = { version = "0.33", default-features = false, features = ["system"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell"] }
 
 [profile.release]
 opt-level = "s"

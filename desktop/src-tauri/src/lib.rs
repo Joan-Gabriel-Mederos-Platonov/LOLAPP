@@ -2,7 +2,7 @@
 // - Habla con el cliente del LoL (API local LCU) para leer la selección de campeón y aplicar runas, hechizos y sets de objetos.
 // - Lee la API de partida en directo (puerto 2999) para ver tus objetos y los de los rivales.
 // - Pide las recomendaciones a la web KBT Stats.
-// - Atajo global Ctrl+X para mostrar u ocultar la ventana, e icono en la bandeja.
+// - Atajo global Ctrl+X para mostrar u ocultar la ventana encima del juego (sin quitarle el foco), e icono en la bandeja.
 // Todo son APIs locales que Riot permite a las apps de terceros: no se lee la memoria del juego ni se automatiza nada dentro de la partida.
 use serde_json::Value;
 use std::sync::Mutex;
@@ -186,33 +186,211 @@ fn open_url(app: AppHandle, url: String) -> Result<(), String> {
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-fn hide_window(app: AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.hide();
+// ---------- Mostrar / ocultar encima del juego ----------
+// Como en Porofessor: Ctrl+X la pone ENCIMA del LoL sin quitarle el foco al juego (así el juego "sin bordes" no se minimiza),
+// y al ocultarla se minimiza, de modo que el icono sigue en la barra de tareas.
+#[cfg(windows)]
+mod win {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL};
+    use windows_sys::Win32::UI::Shell::{SHQueryUserNotificationState, QUERY_USER_NOTIFICATION_STATE, QUNS_RUNNING_D3D_FULL_SCREEN};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetClassNameW, GetForegroundWindow, SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
+        SW_MINIMIZE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE,
+    };
+
+    pub fn hwnd_of(w: &tauri::WebviewWindow) -> Option<HWND> {
+        w.hwnd().ok().map(|h| h.0 as HWND)
+    }
+    // Enseña la ventana encima de todo SIN activarla (el juego sigue teniendo el foco y no se minimiza)
+    pub fn show_on_top(h: HWND) {
+        unsafe {
+            ShowWindow(h, SW_SHOWNOACTIVATE);
+            SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        }
+    }
+    // Minimiza (se queda en la barra de tareas). Si la app tenía el foco, Windows se lo devuelve a la ventana de detrás (el juego)
+    pub fn minimize(h: HWND) {
+        unsafe {
+            ShowWindow(h, if GetForegroundWindow() == h { SW_MINIMIZE } else { SW_SHOWMINNOACTIVE });
+        }
+    }
+    // ¿La ventana de delante es la partida del LoL?
+    pub fn game_in_front() -> bool {
+        unsafe {
+            let f = GetForegroundWindow();
+            if f.is_null() {
+                return false;
+            }
+            let mut buf = [0u16; 64];
+            let n = GetClassNameW(f, buf.as_mut_ptr(), 64);
+            n > 0 && String::from_utf16_lossy(&buf[..n as usize]) == "RiotWindowClass"
+        }
+    }
+    // ¿Hay un juego en pantalla completa EXCLUSIVA? Ahí Windows no deja dibujar ninguna ventana encima
+    pub fn exclusive_fullscreen() -> bool {
+        unsafe {
+            let mut st: QUERY_USER_NOTIFICATION_STATE = 0;
+            SHQueryUserNotificationState(&mut st) >= 0 && st == QUNS_RUNNING_D3D_FULL_SCREEN
+        }
+    }
+    pub fn ctrl_x_down() -> bool {
+        unsafe { (GetAsyncKeyState(VK_CONTROL as i32) as u16 & 0x8000) != 0 && (GetAsyncKeyState(0x58) as u16 & 0x8000) != 0 }
     }
 }
 
-fn show_window(app: &AppHandle) {
+#[tauri::command]
+fn hide_window(app: AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
+        minimize_window(&w);
+    }
+}
+
+fn minimize_window(w: &tauri::WebviewWindow) {
+    #[cfg(windows)]
+    if let Some(h) = win::hwnd_of(w) {
+        win::minimize(h);
+        return;
+    }
+    let _ = w.minimize();
+}
+
+// over_game = true: encima del juego sin robarle el foco. false: abrir normal (bandeja, segunda copia, escritorio)
+fn show_window_mode(app: &AppHandle, over_game: bool) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_always_on_top(true);
+        #[cfg(windows)]
+        if over_game {
+            if let Some(h) = win::hwnd_of(&w) {
+                win::show_on_top(h);
+                let _ = app.emit("kbt-shown", ());
+                return;
+            }
+        }
+        let _ = over_game;
         let _ = w.unminimize();
         let _ = w.show();
-        let _ = w.center();
-        let _ = w.set_always_on_top(true);
         let _ = w.set_focus();
         let _ = app.emit("kbt-shown", ());
     }
 }
 
+fn show_window(app: &AppHandle) {
+    show_window_mode(app, false);
+}
+
+fn game_in_front() -> bool {
+    #[cfg(windows)]
+    return win::game_in_front();
+    #[cfg(not(windows))]
+    false
+}
+
+// Ctrl+X puede llegar dos veces (atajo global + vigilante del teclado): se ignora la repetición
+static LAST_TOGGLE: Mutex<Option<Instant>> = Mutex::new(None);
+
 fn toggle_window(app: &AppHandle) {
+    {
+        let mut last = LAST_TOGGLE.lock().unwrap();
+        if last.map_or(false, |t| t.elapsed() < Duration::from_millis(350)) {
+            return;
+        }
+        *last = Some(Instant::now());
+    }
     if let Some(w) = app.get_webview_window("main") {
         // Solo cuenta si se ve: así, aunque hagas clic en la partida, el siguiente Ctrl+X la vuelve a ocultar
         let visible = w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false);
         if visible {
-            let _ = w.hide();
+            minimize_window(&w);
         } else {
-            show_window(app);
+            show_window_mode(app, game_in_front());
         }
+    }
+}
+
+// Algunos juegos se quedan el teclado y el atajo global no llega: con el LoL delante, además se mira el teclado directamente
+#[cfg(windows)]
+fn watch_keys(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut was = false;
+        loop {
+            std::thread::sleep(Duration::from_millis(40));
+            let down = win::game_in_front() && win::ctrl_x_down();
+            if down && !was {
+                let a = app.clone();
+                let _ = app.run_on_main_thread(move || toggle_window(&a));
+            }
+            was = down;
+        }
+    });
+}
+
+// "exclusive" si el LoL está en pantalla completa exclusiva (no se puede ver nada encima), si no "ok"
+#[tauri::command]
+fn game_screen() -> &'static str {
+    #[cfg(windows)]
+    if win::exclusive_fullscreen() {
+        return "exclusive";
+    }
+    "ok"
+}
+
+// Aviso pequeño arriba al empezar la partida: «Pulsa Ctrl+X», como el de Porofessor. Se cierra solo.
+// Es async a propósito: crear una ventana desde un comando síncrono bloquea la app en Windows.
+#[tauri::command]
+async fn show_toast(app: AppHandle) -> Result<(), String> {
+    if let Some(old) = app.get_webview_window("toast") {
+        let _ = old.close();
+    }
+    let (w, h) = (470.0, 70.0);
+    let mut x = 200.0;
+    if let Ok(Some(m)) = app.primary_monitor() {
+        let sf = m.scale_factor();
+        let size = m.size().to_logical::<f64>(sf);
+        let pos = m.position().to_logical::<f64>(sf);
+        x = pos.x + (size.width - w) / 2.0;
+    }
+    let t = tauri::WebviewWindowBuilder::new(&app, "toast", tauri::WebviewUrl::App("toast.html".into()))
+        .title("KBT Builds")
+        .inner_size(w, h)
+        .position(x, 70.0)
+        .decorations(false)
+        .resizable(false)
+        .skip_taskbar(true)
+        .always_on_top(true)
+        .focused(false)
+        .visible(false)
+        .build()
+        .map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    if let Some(hw) = win::hwnd_of(&t) {
+        win::show_on_top(hw);
+    }
+    #[cfg(not(windows))]
+    let _ = t.show();
+    let a = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(9));
+        if let Some(t) = a.get_webview_window("toast") {
+            let _ = t.close();
+        }
+    });
+    Ok(())
+}
+
+// Clic en el aviso: abre la app encima del juego y quita el aviso
+#[tauri::command]
+fn toast_open(app: AppHandle) {
+    if let Some(t) = app.get_webview_window("toast") {
+        let _ = t.close();
+    }
+    show_window_mode(&app, true);
+}
+
+#[tauri::command]
+fn toast_close(app: AppHandle) {
+    if let Some(t) = app.get_webview_window("toast") {
+        let _ = t.close();
     }
 }
 
@@ -236,12 +414,14 @@ pub fn run() {
                 .build(),
         )
         .manage(AppState { lcu: Mutex::new((None, None)), web, local })
-        .invoke_handler(tauri::generate_handler![lcu, live, kbt, ddragon, open_url, hide_window])
+        .invoke_handler(tauri::generate_handler![lcu, live, kbt, ddragon, open_url, hide_window, game_screen, show_toast, toast_open, toast_close])
         .setup(move |app| {
             // Ctrl+X muestra u oculta la app desde cualquier sitio (como en Porofessor). Si otro programa ya lo usa, la app sigue sin atajo.
             if let Err(e) = app.global_shortcut().register(hotkey) {
                 eprintln!("atajo: {e}");
             }
+            #[cfg(windows)]
+            watch_keys(app.handle().clone());
             let open = MenuItem::with_id(app, "open", "Abrir KBT Builds", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Salir", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &quit])?;
@@ -266,6 +446,9 @@ pub fn run() {
         // Cerrar la ventana la esconde en la bandeja (la app sigue vigilando el LoL); para salir: icono de la bandeja → Salir
         .on_window_event(|w, ev| {
             if let WindowEvent::CloseRequested { api, .. } = ev {
+                if w.label() != "main" {
+                    return;
+                }
                 api.prevent_close();
                 let _ = w.hide();
             }
