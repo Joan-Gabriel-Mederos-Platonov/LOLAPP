@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db, fetchAll } from '@/lib/supabase';
-import { ALLOWED_QUEUES, R5_QUEUE, eloValue } from '@/lib/queues';
+import { WEB_QUEUES, R5_QUEUE, eloValue } from '@/lib/queues';
 import { canSeeData } from '@/lib/session';
 import { isAdmin } from '@/lib/auth';
 import { buildSeries, valueAt, lpTotal, toMs } from '@/lib/social';
@@ -180,7 +180,7 @@ async function compute(req) {
   const seasonStartMs = new Date(process.env.SEASON_START || '2026-01-08').getTime();
   const puuids = players.map((p) => p.puuid).filter(Boolean);
   const BASE = 'match_id,puuid,team_id,win,champion,queue_id,game_start,kills,deaths,assists';
-  const loadRows = (cols) => fetchAll(() => sb.from('participants').select(cols).in('puuid', puuids).in('queue_id', ALLOWED_QUEUES).gte('game_start', seasonStartMs).order('match_id').order('puuid'));
+  const loadRows = (cols) => fetchAll(() => sb.from('participants').select(cols).in('puuid', puuids).in('queue_id', WEB_QUEUES).gte('game_start', seasonStartMs).order('match_id').order('puuid'));
   let rows = [];
   if (puuids.length) {
     try { rows = await loadRows(`${BASE},position`); } catch { rows = await loadRows(BASE); } // sin mejoras-3.sql aún no existe "position"
@@ -200,7 +200,7 @@ async function compute(req) {
   for (const r of rows) {
     const p = byPuuid[r.puuid];
     if (!p) continue;
-    { const m = (p.modes[r.queue_id] ||= { games: 0, wins: 0 }); m.games++; if (r.win) m.wins++; } // «Winrate por modo»: todas las colas
+    { const m = (p.modes[r.queue_id] ||= { games: 0, wins: 0 }); m.games++; if (r.win) m.wins++; } // «Winrate por modo»: todas las colas menos ARAM
     if (!RANKED_Q.has(r.queue_id)) continue; // todo lo demás: solo Solo/Dúo, Flex y Ranked 5s
     p.games++; if (r.win) p.wins++;
     { const tc = ((teamC[r.queue_id] ||= {})[r.champion] ||= { games: 0, wins: 0, k: 0, d: 0, a: 0 }); tc.games++; if (r.win) tc.wins++; tc.k += r.kills || 0; tc.d += r.deaths || 0; tc.a += r.assists || 0; }
