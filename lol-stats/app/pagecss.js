@@ -820,4 +820,13 @@ aside.promo{border-radius:var(--r);overflow:hidden;border-color:rgba(200,170,110
 [data-theme="light"] aside.promo{background:#fffdf7}
 [data-theme="light"] .promo-btn{color:#fff}
 [data-theme="light"]{--soft:rgba(0,0,0,.07);--soft2:rgba(0,0,0,.12);--gsoft:rgba(120,90,40,.28)}
+/* Maestrías: el botón Principal | Secundaria va en el hueco libre encima del 2.º y 3.º campeón, así todas las tarjetas quedan a la misma altura */
+.mastery .mrow{position:relative}
+.altsw-mst{position:absolute;top:0;right:0;z-index:3;line-height:1}
+.altsw-mst .altsw{margin:0;background:rgba(1,10,19,.55)}
+.altsw-mst .altsw button{padding:3px 9px;font-size:.7rem}
+@media (max-width:860px){.mtile.top1{height:156px}}
+.mastery h3{flex-wrap:nowrap;white-space:nowrap;overflow:hidden;min-width:0}
+.mastery h3>*{flex-shrink:0}
+.mastery h3 .acc{flex-shrink:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 `;

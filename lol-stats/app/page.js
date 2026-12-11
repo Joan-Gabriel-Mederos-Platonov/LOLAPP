@@ -695,8 +695,9 @@ export default function Home() {
       <div className="cards">
         {players.map((main) => { const p = pick('maestrias', main); return (
           <article className="card mastery" key={main.id}>
-            <h3 title={p.name}>{nick(p.name)}{tagOf(main)}{acc(p, main)}{/nikpau16/i.test(main.name) && <span className="badge">Fundador</span>}{altSwitch('maestrias', main)}</h3>
+            <h3 title={p.name}>{nick(p.name)}{tagOf(main)}{acc(p, main)}{/nikpau16/i.test(main.name) && <span className="badge">Fundador</span>}</h3>
             <div className="mrow">
+              {main.alt && <span className="altsw-mst">{altSwitch('maestrias', main)}</span>}
               {p.mastery.length === 0 && <span className="dim">Sin datos todavía</span>}
               {p.mastery.map((m, i) => {
                 const n = champById[m.id];
