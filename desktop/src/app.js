@@ -24,6 +24,7 @@ const S = {
   gamePlayers: {},     // en partida: campeón -> { puuid, name }
   gameKey: '', exclusive: false,
   pool: null, poolKey: '', poolBusy: false, mastery: null, masteryAt: 0,
+  home: null, homeAt: 0, homeBusy: false, showLast: false,
   aram: false,         // partida en el Abismo de los Lamentos (ARAM normal o personalizada)
 };
 // ¿Es ARAM? (mapa 12 o modo ARAM, también en partidas personalizadas)
@@ -214,6 +215,7 @@ async function loadMe(force) {
   S.meAt = Date.now();
   try {
     const sum = await lcu('GET', '/lol-summoner/v1/current-summoner');
+    if ((sum?.puuid || '') !== S.puuid) { S.home = null; S.homeAt = 0; } // otra cuenta: resumen nuevo
     S.puuid = sum?.puuid || '';
     const gs = await lcu('GET', '/lol-gameflow/v1/session').catch(() => null);
     const q = gs?.gameData?.queue?.id;
@@ -381,6 +383,8 @@ document.addEventListener('click', (e) => {
   if (b) run(b.dataset.apply);
   const hv = e.target.closest('[data-hover]');
   if (hv) hoverChamp(hv.dataset.hover);
+  const l = e.target.closest('[data-last]');
+  if (l) { S.showLast = l.dataset.last === '1'; render(); return; }
   const u = e.target.closest('[data-url]');
   if (u) invoke('open_url', { url: u.dataset.url });
 });
@@ -406,6 +410,7 @@ async function tick() {
     return;
   }
   S.session = null;
+  if (phase !== 'InProgress') loadHome(phase === 'EndOfGame' || phase === 'PreEndOfGame' || phase === 'WaitingForStats');
   setStatus('client', phase === 'InProgress' ? 'Cargando partida…' : phase === 'Lobby' || phase === 'Matchmaking' || phase === 'ReadyCheck' ? 'Buscando partida' : 'Cliente abierto');
   render();
 }
@@ -572,12 +577,145 @@ function gameHtml() {
   return `<div class="layout">${side('ally', 'Tu equipo', allies.map((p) => card(p, p === me)).join(''))}<main class="center">${S.exclusive ? '<p class="note warn">Tu LoL está en <b>pantalla completa</b>: así Windows no deja ver ninguna ventana encima del juego. En el LoL ve a Opciones → Vídeo → Modo de ventana → <b>Sin bordes</b> y Ctrl+X te enseñará la app encima de la partida.</p>' : ''}${buildHtml(own, true)}</main>${side('foe', 'Rivales', `${dmgBar(S.rec)}${foes.map((p) => card(p, false)).join('')}${tipsHtml([...notes, ...(S.rec?.tips || [])])}`)}</div>`;
 }
 
+// ---------- Pantalla principal: resumen de tu cuenta ----------
+// Todo sale del cliente del LoL (no gasta la clave de Riot), más tu resumen de la season en KBT Stats.
+// ARAM se enseña en tus últimas partidas, pero no cuenta para los porcentajes ni los campeones.
+const MAP_SR = 11;
+const ago = (ms) => { const m = Math.max(1, Math.round((Date.now() - ms) / 60000)); return m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} d`; };
+const kdaTxt = (k, d, a) => (d ? ((k + a) / d).toFixed(2) : 'Perfecto');
+const LANE_ES = { TOP: 'Top', JUNGLE: 'Jungla', MIDDLE: 'Mid', MID: 'Mid', BOTTOM: 'ADC', SUPPORT: 'Support', UTILITY: 'Support' };
+
+function laneOf(p) {
+  const t = p.timeline || {};
+  if (t.lane === 'BOTTOM' || t.lane === 'BOT') return t.role === 'DUO_SUPPORT' || t.role === 'SUPPORT' ? 'Support' : 'ADC';
+  return LANE_ES[t.lane] || '';
+}
+
+function homeSummary(list) {
+  const games = list.filter((g) => g.participants?.[0] && (g.gameDuration || 0) > 300).sort((a, b) => (b.gameCreation || 0) - (a.gameCreation || 0));
+  const counted = games.filter((g) => g.queueId !== 450 && (g.mapId || MAP_SR) === MAP_SR);
+  const t = { g: 0, w: 0, k: 0, d: 0, a: 0, cs: 0, min: 0, gold: 0 };
+  const champs = {}, lanes = {};
+  for (const g of counted) {
+    const st = g.participants[0].stats || {};
+    const cs = (st.totalMinionsKilled || 0) + (st.neutralMinionsKilled || 0);
+    t.g++; if (st.win) t.w++;
+    t.k += st.kills || 0; t.d += st.deaths || 0; t.a += st.assists || 0; t.cs += cs; t.min += (g.gameDuration || 0) / 60; t.gold += st.goldEarned || 0;
+    const key = g.participants[0].championId;
+    const c = (champs[key] ||= { key, g: 0, w: 0, k: 0, d: 0, a: 0 });
+    c.g++; if (st.win) c.w++; c.k += st.kills || 0; c.d += st.deaths || 0; c.a += st.assists || 0;
+    const ln = laneOf(g.participants[0]);
+    if (ln) lanes[ln] = (lanes[ln] || 0) + 1;
+  }
+  let streak = 0;
+  for (const g of counted) { const win = !!g.participants[0].stats?.win; if (!streak) streak = win ? 1 : -1; else if ((streak > 0) === win) streak += win ? 1 : -1; else break; }
+  return { games, t, streak, champs: Object.values(champs).sort((a, b) => b.g - a.g).slice(0, 5), lanes: Object.entries(lanes).sort((a, b) => b[1] - a[1]) };
+}
+
+async function loadHome(force) {
+  if (!S.puuid || S.homeBusy || (S.home && Date.now() - S.homeAt < (force ? 30_000 : 300_000))) return; // al acabar una partida se refresca antes
+  S.homeBusy = true;
+  try {
+    const pu = S.puuid;
+    const mh = (b, e) => lcu('GET', `/lol-match-history/v1/products/lol/${pu}/matches?begIndex=${b}&endIndex=${e}`).then((r) => r?.games?.games || []).catch(() => []);
+    const [sum, a, b, mast, honor, kbtMe] = await Promise.all([
+      lcu('GET', '/lol-summoner/v1/current-summoner').catch(() => null),
+      mh(0, 19), mh(20, 39),
+      lcu('GET', '/lol-champion-mastery/v1/local-player/champion-mastery').catch(() => []),
+      lcu('GET', '/lol-honor-v2/v1/profile').catch(() => null),
+      kbt('GET', `/api/pool?me=${encodeURIComponent(pu)}`).catch(() => null),
+    ]);
+    const seen = new Set();
+    const all = [...a, ...b].filter((g) => !seen.has(g.gameId) && seen.add(g.gameId));
+    const m = (Array.isArray(mast) ? mast : []).sort((x, y) => y.championPoints - x.championPoints);
+    S.home = { sum, h: homeSummary(all), mast: m.slice(0, 5), mastTotal: m.reduce((n, x) => n + (x.championLevel || 0), 0), m7: m.filter((x) => x.championLevel >= 7).length, honor: honor?.honorLevel, kbt: kbtMe?.ok ? kbtMe : null };
+    S.homeAt = Date.now();
+  } finally { S.homeBusy = false; }
+  render();
+}
+
+const champByKey = (k) => S.dd?.byKey?.[k];
+const chImg = (key, cls = 'hm-ch') => { const c = champByKey(key); return c ? `<img class="${cls}" src="${champImg(c.id)}" alt="" title="${esc(c.name)}" onerror="this.style.visibility='hidden'">` : `<span class="${cls}"></span>`; };
+const wrCls = (w, g) => (!g ? '' : w / g >= 0.55 ? 'good' : w / g < 0.45 ? 'bad' : '');
+
+function rankCard(rk, type, label) {
+  const e = rk?.queueMap?.[type] || (rk?.queues || []).find((x) => x.queueType === type) || {};
+  const r = rankOf(rk, type);
+  const lp = r?.lp ?? null;
+  const prev = e.previousSeasonEndTier && e.previousSeasonEndTier !== 'NONE' ? `${TIER_ES[e.previousSeasonEndTier] || e.previousSeasonEndTier}${APEX.has(e.previousSeasonEndTier) ? '' : ` ${e.previousSeasonEndDivision || ''}`}` : '';
+  const best = e.highestTier && e.highestTier !== 'NONE' ? `${TIER_ES[e.highestTier] || e.highestTier}${APEX.has(e.highestTier) ? '' : ` ${e.highestDivision || ''}`}` : '';
+  return `<div class="hm-rank ${tierCls(r)}">
+    <div class="hm-rank-h">${label}</div>
+    <div class="hm-rank-m"><i class="gem ${tierCls(r)}"></i><b class="${tierCls(r)}">${esc(r?.name || 'Sin clasificar')}</b>${lp != null ? `<span>${lp} LP</span>` : ''}</div>
+    ${lp != null && !APEX.has(r.tier) ? `<div class="hm-bar"><i style="width:${Math.min(100, lp)}%"></i></div>` : ''}
+    <div class="hm-rank-s">${r?.g ? `<span class="${wrCls(r.w, r.g)}">${r.wr}%</span> · ${r.w}V ${r.l}D · ${r.g} partidas` : 'Sin partidas esta season'}</div>
+    ${best || prev ? `<div class="hm-rank-x muted">${best ? `Mejor: ${esc(best)}` : ''}${best && prev ? ' · ' : ''}${prev ? `Season anterior: ${esc(prev)}` : ''}</div>` : ''}
+  </div>`;
+}
+
+function homeHtml() {
+  const H = S.home;
+  const rk = S.info[S.puuid]?.rk;
+  if (!H) return '<div class="idle"><div class="crest">KBT</div><b>Cargando tu cuenta…</b><span>Leyendo tus datos del cliente del LoL.</span></div>';
+  const sum = H.sum || {};
+  const t = H.h.t;
+  const ver = S.dd?.ver;
+  const icon = sum.profileIconId != null && ver ? `<img class="hm-icon" src="${IMG}/${ver}/img/profileicon/${sum.profileIconId}.png" alt="" onerror="this.style.visibility='hidden'">` : '<span class="hm-icon"></span>';
+  const hero = `<div class="hm-hero">
+    <div class="hm-who">${icon}<span class="hm-lvl">${sum.summonerLevel ?? ''}</span></div>
+    <div class="hm-id"><h2>${esc(sum.gameName || sum.displayName || '')}<small>#${esc(sum.tagLine || '')}</small></h2>
+      <div class="hm-xp" title="Hasta el siguiente nivel"><i style="width:${sum.percentCompleteForNextLevel || 0}%"></i></div>
+      <div class="hm-tags">${H.honor != null ? `<span class="tag">Honor ${H.honor}</span>` : ''}<span class="tag">Maestría total ${H.mastTotal}</span>${H.m7 ? `<span class="tag">${H.m7} campeones nivel 7+</span>` : ''}${H.h.streak ? `<span class="streak ${H.h.streak > 0 ? 'up' : 'down'}">Racha ${Math.abs(H.h.streak)}${H.h.streak > 0 ? 'V' : 'D'}</span>` : ''}</div>
+    </div>
+    ${rankCard(rk, 'RANKED_SOLO_5x5', 'Solo/Dúo')}${rankCard(rk, 'RANKED_FLEX_SR', 'Flex')}
+    ${S.rec ? '<button class="line hm-last" data-last="1">Ver última build</button>' : ''}
+  </div>`;
+  const recent = H.h.games.slice(0, 12).map((g) => {
+    const p = g.participants[0], st = p.stats || {};
+    const cs = (st.totalMinionsKilled || 0) + (st.neutralMinionsKilled || 0), min = (g.gameDuration || 0) / 60;
+    const items = [st.item0, st.item1, st.item2, st.item3, st.item4, st.item5].filter(Boolean);
+    return `<div class="hm-game ${st.win ? 'win' : 'loss'}">${chImg(p.championId)}
+      <div class="hm-g1"><b>${st.win ? 'Victoria' : 'Derrota'}</b><span class="muted">${esc(QUEUE_ES[g.queueId] || g.gameMode || '')} · ${Math.round(min)} min</span></div>
+      <div class="hm-g2"><b>${st.kills || 0}/${st.deaths || 0}/${st.assists || 0}</b><span class="muted">${cs} CS · ${(cs / (min || 1)).toFixed(1)}/min</span></div>
+      <div class="hm-g3">${itemsRow(items, 'xs')}</div>
+      <span class="hm-ago muted">${ago(g.gameCreation || 0)}</span></div>`;
+  }).join('') || '<p class="muted">El cliente no tiene partidas recientes.</p>';
+  const form = t.g ? `<div class="hm-stats">
+      <div><b class="${wrCls(t.w, t.g)}">${pctTxt(t.w, t.g)}</b><span>${t.w}V ${t.g - t.w}D</span></div>
+      <div><b>${kdaTxt(t.k, t.d, t.a)}</b><span>KDA · ${(t.k / t.g).toFixed(1)}/${(t.d / t.g).toFixed(1)}/${(t.a / t.g).toFixed(1)}</span></div>
+      <div><b>${(t.cs / (t.min || 1)).toFixed(1)}</b><span>CS por minuto</span></div>
+      <div><b>${Math.round(t.gold / (t.min || 1))}</b><span>Oro por minuto</span></div>
+    </div>
+    ${H.h.lanes.length ? `<div class="hm-modes hm-lanes">${H.h.lanes.map(([l, n]) => `<span>${l} <b>${Math.round((n / t.g) * 100)}%</b></span>`).join('')}</div>` : ''}
+    <div class="hm-list">${H.h.champs.slice(0, 3).map((c) => `<div class="hm-row">${chImg(c.key, 'hm-ch s')}<span class="hm-n">${esc(champByKey(c.key)?.name || '')}</span><span class="muted">${c.g} p.</span><b class="${wrCls(c.w, c.g)}">${pctTxt(c.w, c.g)}</b><span class="muted">${kdaTxt(c.k, c.d, c.a)}</span></div>`).join('')}</div>` : '<p class="muted">Sin partidas de la Grieta en tu historial reciente.</p>';
+  const mast = H.mast.map((x) => `<div class="hm-row m">${chImg(x.championId, 'hm-ch s')}<span class="hm-n">${esc(champByKey(x.championId)?.name || '')}</span><span class="tag">Nv ${x.championLevel}</span><b>${(x.championPoints || 0).toLocaleString('es-ES')}</b></div>`).join('') || '<p class="muted">Sin datos de maestría.</p>';
+  const K = H.kbt;
+  let kbtH;
+  if (!K) kbtH = '<p class="muted">No se pudo leer KBT Stats ahora mismo.</p>';
+  else if (!K.member) kbtH = '<p class="muted">Esta cuenta no está en KBT Stats.</p>';
+  else kbtH = `<div class="hm-stats two">
+      <div><b class="${wrCls(K.w, K.g)}">${pctTxt(K.w, K.g)}</b><span>${K.g} partidas clasificatorias</span></div>
+      <div><b>${K.rank ? `${K.rank.pos}º` : '–'}</b><span>${K.rank ? `de ${K.rank.of} en Solo/Dúo` : 'Ranking KBT'}</span></div>
+    </div>
+    ${K.g ? `<p class="hm-line muted">KDA ${kdaTxt(K.k, K.d, K.a)} · ${(K.k / K.g).toFixed(1)}/${(K.d / K.g).toFixed(1)}/${(K.a / K.g).toFixed(1)}</p>` : ''}
+    <div class="hm-list">${(K.champs || []).map((c) => { const d = S.dd?.byId?.[String(c.id).toLowerCase()]; return `<div class="hm-row">${d ? `<img class="hm-ch s" src="${champImg(d.id)}" alt="" onerror="this.style.visibility='hidden'">` : '<span class="hm-ch s"></span>'}<span class="hm-n">${esc(d?.name || c.id)}</span><span class="muted">${c.g} p.</span><b class="${wrCls(c.w, c.g)}">${pctTxt(c.w, c.g)}</b><span class="muted">${kdaTxt(c.k, c.d, c.a)}</span></div>`; }).join('')}</div>
+    ${(K.modes || []).length ? `<div class="hm-modes">${K.modes.map((m) => `<span>${esc(m.q === 9000 ? 'Ranked 5s' : QUEUE_ES[m.q] || `Cola ${m.q}`)} <b class="${wrCls(m.w, m.g)}">${pctTxt(m.w, m.g)}</b> <small class="muted">${m.g}</small></span>`).join('')}</div>` : ''}`;
+  return `<div class="home">${hero}
+    <div class="hm-grid">
+      <section class="blk hm-col"><h3>Últimas partidas <small>${H.h.games.length} en el cliente</small></h3><div class="hm-scroll">${recent}</div></section>
+      <section class="blk hm-col"><h3>Forma reciente <small>${t.g} de la Grieta</small></h3><div class="hm-scroll">${form}<h3 class="hm-sub">Maestría</h3>${mast}</div></section>
+      <section class="blk hm-col"><h3>En KBT Stats <small>esta season</small></h3><div class="hm-scroll">${kbtH}</div></section>
+    </div></div>`;
+}
+
 function render() {
   let h;
   if (S.game) h = gameHtml();
   else if (S.mode === 'select') h = selectHtml();
   else if (S.mode === 'off') h = '<div class="idle"><div class="crest">KBT</div><b>Abre el League of Legends</b><span>La app detecta sola la selección de campeón y la partida.</span></div>';
-  else h = S.rec ? `<div class="layout one"><main class="center"><p class="note">Última recomendación. Se actualizará en la próxima selección de campeón.</p>${buildHtml()}</main></div>` : '<div class="idle"><div class="crest">KBT</div><b>Todo listo</b><span>Cuando entres en la selección de campeón verás aquí a tu equipo, a los rivales y la build recomendada.</span></div>';
+  else if (S.rec && S.showLast) h = `<div class="layout one"><main class="center"><p class="note">Última recomendación. Se actualizará en la próxima selección de campeón. <button class="link" data-last="0">Volver a tu resumen</button></p>${buildHtml()}</main></div>`;
+  else if (S.puuid) h = homeHtml();
+  else h = '<div class="idle"><div class="crest">KBT</div><b>Todo listo</b><span>Cuando entres en la selección de campeón verás aquí a tu equipo, a los rivales y la build recomendada.</span></div>';
   if (h !== S.html) {
     // Se conserva la posición de las barras de desplazamiento al repintar
     const sc = [...document.querySelectorAll('#view .side-b, #view .center')].map((e) => e.scrollTop);
