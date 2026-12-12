@@ -35,9 +35,18 @@ export async function getSession(req, sb) {
   // La web usa la cookie; la app de escritorio manda el mismo token en la cabecera x-kbt-token
   const p = readToken(req.cookies.get(COOKIE)?.value || req.headers.get('x-kbt-token'));
   if (!p) return null;
-  const { data: row } = await sb.from('member_auth').select('player_id, pw_hash').eq('player_id', p.pid).maybeSingle();
+  let { data: row, error } = await sb.from('member_auth').select('player_id, pw_hash, last_seen, hidden_at').eq('player_id', p.pid).maybeSingle();
+  if (error) ({ data: row } = await sb.from('member_auth').select('player_id, pw_hash').eq('player_id', p.pid).maybeSingle()); // sin miembros-ocultos.sql
   if (!row?.pw_hash || String(row.pw_hash).slice(0, 12) !== p.h) return null;
+  if (row.hidden_at) return null; // oculto por inactividad: su sesión deja de valer hasta que el administrador lo reactive
+  // Última visita: se guarda como mucho una vez cada 6 h, para no escribir en la base de datos en cada petición
+  if (!error && (Number(row.last_seen) || 0) < Date.now() / 1000 - SEEN_EVERY) await touchSeen(sb, p.pid);
   return p;
+}
+
+const SEEN_EVERY = 6 * 3600;
+export async function touchSeen(sb, pid) {
+  try { await sb.from('member_auth').update({ last_seen: Math.floor(Date.now() / 1000) }).eq('player_id', pid); } catch {}
 }
 
 // Banderas del sitio (tabla site_flags). Sin fila, los datos son solo para miembros.

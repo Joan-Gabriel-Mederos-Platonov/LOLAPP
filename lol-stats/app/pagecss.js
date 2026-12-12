@@ -801,4 +801,8 @@ button{transition:background .2s var(--ease),border-color .2s var(--ease),color 
 .mastery h3{flex-wrap:nowrap;white-space:nowrap;overflow:hidden;min-width:0}
 .mastery h3>*{flex-shrink:0}
 .mastery h3 .acc{flex-shrink:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* Miembros inactivos (panel de administración) */
+.adm-tags em.hid{color:var(--loss);border-color:rgba(232,64,87,.45)}
+.adm-idle .row{align-items:center;gap:10px;margin:4px 0 10px}
+.adm-idle h5{margin:14px 0 6px;font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;color:var(--gold,#c8aa6e)}
 `;

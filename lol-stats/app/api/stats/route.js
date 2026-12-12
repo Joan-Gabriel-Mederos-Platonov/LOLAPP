@@ -3,7 +3,7 @@ import { db, fetchAll } from '@/lib/supabase';
 import { WEB_QUEUES, R5_QUEUE, eloValue } from '@/lib/queues';
 import { canSeeData } from '@/lib/session';
 import { isAdmin } from '@/lib/auth';
-import { buildSeries, valueAt, lpTotal, toMs } from '@/lib/social';
+import { buildSeries, valueAt, lpTotal, toMs, hiddenIds } from '@/lib/social';
 import { buildRecords, buildGoals, monthlyLp } from '@/lib/teamstats';
 
 export const dynamic = 'force-dynamic';
@@ -151,12 +151,13 @@ async function compute(req) {
 
   // Caché corta en memoria: se reutiliza mientras no haya datos nuevos (cambia la última actualización
   // o la cola de partidas) y como mucho 10 min. El administrador siempre ve los datos recién calculados.
-  const [{ data: lr }, { count: pending }] = await Promise.all([
+  const [{ data: lr }, { count: pending }, hidden] = await Promise.all([
     sb.from('meta').select('value').eq('key', 'last_refresh').maybeSingle(),
     sb.from('match_queue').select('*', { count: 'exact', head: true }),
+    hiddenIds(sb),
   ]);
   const lastRefresh = lr ? Number(lr.value) : null;
-  const sig = `${lastRefresh}|${pending || 0}`;
+  const sig = `${lastRefresh}|${pending || 0}|${[...hidden].sort().join(',')}`; // ocultar o reactivar a alguien renueva la caché
   const cache = (globalThis.__KBT_STATS ||= {});
   const hit = cache[gid || 0];
   if (hit && hit.sig === sig && Date.now() - hit.t < 600000 && !isAdmin(req)) return NextResponse.json(hit.body);
@@ -166,7 +167,8 @@ async function compute(req) {
   const group = groups.find((g) => g.id === gid) || groups[0];
 
   const { data: links } = await sb.from('group_players').select('player_id').eq('group_id', group.id);
-  const ids = (links || []).map((l) => l.player_id);
+  // Los miembros ocultos por inactividad (y sus secundarias) no entran en ningún top ni clasificación; sus partidas siguen guardadas
+  const ids = (links || []).map((l) => l.player_id).filter((id) => !hidden.has(Number(id)));
   const COLS = 'id,game_name,tag_line,puuid,ranks,updated_at,mastery,parent_id';
   // Cuentas principales y secundarias (jugadores cuyo parent_id apunta a una principal del grupo), a la vez
   const [{ data: mains }, { data: alts }] = ids.length

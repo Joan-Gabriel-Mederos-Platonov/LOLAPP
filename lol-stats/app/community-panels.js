@@ -237,8 +237,26 @@ export function MemberAdmin({ pw, onTags, challenges, players, part = 'access' }
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   };
   const today = new Date().toISOString().slice(0, 10);
-  const load = async () => { const d = await call({ action: 'admin_status' }); if (d) setList(d.members); };
-  useEffect(() => { if (part === 'access') load(); }, []);
+  const [ready, setReady] = useState(true);
+  const [days, setDays] = useState(30);
+  const [hmsg, setHmsg] = useState('');
+  const load = async () => { const d = await call({ action: 'admin_status' }); if (d) { setList(d.members); setReady(d.hiddenReady !== false); } };
+  useEffect(() => {
+    if (part !== 'access') return;
+    load();
+    try { const v = Number(localStorage.getItem('kbt_inactive_days')); if ([14, 30, 60, 90].includes(v)) setDays(v); } catch {}
+  }, []);
+  // Miembros inactivos: sin entrar a la web en X días (o que nunca han entrado). Los ocultos van aparte.
+  const nowS = Date.now() / 1000;
+  const since = (m) => (m.lastSeen ? Math.floor((nowS - m.lastSeen) / 86400) : null);
+  const seenLabel = (m) => { const d = since(m); return d == null ? (m.hasPw ? 'Sin datos aún' : 'Nunca ha entrado') : d === 0 ? 'Entró hoy' : d === 1 ? 'Entró ayer' : `Hace ${d} días`; };
+  const inactive = list.filter((m) => !m.hidden && (m.lastSeen ? since(m) >= days : !m.hasPw)).sort((a, b) => (a.lastSeen || 0) - (b.lastSeen || 0));
+  const hiddenList = list.filter((m) => m.hidden);
+  const setHide = async (m, hide) => {
+    if (hide && !confirm(`¿Ocultar a ${nick(m.name)}? Dejará de salir en los tops y no podrá entrar hasta que lo reactives. Sus partidas no se borran.`)) return;
+    setHmsg('');
+    if (await call({ action: 'admin_hide', player_id: m.id, hide })) { setHmsg(hide ? `${nick(m.name)} está oculto.` : `${nick(m.name)} vuelve a estar activo y ya puede entrar.`); load(); onTags?.(); }
+  };
   const who = list.find((m) => String(m.id) === String(sel));
   const open = challenges?.open || [];
 
@@ -327,12 +345,44 @@ export function MemberAdmin({ pw, onTags, challenges, players, part = 'access' }
         <div className="adm-list">
           {list.map((m) => (
             <div className="adm-row" key={m.id}>
-              <span>{nick(m.name)}</span>
-              <span className="adm-tags"><em className={m.hasPw ? 'ok' : ''}>{m.hasPw ? 'Con contraseña' : 'Sin contraseña'}</em>{m.hasTag && <em>Etiqueta</em>}</span>
+              <span>{nick(m.name)}<small className="dim">{seenLabel(m)}</small></span>
+              <span className="adm-tags"><em className={m.hasPw ? 'ok' : ''}>{m.hasPw ? 'Con contraseña' : 'Sin contraseña'}</em>{m.hasTag && <em>Etiqueta</em>}{m.hidden && <em className="hid">Oculto</em>}</span>
             </div>
           ))}
           {!list.length && <p className="dim adm-help">Cargando…</p>}
         </div>
+      </section>
+      <section className="adm-card wide adm-idle">
+        <h4>Miembros inactivos</h4>
+        <p className="dim adm-help">Quien no entra a la web en un tiempo aparece aquí. Si lo ocultas, deja de salir en los tops, clasificaciones, votos y avisos de Discord, pero sus partidas se siguen guardando. No podrá iniciar sesión hasta que lo reactives.</p>
+        {!ready && <p className="adm-msg">Falta ejecutar <b>miembros-ocultos.sql</b> en Supabase (SQL Editor) para usar esta sección.</p>}
+        <div className="row">
+          <label className="dim" htmlFor="idle-days">Inactivo tras</label>
+          <select id="idle-days" value={days} onChange={(e) => { const v = Number(e.target.value); setDays(v); try { localStorage.setItem('kbt_inactive_days', String(v)); } catch {} }}>
+            {[14, 30, 60, 90].map((d) => <option key={d} value={d}>{d} días sin entrar</option>)}
+          </select>
+        </div>
+        <div className="adm-list">
+          {inactive.map((m) => (
+            <div className="adm-row" key={m.id}>
+              <span>{nick(m.name)}<small className="dim">{seenLabel(m)}</small></span>
+              <button type="button" className="adm-danger" disabled={!ready} onClick={() => setHide(m, true)}>Ocultar</button>
+            </div>
+          ))}
+          {list.length > 0 && !inactive.length && <p className="dim adm-help">Nadie lleva {days} días sin entrar.</p>}
+        </div>
+        {hiddenList.length > 0 && <>
+          <h5>Ocultos ({hiddenList.length})</h5>
+          <div className="adm-list">
+            {hiddenList.map((m) => (
+              <div className="adm-row" key={m.id}>
+                <span>{nick(m.name)}<small className="dim">Oculto desde el {new Date(m.hidden * 1000).toLocaleDateString('es-ES')} · última visita: {seenLabel(m).toLowerCase()}</small></span>
+                <button type="button" onClick={() => setHide(m, false)}>Reactivar</button>
+              </div>
+            ))}
+          </div>
+        </>}
+        {hmsg && <p className="adm-msg" role="status">{hmsg}</p>}
       </section>
     </div>
   );

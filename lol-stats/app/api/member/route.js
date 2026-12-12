@@ -4,8 +4,8 @@ import { db } from '@/lib/supabase';
 import { savePhoto, deletePhoto } from '@/lib/photos';
 import { isAdmin } from '@/lib/auth';
 import { adminGuard, BLOCKED_MSG } from '@/lib/guard';
-import { COOKIE, SESSION_DAYS, mac, same, makeToken, cookieOpts, getSession, getFlags } from '@/lib/session';
-import { MEMBERS, asMember, pickMains, parentOf, soloLp, weekKey, weekStart, predClose, oneLine, communityData, sendSummary, resetHistoryCache, VOTE_CATS, PRED_CATS, STAKES } from '@/lib/social';
+import { COOKIE, SESSION_DAYS, mac, same, makeToken, cookieOpts, getSession, getFlags, touchSeen } from '@/lib/session';
+import { MEMBERS, asMember, pickMains, hiddenIds, withoutHidden, INACTIVE_DAYS, parentOf, soloLp, weekKey, weekStart, predClose, oneLine, communityData, sendSummary, resetHistoryCache, VOTE_CATS, PRED_CATS, STAKES } from '@/lib/social';
 
 export const dynamic = 'force-dynamic';
 
@@ -60,6 +60,7 @@ async function countFail(sb, pid, row) {
   await save(sb, pid, fails >= MAX_FAILS ? { fails: 0, locked_until: Math.floor(Date.now() / 1000) + LOCK_MIN * 60 } : { fails });
 }
 const locked = (row) => (row?.locked_until || 0) > Date.now() / 1000;
+const HIDDEN_MSG = 'Tu cuenta está oculta por inactividad. Pídele al administrador que la reactive para volver a entrar.';
 const lockMsg = (row) => `Demasiados intentos. Espera ${Math.ceil((row.locked_until - Date.now() / 1000) / 60)} min.`;
 
 
@@ -107,8 +108,8 @@ export async function GET(req) {
     for (const r of rows) if (r.tag_text && r.tag_color) tags[r.player_id] = { t: r.tag_text, c: r.tag_color };
     const s = await session(req, sb).catch(() => null);
     if (membersOnly && !s && !adm) return json({ locked: true, setup: true, maintenance: false });
-    const { data: players } = await sb.from('players').select('*');
-    const mains = pickMains(players);
+    const [{ data: players }, hidden] = await Promise.all([sb.from('players').select('*'), hiddenIds(sb)]);
+    const mains = withoutHidden(pickMains(players), hidden); // los ocultos no salen en votos, dúo, retos ni salón de la fama
     let me = null;
     if (s) { const pl = (players || []).find((p) => p.id === s.pid); if (pl) me = { id: pl.id, name: pl.game_name }; }
     const extra = await communityData(sb, s, rows, players, mains).catch((e) => { console.error('member GET', e); return { profiles: {}, lfg: [], votes: null, challenges: null, preds: null, stats: null, hof: [], myFavs: [] }; });
@@ -135,7 +136,9 @@ export async function POST(req) {
         if (p) await countFail(sb, p.id, row);
         throw new Fail('Usuario o contraseña incorrectos. Si es tu primera vez, usa «Primera vez o restablecer».', 401);
       }
+      if (row.hidden_at) throw new Fail(HIDDEN_MSG, 403);
       if (row.fails) await save(sb, p.id, { fails: 0 });
+      await touchSeen(sb, p.id);
       // La app de escritorio (app: true) no usa cookies: recibe el token para mandarlo en la cabecera x-kbt-token
       return withCookie(json({ ok: true, me: { id: p.id, name: p.game_name }, ...(body.app ? { token: makeToken(p.id, row.pw_hash) } : {}) }), p.id, row.pw_hash);
     }
@@ -145,6 +148,7 @@ export async function POST(req) {
       const p = await findPlayer(sb, body.username);
       const row = p ? await getRow(sb, p.id) : null;
       if (row && locked(row)) throw new Fail(lockMsg(row), 429);
+      if (row?.hidden_at) throw new Fail(HIDDEN_MSG, 403);
       const pw = String(body.password || '');
       if (pw.length < 6 || pw.length > 72) throw new Fail('La contraseña debe tener entre 6 y 72 caracteres.');
       const ok = p && row?.code_hash && (row.code_expires || 0) > Date.now() / 1000 && same(codeHash(body.code), row.code_hash);
@@ -155,6 +159,7 @@ export async function POST(req) {
       const salt = crypto.randomBytes(16).toString('hex');
       const h = hashPw(pw, salt);
       await save(sb, p.id, { pw_hash: h, pw_salt: salt, code_hash: null, code_expires: null, fails: 0, locked_until: 0 });
+      await touchSeen(sb, p.id);
       return withCookie(json({ ok: true, me: { id: p.id, name: p.game_name } }), p.id, h);
     }
 
@@ -167,8 +172,8 @@ export async function POST(req) {
     const MEMBER_ONLY = ['change_pw', 'set_profile', 'lfg', 'vote', 'unvote', 'create_challenge', 'challenge_pick', 'challenge_cancel', 'set_favs', 'pred_pick'];
     if (MEMBER_ONLY.includes(act)) {
       if (!s && !(admin && act === 'challenge_cancel')) throw new Fail('Inicia sesión para hacer esto.', 401);
-      const { data: all } = await sb.from('players').select('*');
-      const mains = pickMains(all);
+      const [{ data: all }, hidden] = await Promise.all([sb.from('players').select('*'), hiddenIds(sb)]);
+      const mains = withoutHidden(pickMains(all), hidden); // a un miembro oculto no se le puede votar ni elegir en retos
       const ids = Object.values(mains).map((m) => m.id);
       const isMember = (id) => ids.includes(Number(id));
       if (s && !isMember(s.pid)) throw new Fail('Tu cuenta ya no figura como miembro.', 403);
@@ -365,6 +370,20 @@ export async function POST(req) {
       return json({ ok: true });
     }
 
+    // Ocultar o reactivar a un miembro (inactivo). No borra nada: sus partidas siguen guardadas.
+    if (act === 'admin_hide') {
+      if (!admin) throw new Fail('Solo el administrador.', 403);
+      const { data: all } = await sb.from('players').select('*');
+      const pl = Object.values(pickMains(all)).find((x) => x.id === Number(body.player_id));
+      if (!pl) throw new Fail('Ese jugador no es miembro.');
+      const now = Math.floor(Date.now() / 1000);
+      // Al reactivarlo, la cuenta de días sin entrar empieza de cero para que no vuelva a salir como inactivo al momento
+      const f = body.hide ? { hidden_at: now, lfg_until: null, lfg_note: null } : { hidden_at: null, last_seen: now, fails: 0, locked_until: 0 };
+      const { error } = await sb.from('member_auth').upsert({ player_id: pl.id, ...f, updated_at: new Date().toISOString() }, { onConflict: 'player_id' });
+      if (error) throw new Fail(/hidden_at|last_seen/i.test(error.message) ? 'Falta ejecutar miembros-ocultos.sql en Supabase.' : error.message, 500);
+      return json({ ok: true });
+    }
+
     if (act === 'admin_status' || act === 'admin_code') {
       if (!admin) throw new Fail('Solo el administrador.', 403);
       if (act === 'admin_code') {
@@ -376,11 +395,13 @@ export async function POST(req) {
         return json({ ok: true, code, days: CODE_DAYS });
       }
       const { data: players } = await sb.from('players').select('*');
-      const { data: rows } = await sb.from('member_auth').select('player_id, pw_hash, tag_text');
+      let { data: rows, error: re } = await sb.from('member_auth').select('player_id, pw_hash, tag_text, last_seen, hidden_at');
+      const ready = !re; // false = falta miembros-ocultos.sql
+      if (re) ({ data: rows } = await sb.from('member_auth').select('player_id, pw_hash, tag_text'));
       const by = Object.fromEntries((rows || []).map((r) => [r.player_id, r]));
       const members = Object.values(pickMains(players))
-        .map((p) => ({ id: p.id, name: p.game_name, hasPw: !!by[p.id]?.pw_hash, hasTag: !!by[p.id]?.tag_text }));
-      return json({ members });
+        .map((p) => ({ id: p.id, name: p.game_name, hasPw: !!by[p.id]?.pw_hash, hasTag: !!by[p.id]?.tag_text, lastSeen: Number(by[p.id]?.last_seen) || null, hidden: Number(by[p.id]?.hidden_at) || null }));
+      return json({ members, hiddenReady: ready, inactiveDays: INACTIVE_DAYS });
     }
 
     throw new Fail('Acción no válida.');
