@@ -8,6 +8,7 @@
 //  2) REGLAS: según los rivales (daño físico/mágico, curaciones, tanques, control) se proponen
 //     botas y objetos situacionales. Así funciona aunque todavía haya pocas partidas.
 import { unpackBuild, SHARDS } from '@/lib/builds';
+import { summarizeSkills } from '@/lib/skills';
 
 export const ROLES = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
 
@@ -66,7 +67,7 @@ export function similarChamps(champ, dd, n = 8) {
   return Object.values(dd.champs).filter((x) => x.id !== c.id && x.tags[0] === c.tags[0]).sort((x, y) => dist(x) - dist(y)).slice(0, n).map((x) => x.id);
 }
 
-// rows: [{ champion, position, win, foes, build, game_start }] de match_builds
+// rows: [{ champion, position, win, foes, build, game_start, skills? }] de match_builds
 // mode: '' = Grieta del Invocador; 'aram' = Abismo de los Lamentos (solo objetos y hechizos que existen allí)
 export function recommend({ champ, role, enemies = [], rows = [], dd, mode = '' }) {
   const aram = mode === 'aram';
@@ -79,6 +80,7 @@ export function recommend({ champ, role, enemies = [], rows = [], dd, mode = '' 
   const fresh = new Set(patches.slice(0, 2));
 
   const data = [];
+  const skillRows = []; // orden de habilidades: solo partidas de este campeón
   let own = 0, ownRole = 0;
   for (const r of rows) {
     const b = unpackBuild(r.build);
@@ -93,6 +95,7 @@ export function recommend({ champ, role, enemies = [], rows = [], dd, mode = '' 
     w *= 1 + 0.5 * overlap;
     if (mine && (!aram || r.queue_id === 450)) { own++; if (sameRole) ownRole++; }
     data.push({ b, win: !!r.win, w, overlap });
+    if (mine && r.skills && (!aram || r.queue_id === 450)) skillRows.push({ skills: r.skills, win: !!r.win, w: sameRole ? (fresh.has(b.v) ? 1 : 0.6) : 0.3, role: r.position });
   }
   const W = data.reduce((a, r) => a + r.w, 0) || 1;
   const WR = data.reduce((a, r) => a + (r.win ? r.w : 0), 0) / W || 0.5;
@@ -216,6 +219,8 @@ export function recommend({ champ, role, enemies = [], rows = [], dd, mode = '' 
     core, later: later.filter((id) => !situational.some((s) => s.id === id)),
     situational: situational.slice(0, 4),
     vs: vs.slice(0, 4).map((o) => ({ id: o.id, g: o.g, w: o.w })),
+    // Orden de habilidades (necesita habilidades.sql): primero las del mismo rol; si hay pocas, todas las del campeón
+    skills: summarizeSkills(role && skillRows.filter((x) => x.role === role).length >= 5 ? skillRows.filter((x) => x.role === role) : skillRows),
     tips,
   };
 }
