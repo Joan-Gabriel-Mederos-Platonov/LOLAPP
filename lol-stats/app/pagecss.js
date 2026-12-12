@@ -805,4 +805,13 @@ button{transition:background .2s var(--ease),border-color .2s var(--ease),color 
 .adm-tags em.hid{color:var(--loss);border-color:rgba(232,64,87,.45)}
 .adm-idle .row{align-items:center;gap:10px;margin:4px 0 10px}
 .adm-idle h5{margin:14px 0 6px;font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;color:var(--gold,#c8aa6e)}
+/* Pestaña Miembros: código e inactivos a la izquierda, estado de las cuentas a la derecha (sin huecos) */
+.adm-grid.adm-mgrid{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-areas:"code accs" "idle accs";grid-template-rows:auto 1fr;align-items:start}
+.adm-mgrid .adm-code{grid-area:code}
+.adm-mgrid .adm-idle{grid-area:idle;align-self:stretch}
+.adm-mgrid .adm-accs .adm-row{padding:7px 14px;gap:8px}
+.adm-mgrid .adm-accs .adm-row>span:first-child{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.adm-mgrid .adm-accs .adm-row small{display:inline;font-size:.8rem}
+.adm-mgrid .adm-accs{grid-area:accs;align-self:stretch}
+@media (max-width:860px){.adm-grid.adm-mgrid{grid-template-columns:minmax(0,1fr);grid-template-areas:"code" "idle" "accs";grid-template-rows:auto}}
 `;
