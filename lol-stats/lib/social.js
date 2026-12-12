@@ -55,6 +55,20 @@ export function pickMains(players) {
   }
   return best;
 }
+// ---------- Miembros ocultos por inactividad ----------
+// El administrador puede ocultar a un miembro (member_auth.hidden_at). Sus partidas siguen guardadas,
+// pero no sale en tops, clasificaciones, votos ni avisos, y no puede iniciar sesión hasta que lo reactive.
+export const INACTIVE_DAYS = 30; // días sin entrar para aparecer en la lista de inactivos (el panel deja elegir otro)
+export async function hiddenIds(sb) {
+  try {
+    const { data, error } = await sb.from('member_auth').select('player_id').not('hidden_at', 'is', null);
+    if (error) return new Set(); // sin miembros-ocultos.sql: nadie está oculto
+    return new Set((data || []).map((r) => Number(r.player_id)));
+  } catch { return new Set(); }
+}
+export const withoutHidden = (mains, hidden) => (hidden?.size ? Object.fromEntries(Object.entries(mains).filter(([, m]) => !hidden.has(Number(m.id)))) : mains);
+export async function visibleMains(sb, players) { return withoutHidden(pickMains(players), await hiddenIds(sb)); }
+
 export function accountsOf(allPlayers, mains) {
   const out = {};
   for (const m of Object.values(mains)) out[m.id] = [m.id];
@@ -330,7 +344,7 @@ export async function communityData(sb, s, rows, allPlayers, mains) {
 export async function buildSummary(sb) {
   const { data: rows } = await sb.from('member_auth').select('*');
   const { data: players } = await sb.from('players').select('*');
-  const mains = pickMains(players);
+  const mains = await visibleMains(sb, players);
   const d = await communityData(sb, null, rows || [], players, mains);
   const nm = (id) => { const p = (players || []).find((x) => x.id === Number(id)); return p ? String(p.game_name).replace(/^kbt\s*/i, '').replace(/#.*/, '') : '—'; };
   const top = (obj) => { const e = Object.entries(obj || {}); if (!e.length) return null; const n = Math.max(...e.map(([, v]) => v)); return n > 0 ? { n, ids: e.filter(([, v]) => v === n).map(([k]) => k) } : null; };
@@ -377,7 +391,7 @@ export async function checkPromotions(sb) {
   if (!saved) { await save(now); return { ok: true, sent: false, reason: 'Primera ejecución: a partir de ahora se avisará de las subidas.' }; }
   const since = Math.max(saved, now - 3 * DAY);
   const { data: players } = await sb.from('players').select('*');
-  const mains = pickMains(players);
+  const mains = await visibleMains(sb, players);
   const acc = accountsOf(players, mains);
   const S = buildSeries(await loadHistory(sb), acc);
   const nm = (id) => { const p = (players || []).find((x) => x.id === Number(id)); return p ? String(p.game_name).replace(/^kbt\s*/i, '').replace(/#.*/, '') : '—'; };
@@ -459,7 +473,7 @@ export async function checkFunny(sb) {
   try { state = flag?.value ? JSON.parse(flag.value) : {}; } catch {}
   const first = !flag;
   const { data: players } = await sb.from('players').select('*');
-  const mains = pickMains(players);
+  const mains = await visibleMains(sb, players);
   const acc = accountsOf(players, mains);
   const puuidOwner = {};
   for (const [mid, ids] of Object.entries(acc)) for (const id of ids) { const p = (players || []).find((x) => x.id === id); if (p?.puuid) puuidOwner[p.puuid] = Number(mid); }
