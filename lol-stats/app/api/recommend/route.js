@@ -11,6 +11,7 @@ export const maxDuration = 20;
 // Devuelve runas (también en formato del cliente del LoL), hechizos, botas, objetos núcleo y situacionales, y consejos.
 // Solo usa Solo/Dúo, Flex y Ranked 5s (es lo único que guarda match_builds).
 const COLS = 'champion,position,win,foes,build,game_start,queue_id';
+let withSkills = true; // la columna skills llega con habilidades.sql; sin ella se pide sin orden de habilidades
 const ARAM = 450;
 const MAX_OWN = 3000, MAX_SIMILAR = 1500;
 const ALIASES = { fiddlesticks: ['Fiddlesticks', 'FiddleSticks'] }; // Riot escribe este nombre de dos formas
@@ -21,9 +22,13 @@ async function rowsFor(sb, names, limit, since, q = 'sr') {
   // Hasta 1000 filas por consulta: se piden por páginas, de la más reciente a la más antigua
   const out = [];
   for (let from = 0; from < limit; from += 1000) {
-    let qb = sb.from('match_builds').select(COLS).in('champion', all).gte('game_start', since);
-    qb = q === 'aram' ? qb.eq('queue_id', ARAM) : qb.neq('queue_id', ARAM);
-    const { data, error } = await qb.order('game_start', { ascending: false }).range(from, Math.min(from + 999, limit - 1));
+    const page = (cols) => {
+      let qb = sb.from('match_builds').select(cols).in('champion', all).gte('game_start', since);
+      qb = q === 'aram' ? qb.eq('queue_id', ARAM) : qb.neq('queue_id', ARAM);
+      return qb.order('game_start', { ascending: false }).range(from, Math.min(from + 999, limit - 1));
+    };
+    let { data, error } = await page(withSkills ? `${COLS},skills` : COLS);
+    if (error && withSkills && /skills/i.test(error.message || '')) { withSkills = false; ({ data, error } = await page(COLS)); }
     if (error) throw error;
     out.push(...(data || []));
     if (!data || data.length < 1000) break;

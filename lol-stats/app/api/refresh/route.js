@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
 import { db, fetchAll } from '@/lib/supabase';
-import { getAccount, getLeagueEntries, getMatchIds, getMatchIdsByQueue, getMatch, getTopMastery } from '@/lib/riot';
+import { getAccount, getLeagueEntries, getMatchIds, getMatchIdsByQueue, getMatch, getTimeline, getTopMastery } from '@/lib/riot';
 import { isCron, isAdmin } from '@/lib/auth';
 import { ALLOWED_QUEUES } from '@/lib/queues';
 import { canSeeData, getSession } from '@/lib/session';
 import { adminGuard, BLOCKED_MSG } from '@/lib/guard';
 import { packBuild, allBuildRows } from '@/lib/builds';
+import { skillsFromTimeline } from '@/lib/skills';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -241,6 +242,11 @@ async function runInner(req, ctx) {
   //    solo con la cola vacía y con el tiempo sobrante. Unas pocas por pasada, de la más nueva a la más antigua.
   let backfilled = 0;
   if (privileged && processed === (queue || []).length && timeLeft() > 6000) backfilled = await backfillBuilds(sb, trackedSet, r5ids, floor * 1000, timeLeft);
+  // 6a) Orden de habilidades (KBT Builds), de la partida más nueva a la más antigua, con como mucho 8 s por pasada
+  if (privileged && processed === (queue || []).length && timeLeft() > 6000) {
+    const until = Date.now() + 8000;
+    backfilled += await backfillSkills(sb, () => Math.min(timeLeft(), until - Date.now() + 4000));
+  }
   // 6) Después, las builds de los 10 jugadores de las partidas antiguas (mismo ritmo lento, solo con tiempo sobrante)
   if (privileged && processed === (queue || []).length && timeLeft() > 6000) backfilled += await backfillAllBuilds(sb, trackedSet, [420, 440, ...r5ids], floor * 1000, timeLeft, 'allbuilds');
   // 7) Y al terminar, las partidas antiguas de ARAM (para el modo ARAM de la app)
@@ -388,4 +394,26 @@ async function diagnoseAll(sb, name, from) {
     resumen[k] = (resumen[k] || 0) + 1;
   }
   return { cuenta: `${p.game_name}#${p.tag_line}`, desde: new Date(from * 1000).toISOString().slice(0, 10), riot_lista_total: ids.length, ya_vistas: have.size, sin_ver: missing.length, detalle_revisadas: visto, resumen_por_mes_y_cola: resumen };
+}
+
+// Orden de habilidades: pide el «timeline» de Riot (1 petición por partida, trae a los 10 jugadores) y lo guarda en match_builds.skills.
+// Solo partidas de los últimos 60 días (el orden de habilidades cambia con los parches). Si falta habilidades.sql, no hace nada.
+const SKILLS_DAYS = 60;
+async function backfillSkills(sb, timeLeft) {
+  try {
+    const since = Date.now() - SKILLS_DAYS * 86400_000;
+    const { data: todo, error } = await sb.from('match_builds').select('match_id').eq('slot', 0).is('skills', null).gte('game_start', since).order('game_start', { ascending: false }).limit(20);
+    if (error) return 0; // aún no existe la columna (falta habilidades.sql)
+    let n = 0;
+    for (const { match_id } of todo || []) {
+      if (timeLeft() < 4000) break;
+      const tl = await getTimeline(match_id);
+      const sk = skillsFromTimeline(tl);
+      // Una fila por jugador; '' = Riot no tiene el dato (así no se vuelve a pedir)
+      const res = await Promise.all(Array.from({ length: 10 }, (_, slot) => sb.from('match_builds').update({ skills: sk[slot] || '' }).eq('match_id', match_id).eq('slot', slot)));
+      if (res.some((r) => r.error)) break;
+      n++;
+    }
+    return n;
+  } catch (e) { console.error('backfillSkills', e?.message || e); return 0; }
 }
