@@ -322,8 +322,8 @@ export function MemberAdmin({ pw, onTags, challenges, players, part = 'access' }
   }
 
   return (
-    <div className="adm-grid">
-      <section className="adm-card">
+    <div className="adm-grid adm-mgrid">
+      <section className="adm-card adm-code">
         <h4>Código de acceso</h4>
         <p className="dim adm-help">Elige a un miembro y genera su código. Lo usa en «Primera vez o restablecer»; vale una vez y caduca en 7 días.</p>
         <div className="row">
@@ -340,7 +340,7 @@ export function MemberAdmin({ pw, onTags, challenges, players, part = 'access' }
         </div>
         {msg && <p className="adm-msg" role="status">{msg}</p>}
       </section>
-      <section className="adm-card">
+      <section className="adm-card adm-accs">
         <h4>Estado de las cuentas</h4>
         <div className="adm-list">
           {list.map((m) => (
@@ -352,7 +352,7 @@ export function MemberAdmin({ pw, onTags, challenges, players, part = 'access' }
           {!list.length && <p className="dim adm-help">Cargando…</p>}
         </div>
       </section>
-      <section className="adm-card wide adm-idle">
+      <section className="adm-card adm-idle">
         <h4>Miembros inactivos</h4>
         <p className="dim adm-help">Quien no entra a la web en un tiempo aparece aquí. Si lo ocultas, deja de salir en los tops, clasificaciones, votos y avisos de Discord, pero sus partidas se siguen guardando. No podrá iniciar sesión hasta que lo reactives.</p>
         {!ready && <p className="adm-msg">Falta ejecutar <b>miembros-ocultos.sql</b> en Supabase (SQL Editor) para usar esta sección.</p>}
