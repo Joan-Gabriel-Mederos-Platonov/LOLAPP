@@ -25,6 +25,8 @@ const S = {
   gameKey: '', exclusive: false,
   pool: null, poolKey: '', poolBusy: false, mastery: null, masteryAt: 0,
   home: null, homeAt: 0, homeBusy: false, showLast: false,
+  r5q: JSON.parse(localStorage.getItem('kbt-r5q') || '[]'), // número(s) de cola de Ranked 5s (lo dice la web)
+  riotId: { name: '', tag: '' },                            // tu Riot ID (para encontrarte en KBT Stats)
   aram: false,         // partida en el Abismo de los Lamentos (ARAM normal o personalizada)
 };
 // ¿Es ARAM? (mapa 12 o modo ARAM, también en partidas personalizadas)
@@ -157,18 +159,25 @@ function showLearn(r) {
 const TIER_ES = { IRON: 'Hierro', BRONZE: 'Bronce', SILVER: 'Plata', GOLD: 'Oro', PLATINUM: 'Platino', EMERALD: 'Esmeralda', DIAMOND: 'Diamante', MASTER: 'Maestro', GRANDMASTER: 'Gran Maestro', CHALLENGER: 'Aspirante' };
 const APEX = new Set(['MASTER', 'GRANDMASTER', 'CHALLENGER']);
 const QUEUE_ES = { 420: 'Solo/Dúo', 440: 'Flex', 400: 'Normal', 430: 'Normal', 490: 'Normal', 450: 'ARAM', 700: 'Clash' };
-const qType = (q) => (q === 440 ? 'RANKED_FLEX_SR' : 'RANKED_SOLO_5x5');
-const qTypeEs = (t) => (t === 'RANKED_FLEX_SR' ? 'Flex' : 'Solo/Dúo');
+const R5 = 'RANKED_PREMADE_5x5'; // Ranked 5s: clasificación propia de equipos de 5
+const isR5 = (q) => S.r5q.includes(Number(q));
+const queueEs = (q) => (isR5(q) ? 'Ranked 5s' : QUEUE_ES[q]);
+const qType = (q) => (q === 440 ? 'RANKED_FLEX_SR' : isR5(q) ? R5 : 'RANKED_SOLO_5x5');
+const qTypeEs = (t) => (t === 'RANKED_FLEX_SR' ? 'Flex' : t === R5 ? 'Ranked 5s' : 'Solo/Dúo');
+// Rangos de la web KBT Stats (por si el cliente del LoL no da alguno, p. ej. Ranked 5s), con el formato del cliente
+const kbtRanks = () => { const l = S.home?.kbt?.ranks || []; return l.length ? { queues: l.map((e) => ({ ...e, division: e.rank })) } : null; };
 const pctTxt = (w, g) => (g ? `${Math.round((w / g) * 100)}%` : '–');
 
 // Rango de una cola: { name: 'Oro II', lp: 45, wr: 54, g: 50, w, l, tier }
 function rankOf(rk, type) {
-  const e = rk?.queueMap?.[type] || (rk?.queues || []).find((x) => x.queueType === type);
+  let e = rk?.queueMap?.[type] || (rk?.queues || []).find((x) => x.queueType === type);
+  // Tu cuenta: si el cliente del LoL no trae esa cola (p. ej. Ranked 5s), se usa el rango que guarda KBT Stats
+  if (!e && rk && rk === S.info[S.puuid]?.rk) e = (S.kbtRk?.queues || []).find((x) => x.queueType === type);
   if (!e) return null;
   const w = e.wins || 0, l = e.losses || 0, g = w + l;
   const base = { w, l, g, wr: g ? Math.round((w / g) * 100) : null };
   if (!e.tier || e.tier === 'NONE' || e.tier === 'UNRANKED') return { ...base, name: e.isProvisional || e.provisionalGamesRemaining > 0 ? 'En colocación' : 'Sin clasificar', lp: null, tier: '' };
-  return { ...base, name: `${TIER_ES[e.tier] || e.tier}${APEX.has(e.tier) ? '' : ` ${e.division}`}`, lp: e.leaguePoints ?? 0, tier: e.tier };
+  return { ...base, name: `${TIER_ES[e.tier] || e.tier}${APEX.has(e.tier) ? '' : ` ${e.division || e.rank || ''}`}`, lp: e.leaguePoints ?? 0, tier: e.tier };
 }
 const tierCls = (r) => `tier-${(r?.tier || 'none').toLowerCase()}`;
 
@@ -217,6 +226,7 @@ async function loadMe(force) {
     const sum = await lcu('GET', '/lol-summoner/v1/current-summoner');
     if ((sum?.puuid || '') !== S.puuid) { S.home = null; S.homeAt = 0; } // otra cuenta: resumen nuevo
     S.puuid = sum?.puuid || '';
+    S.riotId = { name: sum?.gameName || '', tag: sum?.tagLine || '' };
     const gs = await lcu('GET', '/lol-gameflow/v1/session').catch(() => null);
     const q = gs?.gameData?.queue?.id;
     if (q && q > 0) S.queueId = q;
@@ -232,8 +242,8 @@ function showRank() {
   if (!rk || S.mode === 'off') { el.hidden = true; return; }
   const main = qType(S.queueId);
   const a = rankOf(rk, main);
-  const mode = QUEUE_ES[S.queueId];
-  const h = `<i class="gem ${tierCls(a)}"></i><b class="${tierCls(a)}">${esc(a?.name || 'Sin clasificar')}</b>${a?.lp != null ? `<span>${a.lp} LP</span>` : ''}${a?.g ? `<span class="muted">${a.wr}% · ${a.w}V ${a.l}D</span>` : ''}<span class="muted">${qTypeEs(main)}${mode && ![420, 440].includes(S.queueId) ? ` (jugando ${esc(mode)})` : ''}</span>`;
+  const mode = queueEs(S.queueId);
+  const h = `<i class="gem ${tierCls(a)}"></i><b class="${tierCls(a)}">${esc(a?.name || 'Sin clasificar')}</b>${a?.lp != null ? `<span>${a.lp} LP</span>` : ''}${a?.g ? `<span class="muted">${a.wr}% · ${a.w}V ${a.l}D</span>` : ''}<span class="muted">${qTypeEs(main)}${mode && ![420, 440].includes(S.queueId) && !isR5(S.queueId) ? ` (jugando ${esc(mode)})` : ''}</span>`;
   if (el.innerHTML !== h) el.innerHTML = h;
   el.hidden = false;
 }
@@ -278,7 +288,7 @@ async function loadPool(s, role, foes) {
     if (key === S.poolKey) return;
     S.poolKey = key; S.poolBusy = true;
     const pool = S.mastery.filter((x) => !pickable || pickable.includes(x.id));
-    const r = await kbt('POST', '/api/pool', { puuid: S.puuid, role, vs: foes, pool, pickable });
+    const r = await kbt('POST', '/api/pool', { puuid: S.puuid, name: S.riotId.name, tag: S.riotId.tag, role, vs: foes, pool, pickable });
     if (r?.ok) S.pool = r.list || [];
   } catch { S.poolKey = ''; } finally { S.poolBusy = false; render(); }
 }
@@ -497,10 +507,10 @@ function dmgBar(r) {
 const tipsHtml = (list) => (list.length ? `<ul class="tips">${list.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : '');
 
 // Columna central: la build recomendada
-function buildHtml(own = new Set(), inGame = false) {
+function buildHtml(own = new Set(), inGame = false, extra = '') {
   const r = S.rec;
-  if (S.recErr && !r) return `<div class="center-msg"><b>No hay recomendación</b><span>${esc(S.recErr)}</span></div>`;
-  if (!r) return '<div class="center-msg"><b>Preparando la recomendación…</b></div>';
+  if (S.recErr && !r) return `<div class="center-msg"><b>No hay recomendación</b><span>${esc(S.recErr)}</span></div>${extra}`;
+  if (!r) return `<div class="center-msg"><b>Preparando la recomendación…</b></div>${extra}`;
   const next = [...r.core, r.boots, ...r.situational.map((x) => x.id)].find((id) => id && !own.has(Number(id))) || 0;
   const gold = inGame ? Math.floor(S.game?.activePlayer?.currentGold || 0) : 0;
   const hero = `<div class="hero">
@@ -530,7 +540,67 @@ function buildHtml(own = new Set(), inGame = false) {
       ${r.situational.map((x) => `<div class="line-it">${itemsRow([x.id], 'md', own, next)}<div><b>${esc(itemName(x.id))}</b><span class="muted">${esc(x.why)}</span></div></div>`).join('')}
       ${r.vs.map((x) => `<div class="line-it">${itemsRow([x.id], 'md', own)}<div><b>${esc(itemName(x.id))}</b><span class="muted">Ganó ${x.w} de ${x.g} contra estos rivales</span></div></div>`).join('')}
     </div></div>` : '';
-  return `${hero}${nextBox}${order}<div class="grid2">${kit}${runes || sit}</div>${runes ? sit : ''}`;
+  return `${hero}${nextBox}${inGame ? nextSkillHtml(r) : ''}${extra}${order}${skillsHtml(r)}<div class="grid2">${kit}${runes || sit}</div>${runes ? sit : ''}`;
+}
+
+// ---------- Orden de habilidades ----------
+const SK = ['Q', 'W', 'E', 'R'];
+const skName = (k) => S.game?.activePlayer?.abilities?.[k]?.displayName || '';
+function skillsHtml(r) {
+  const sk = r?.skills;
+  if (!sk) return `<div class="blk"><h3>Habilidades</h3><p class="muted small">Aún no hay datos del orden de habilidades de este campeón. Se van guardando solos con las partidas nuevas.</p></div>`;
+  const lv = S.game ? Object.values(S.game.activePlayer?.abilities || {}).reduce((n, a) => n + (a?.abilityLevel || 0), 0) : -1;
+  const cells = sk.path.split('').map((k, i) => `<span class="sk-c k-${k}${i < lv ? ' done' : i === lv ? ' now' : ''}" title="Nivel ${i + 1}: ${k}${skName(k) ? ` (${esc(skName(k))})` : ''}"><small>${i + 1}</small>${k}</span>`).join('');
+  return `<div class="blk"><h3>Habilidades <small>${sk.wr}% victorias en ${sk.n}</small></h3>
+    <div class="sk-order">${sk.order.map((k) => `<span class="sk k-${k}" title="${esc(skName(k))}">${k}</span>`).join('<i>›</i>')}<span class="muted">Sube al máximo en este orden · R en cuanto puedas · empieza ${sk.first.split('').join(', ')}</span></div>
+    <div class="sk-path">${cells}</div></div>`;
+}
+// En partida: qué habilidad subir ahora (puntos gastados frente a tu nivel)
+function nextSkillHtml(r) {
+  const sk = r?.skills, ap = S.game?.activePlayer;
+  if (!sk || !ap?.abilities) return '';
+  const spent = SK.reduce((n, k) => n + (ap.abilities[k]?.abilityLevel || 0), 0);
+  const level = ap.level || 0;
+  if (spent >= level || spent >= sk.path.length) return '';
+  const k = sk.path[spent];
+  return `<div class="nextbuy nextskill"><span class="sk big k-${k}">${k}</span><div><small>Sube ahora</small><b>${esc(skName(k) || `Habilidad ${k}`)}</b></div><span class="cost">Nivel ${spent + 1}</span></div>`;
+}
+
+// ---------- Oro por línea (en partida) ----------
+// La API de la partida no da el oro de los demás: se estima por lo que vale lo que llevan (objetos de Data Dragon).
+const LANES = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
+const invGold = (p) => (p?.items || []).reduce((n, x) => n + (S.dd?.items?.[x.itemID]?.g || 0) * (x.consumable ? 0 : 1), 0);
+const sgn = (n) => (n > 0 ? `+${n.toLocaleString('es-ES')}` : n.toLocaleString('es-ES'));
+function laneGoldHtml(allies, foes, me) {
+  if (!allies.length || !foes.length || S.aram) {
+    if (!S.aram || !allies.length) return '';
+    const d = allies.reduce((n, p) => n + invGold(p), 0) - foes.reduce((n, p) => n + invGold(p), 0);
+    return `<div class="blk lanegold"><h3>Oro de los equipos <small>estimado por los objetos</small></h3><div class="lg-total ${d >= 0 ? 'up' : 'down'}">Tu equipo ${sgn(d)}</div></div>`;
+  }
+  // Se empareja por línea; si el modo no da líneas, por orden
+  const byPos = LANES.every((l) => allies.some((p) => p.position === l) && foes.some((p) => p.position === l));
+  const pairs = byPos ? LANES.map((l) => [l, allies.find((p) => p.position === l), foes.find((p) => p.position === l)]) : allies.map((a, i) => [a.position || '', a, foes[i]]);
+  let ta = 0, tf = 0;
+  const rows = pairs.filter(([, a, f]) => a && f).map(([l, a, f]) => {
+    const ga = invGold(a), gf = invGold(f), d = ga - gf;
+    ta += ga; tf += gf;
+    const cs = (a.scores?.creepScore || 0) - (f.scores?.creepScore || 0);
+    const w = Math.min(50, Math.round((Math.abs(d) / 3000) * 50));
+    const ia = idFromRaw(a.rawChampionName), ifo = idFromRaw(f.rawChampionName);
+    return `<div class="lg-row${a === me ? ' me' : ''}">
+      <span class="lg-l">${ROLE_ES[l] || ''}</span>
+      <img src="${champImg(ia)}" alt="" title="${esc(S.dd?.byId?.[ia.toLowerCase()]?.name || ia)}" onerror="this.style.visibility='hidden'">
+      <span class="lg-g">${ga.toLocaleString('es-ES')}</span>
+      <span class="lg-bar"><i class="${d >= 0 ? 'up' : 'down'}" style="width:${w}%"></i></span>
+      <span class="lg-g">${gf.toLocaleString('es-ES')}</span>
+      <img src="${champImg(ifo)}" alt="" title="${esc(S.dd?.byId?.[ifo.toLowerCase()]?.name || ifo)}" onerror="this.style.visibility='hidden'">
+      <b class="lg-d ${d > 0 ? 'up' : d < 0 ? 'down' : ''}">${sgn(d)}</b>
+      <span class="lg-cs muted" title="Diferencia de súbditos">${sgn(cs)} CS</span>
+    </div>`;
+  }).join('');
+  const d = ta - tf;
+  return `<div class="blk lanegold"><h3>Oro por línea <small>estimado por los objetos · tú contra tu rival de línea</small></h3>${rows}
+    <div class="lg-total ${d >= 0 ? 'up' : 'down'}">Total de tu equipo: <b>${sgn(d)}</b> de oro</div></div>`;
 }
 
 // Rivales en la selección (aún sin nombres): solo campeones
@@ -574,7 +644,7 @@ function gameHtml() {
   if (mr >= 3) notes.push(`Ya llevan ${mr} objetos con resistencia mágica: si haces daño mágico, mira penetración mágica.`);
   if (heal >= 2) notes.push('Varios se curan con sus objetos: Heridas graves te vendrá bien.');
   const card = (p, isMe) => { const id = idFromRaw(p.rawChampionName); const gp = S.gamePlayers[id] || {}; return playerHtml(gp.puuid, { name: gp.name, champ: id, me: isMe, role: ROLE[p.position], items: (p.items || []).map((x) => x.itemID) }); };
-  return `<div class="layout">${side('ally', 'Tu equipo', allies.map((p) => card(p, p === me)).join(''))}<main class="center">${S.exclusive ? '<p class="note warn">Tu LoL está en <b>pantalla completa</b>: así Windows no deja ver ninguna ventana encima del juego. En el LoL ve a Opciones → Vídeo → Modo de ventana → <b>Sin bordes</b> y Ctrl+X te enseñará la app encima de la partida.</p>' : ''}${buildHtml(own, true)}</main>${side('foe', 'Rivales', `${dmgBar(S.rec)}${foes.map((p) => card(p, false)).join('')}${tipsHtml([...notes, ...(S.rec?.tips || [])])}`)}</div>`;
+  return `<div class="layout">${side('ally', 'Tu equipo', allies.map((p) => card(p, p === me)).join(''))}<main class="center">${S.exclusive ? '<p class="note warn">Tu LoL está en <b>pantalla completa</b>: así Windows no deja ver ninguna ventana encima del juego. En el LoL ve a Opciones → Vídeo → Modo de ventana → <b>Sin bordes</b> y Ctrl+X te enseñará la app encima de la partida.</p>' : ''}${buildHtml(own, true, laneGoldHtml(allies, foes, me))}</main>${side('foe', 'Rivales', `${dmgBar(S.rec)}${foes.map((p) => card(p, false)).join('')}${tipsHtml([...notes, ...(S.rec?.tips || [])])}`)}</div>`;
 }
 
 // ---------- Pantalla principal: resumen de tu cuenta ----------
@@ -623,12 +693,14 @@ async function loadHome(force) {
       mh(0, 19), mh(20, 39),
       lcu('GET', '/lol-champion-mastery/v1/local-player/champion-mastery').catch(() => []),
       lcu('GET', '/lol-honor-v2/v1/profile').catch(() => null),
-      kbt('GET', `/api/pool?me=${encodeURIComponent(pu)}`).catch(() => null),
+      kbt('GET', `/api/pool?${new URLSearchParams({ me: pu, name: S.riotId.name, tag: S.riotId.tag })}`).catch(() => null),
     ]);
     const seen = new Set();
     const all = [...a, ...b].filter((g) => !seen.has(g.gameId) && seen.add(g.gameId));
     const m = (Array.isArray(mast) ? mast : []).sort((x, y) => y.championPoints - x.championPoints);
     S.home = { sum, h: homeSummary(all), mast: m.slice(0, 5), mastTotal: m.reduce((n, x) => n + (x.championLevel || 0), 0), m7: m.filter((x) => x.championLevel >= 7).length, honor: honor?.honorLevel, kbt: kbtMe?.ok ? kbtMe : null };
+    S.kbtRk = kbtRanks();
+    if (Array.isArray(kbtMe?.r5q) && kbtMe.r5q.length) { S.r5q = kbtMe.r5q.map(Number); localStorage.setItem('kbt-r5q', JSON.stringify(S.r5q)); }
     S.homeAt = Date.now();
   } finally { S.homeBusy = false; }
   render();
@@ -639,7 +711,7 @@ const chImg = (key, cls = 'hm-ch') => { const c = champByKey(key); return c ? `<
 const wrCls = (w, g) => (!g ? '' : w / g >= 0.55 ? 'good' : w / g < 0.45 ? 'bad' : '');
 
 function rankCard(rk, type, label) {
-  const e = rk?.queueMap?.[type] || (rk?.queues || []).find((x) => x.queueType === type) || {};
+  const e = rk?.queueMap?.[type] || (rk?.queues || []).find((x) => x.queueType === type) || (S.kbtRk?.queues || []).find((x) => x.queueType === type) || {};
   const r = rankOf(rk, type);
   const lp = r?.lp ?? null;
   const prev = e.previousSeasonEndTier && e.previousSeasonEndTier !== 'NONE' ? `${TIER_ES[e.previousSeasonEndTier] || e.previousSeasonEndTier}${APEX.has(e.previousSeasonEndTier) ? '' : ` ${e.previousSeasonEndDivision || ''}`}` : '';
@@ -667,7 +739,7 @@ function homeHtml() {
       <div class="hm-xp" title="Hasta el siguiente nivel"><i style="width:${sum.percentCompleteForNextLevel || 0}%"></i></div>
       <div class="hm-tags">${H.honor != null ? `<span class="tag">Honor ${H.honor}</span>` : ''}<span class="tag">Maestría total ${H.mastTotal}</span>${H.m7 ? `<span class="tag">${H.m7} campeones nivel 7+</span>` : ''}${H.h.streak ? `<span class="streak ${H.h.streak > 0 ? 'up' : 'down'}">Racha ${Math.abs(H.h.streak)}${H.h.streak > 0 ? 'V' : 'D'}</span>` : ''}</div>
     </div>
-    ${rankCard(rk, 'RANKED_SOLO_5x5', 'Solo/Dúo')}${rankCard(rk, 'RANKED_FLEX_SR', 'Flex')}
+    <div class="hm-ranks">${rankCard(rk, 'RANKED_SOLO_5x5', 'Solo/Dúo')}${rankCard(rk, 'RANKED_FLEX_SR', 'Flex')}${rankCard(rk, R5, 'Ranked 5s')}</div>
     ${S.rec ? '<button class="line hm-last" data-last="1">Ver última build</button>' : ''}
   </div>`;
   const recent = H.h.games.slice(0, 12).map((g) => {
@@ -675,7 +747,7 @@ function homeHtml() {
     const cs = (st.totalMinionsKilled || 0) + (st.neutralMinionsKilled || 0), min = (g.gameDuration || 0) / 60;
     const items = [st.item0, st.item1, st.item2, st.item3, st.item4, st.item5].filter(Boolean);
     return `<div class="hm-game ${st.win ? 'win' : 'loss'}">${chImg(p.championId)}
-      <div class="hm-g1"><b>${st.win ? 'Victoria' : 'Derrota'}</b><span class="muted">${esc(QUEUE_ES[g.queueId] || g.gameMode || '')} · ${Math.round(min)} min</span></div>
+      <div class="hm-g1"><b>${st.win ? 'Victoria' : 'Derrota'}</b><span class="muted">${esc(queueEs(g.queueId) || g.gameMode || '')} · ${Math.round(min)} min</span></div>
       <div class="hm-g2"><b>${st.kills || 0}/${st.deaths || 0}/${st.assists || 0}</b><span class="muted">${cs} CS · ${(cs / (min || 1)).toFixed(1)}/min</span></div>
       <div class="hm-g3">${itemsRow(items, 'xs')}</div>
       <span class="hm-ago muted">${ago(g.gameCreation || 0)}</span></div>`;
@@ -692,7 +764,8 @@ function homeHtml() {
   const K = H.kbt;
   let kbtH;
   if (!K) kbtH = '<p class="muted">No se pudo leer KBT Stats ahora mismo.</p>';
-  else if (!K.member) kbtH = '<p class="muted">Esta cuenta no está en KBT Stats.</p>';
+  else if (!K.member) kbtH = `<p class="muted">Esta cuenta (${esc(S.riotId.name)}#${esc(S.riotId.tag)}) no está en KBT Stats. Si es tuya, pide al administrador que la añada como principal o secundaria.</p>`;
+  else if (K.pending) kbtH = '<p class="muted">Tu cuenta está en KBT Stats, pero aún no se han descargado sus partidas. Aparecerán tras la próxima actualización de la web.</p>';
   else kbtH = `<div class="hm-stats two">
       <div><b class="${wrCls(K.w, K.g)}">${pctTxt(K.w, K.g)}</b><span>${K.g} partidas clasificatorias</span></div>
       <div><b>${K.rank ? `${K.rank.pos}º` : '–'}</b><span>${K.rank ? `de ${K.rank.of} en Solo/Dúo` : 'Ranking KBT'}</span></div>

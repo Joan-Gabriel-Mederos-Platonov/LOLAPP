@@ -56,7 +56,15 @@ export function rankPool({ pool, role, enemies = [], rows = [], own = [], dd, na
       why.push(`Contra ${names[x.e] || x.e}: ${pct(x.w / x.g)}% en ${x.g} partidas (${x.d > 0 ? 'mejor' : 'peor'} de lo normal)`);
     }
     if (offRole) why.push('Casi nadie lo juega en este rol');
-    out.push({ id, key: p.key || null, pts: p.pts || 0, lvl: p.lvl || 0, score: pct(score), og, ow, rg, rw, offRole, why });
+    // inRole: ¿encaja en el rol pedido? (lo juegan ahí al menos el 12 % de las veces, o tú lo has jugado ahí).
+    // Si hay muy pocas partidas para saberlo, se mira la clase del campeón (tirador = ADC, apoyo = Support).
+    let fit = true;
+    if (role) {
+      if (mineRole.length >= 2) fit = true;
+      else if (all.length >= 15) fit = share >= 0.12;
+      else fit = guessRole(p.tags, role);
+    }
+    out.push({ id, key: p.key || null, pts: p.pts || 0, lvl: p.lvl || 0, score: pct(score), og, ow, rg, rw, offRole, inRole: fit, why });
   }
   out.sort((a, b) => b.score - a.score || b.pts - a.pts);
   return out;
@@ -67,4 +75,14 @@ export function champNames(dd) {
   const n = {};
   for (const c of Object.values(dd?.champs || {})) n[low(c.id)] = c.n || c.id;
   return n;
+}
+
+// Con pocos datos: ¿la clase del campeón (Data Dragon) encaja con el rol? Si no se sabe, se deja pasar.
+function guessRole(tags = [], role) {
+  const main = tags[0] || '';
+  if (role === 'BOTTOM') return main === 'Marksman' || tags.includes('Marksman');
+  if (role === 'UTILITY') return main === 'Support' || tags.includes('Support') || main === 'Mage';
+  if (main === 'Marksman' && role !== 'MIDDLE' && role !== 'TOP') return false;
+  if (main === 'Support' && !tags.includes('Mage') && !tags.includes('Tank')) return false;
+  return true;
 }

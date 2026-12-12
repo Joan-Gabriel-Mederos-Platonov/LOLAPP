@@ -36,6 +36,9 @@ export const getMatchIds = (puuid, startTimeSec, start = 0) =>
 
 export const getMatch = (id) => riot(REGION(), `/lol/match/v5/matches/${id}`);
 
+// Línea de tiempo de una partida (de aquí sale el orden de habilidades de los 10 jugadores)
+export const getTimeline = (id) => riot(REGION(), `/lol/match/v5/matches/${id}/timeline`);
+
 // Solo para diagnóstico: ids de partidas de un modo concreto
 export const getMatchIdsByQueue = (puuid, startTimeSec, queue, start = 0) =>
   riot(REGION(), `/lol/match/v5/matches/by-puuid/${puuid}/ids?startTime=${startTimeSec}&queue=${queue}&start=${start}&count=100`);
