@@ -196,10 +196,26 @@ export default function Home() {
     return () => { clearInterval(tick); clearInterval(poll); document.removeEventListener('visibilitychange', onVis); };
   }, [load, loadTags]);
 
+  // Quién está en partida, desde la caché compartida del servidor
+  const loadLive = useCallback(async () => {
+    try { const saved = sessionStorage.getItem('adminpw'); const r = await fetch('/api/live', { cache: 'no-store', headers: saved ? { 'x-admin-password': saved } : {} }); const d = await r.json(); setLive(d.live || {}); } catch {}
+  }, []);
+
+  // Botón «Actualizar»: busca al momento partidas nuevas de todas las cuentas y quién está jugando,
+  // y vuelve a cargar todo lo que sale de las partidas (KDA, winrate, clasificación…). Si no hay nada nuevo, lo dice.
   async function refresh() {
-    setBusy(true); setMsg('Actualizando…');
+    setBusy(true); setMsg('Buscando partidas nuevas…');
+    const nextTxt = (t) => {
+      if (!t) return '';
+      const m = Math.max(1, Math.round((t - Date.now()) / 60000));
+      return ` Próxima actualización automática en ~${m} min.`;
+    };
+    const liveTxt = (lv) => {
+      const n = lv ? Object.keys(lv).length : 0;
+      return n ? ` ${n === 1 ? '1 jugador está' : `${n} jugadores están`} en partida ahora.` : '';
+    };
     try {
-      let fails = 0;
+      let fails = 0, waits = 0, added = 0;
       for (let i = 0; i < 60; i++) {
         const r = await fetch('/api/refresh', { method: 'POST', headers: adminOk ? { 'x-admin-password': pw } : {} }).catch(() => null);
         const text = r ? await r.text() : '';
@@ -210,14 +226,39 @@ export default function Home() {
           setMsg('Tanda lenta, reintentando…');
           continue;
         }
-        if (r && (r.status === 401 || r.status === 429)) { setMsg(d.error || 'No autorizado.'); break; }
+        if (r && (r.status === 401 || r.status === 429 || r.status === 503)) {
+          // Sin sesión no se busca en Riot, pero sí se recargan los datos guardados
+          await Promise.all([load(gid), loadLive()]);
+          setMsg(`${d.error || 'No autorizado.'} Datos recargados.`);
+          break;
+        }
         if (d.error) throw new Error(d.error);
-        if (d.skipped) { setMsg(d.message); break; }
+        if (d.busy) {
+          // Otra actualización (de otra persona o del cron) está en marcha: se espera a que termine
+          if (++waits > 8) { await Promise.all([load(gid), loadLive()]); setMsg('Otra actualización sigue en marcha. Datos recargados; vuelve a pulsar en un momento.'); break; }
+          setMsg('Otra actualización está en marcha, esperando…');
+          await new Promise((res) => setTimeout(res, 5000));
+          continue;
+        }
+        if (d.live) setLive(d.live);
+        if (d.upToDate) {
+          await Promise.all([load(gid), d.live ? null : loadLive()]);
+          setMsg(`Todo actualizado: se comprobó ${ago(Date.now() - d.checkedAt)} y no hace falta repetir.${liveTxt(d.live)}${nextTxt(d.nextAuto)}`);
+          break;
+        }
+        added += d.newGames || 0;
         await load(gid);
-        if (!d.pending) { setMsg(d.log?.length ? d.log.join(' · ') : 'Datos al día.'); break; }
+        if (!d.pending) {
+          const head = added
+            ? `Listo: ${added === 1 ? '1 partida nueva' : `${added} partidas nuevas`}. Clasificación, KDA y winrate al día.`
+            : 'Todo actualizado: no hay partidas nuevas desde la última comprobación.';
+          setMsg(`${head}${liveTxt(d.live)}${d.log?.length ? ` ${d.log.join(' · ')}` : ''}${nextTxt(d.nextAuto)}`);
+          break;
+        }
         setMsg(`Descargando partidas… quedan ${d.pending}`);
       }
     } catch (e) { setMsg(`Error: ${e.message}`); }
+    setNow(Date.now());
     setBusy(false);
   }
 
